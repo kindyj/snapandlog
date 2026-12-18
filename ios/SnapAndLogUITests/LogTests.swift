@@ -76,9 +76,12 @@ final class LogTests: ScreenshotTestCase {
             snap(name)
             // Barcode and Numbers under it, to see whether they stay in a row at this size.
             let numbers = app.buttons["Numbers: enter the numbers myself"]
-            nudgeTo(numbers, app)
-            pause(1)
             let estimate = app.buttons["Estimate with AI"]
+            // Full swipes: the end of the page is what is being asked about, not a place on it.
+            for _ in 0..<5 where numbers.frame.maxY > estimate.frame.minY {
+                app.swipeUp()
+            }
+            pause(1)
             XCTAssertTrue(numbers.isHittable, "Numbers is not tappable: \(numbers.frame), the foot bar \(estimate.frame), the screen \(app.windows.firstMatch.frame)")
             XCTAssertLessThanOrEqual(numbers.frame.maxY, estimate.frame.minY, "Numbers is under the foot bar: \(numbers.frame), the bar \(estimate.frame)")
             snap(name.replacingOccurrences(of: "log-weight", with: "log-routes"))

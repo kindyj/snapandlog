@@ -162,9 +162,12 @@ jobs:
     # the runtime's build, the device type and CoreSimulator's version, so an image that changes one of
     # them warms a new folder. Most runs find the folder there and end in seconds. The shards do not wait
     # for this job: without the folder they boot cold, as before. It waits for plan, so a refused name
-    # starts no macOS job.
+    # starts no macOS job. A run by hand on a branch other than main skips it: on a miss it would spend
+    # half an hour of a macOS runner making a folder only that branch could read. Its shards still read
+    # main's folder.
     name: Warm the simulator
     needs: plan
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -306,6 +309,8 @@ jobs:
     name: Tests ${{ matrix.shard }} of ${{ matrix.of }}
     needs: [plan, build]
     runs-on: macos-26
+    # A shard took 12 to 21 minutes on 2026-12-18 (docs/ios.md, "Time limits"), and the same shard's time
+    # varied by half from run to run; the steps' own limits below stop a hung boot or test sooner.
     timeout-minutes: 35
     strategy:
       # Every shard runs to its end, so one failure does not hide another.

@@ -2815,7 +2815,8 @@ const GS1_SYMBOLOGY_IDS = new Set(["]d2", "]Q3", "]e0"]);
 //   Copyright (c) 2020-2021 BWIPP project. https://bwipp.terryburton.co.uk/
 //   Copyright (c) 2020-2021 Zint Project. https://zint.org.uk/
 //   Copyright (c) 2021-2026 GS1 AISBL
-// This table is changed from it: reformatted into one line per entry and reduced to each identifier's
+// This table is changed from it: reformatted into a compact form (each entry one short code such as 10+=X..20, many to a line) and
+// reduced to each identifier's
 // number or range, whether its length is predefined, whether it goes with a GTIN, and the length and
 // character set of its parts.
 // Each entry: the AI or a range, "*" when its length is predefined so no separator follows it

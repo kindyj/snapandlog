@@ -20,9 +20,16 @@ public enum GS1 {
     static let symbologyIds: [[UInt16]] = ["]d2", "]Q3", "]e0"].map { Array($0.utf16) }
 
     /// `GS1_AI_TABLE`, line for line as the page has it: every GS1 Application Identifier, from GS1's
-    /// Barcode Syntax Dictionary (github.com/gs1/gs1-syntax-dictionary; copyright BWIPP project, Zint Project
-    /// and GS1 AISBL; Apache License 2.0, text in public/vendor/gs1-syntax-dictionary.LICENSE.txt, shown
-    /// in the app from Settings by the link to snapandlog.com/licenses.html). Each entry is the AI or a range, "*" when its length is predefined
+    /// Barcode Syntax Dictionary (github.com/gs1/gs1-syntax-dictionary), under the Apache License 2.0
+    /// (public/vendor/gs1-syntax-dictionary.LICENSE.txt, which the app shows in full from Settings). The
+    /// Dictionary's header names these copyright holders:
+    ///   Copyright (c) 2020-2021 BWIPP project. https://bwipp.terryburton.co.uk/
+    ///   Copyright (c) 2020-2021 Zint Project. https://zint.org.uk/
+    ///   Copyright (c) 2021-2026 GS1 AISBL
+    /// This table is changed from it: reformatted into a compact form (each entry one short code such as 10+=X..20, many to a line) and
+    /// reduced to each identifier's
+    /// number or range, whether its length is predefined, whether it goes with a GTIN, and the length and
+    /// character set of its parts. Each entry is the AI or a range, "*" when its length is predefined
     /// (so no separator follows it), "+" when GS1 says it goes with a GTIN, then its parts: N digits,
     /// X set 82, Y set 39, Z base64url; "N6" exactly 6, "X..20" 1 to 20 (only a last part varies),
     /// "[...]" a part that may be left off at the end.

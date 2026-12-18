@@ -24,6 +24,10 @@ targets:
     platform: iOS
     sources:
       - SnapAndLog
+      # The licence text the website serves, added to the app as it is, so the app and the site cannot
+      # drift apart: Apache-2.0 section 4(a), shown by LicencesView.
+      - path: ../public/vendor/gs1-syntax-dictionary.LICENSE.txt
+        buildPhase: resources
     dependencies:
       - package: SnapLogCore
     settings:

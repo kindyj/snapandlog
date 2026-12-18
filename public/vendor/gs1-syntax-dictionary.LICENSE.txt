@@ -5,7 +5,9 @@ The Dictionary's own header names these copyright holders (read 2026-12-18):
   Copyright (c) 2020-2021 Zint Project. https://zint.org.uk/
   Copyright (c) 2021-2026 GS1 AISBL
 This app's table of GS1 Application Identifiers (GS1_AI_TABLE in app.js; the same table in the iPhone
-app) is derived from it: reformatted, and cut down to each identifier's length and characters.
+app) is derived from it: reformatted into one line per entry, and reduced to each identifier's number or
+range, whether its length is predefined, whether it goes with a GTIN, and the length and character set
+of its parts. The Dictionary's other fields are left out. The iPhone app shows this file in full.
 
 ================================================================================
 

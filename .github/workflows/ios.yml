@@ -61,8 +61,8 @@ jobs:
         #
         # The UI test methods are found by reading ios/SnapAndLogUITests: each "func test...()" belongs to
         # the class or extension declared above it in its file. They are dealt out in turn to the shards,
-        # TESTS_PER_SHARD or more to a shard and at most SHARDS_MAX shards, so a class's slow tests are
-        # spread out. When every test runs, the last shard runs everything the others do not
+        # one shard for every TESTS_PER_SHARD tests or part of that, and at most SHARDS_MAX shards, so a
+        # class's slow tests are spread out. When every test runs, the last shard runs everything the others do not
         # (-skip-testing), so a test this reading misses still runs there, with the unit tests
         # (SnapAndLogTests). When tests are named, each shard runs only its own (-only-testing), and the
         # first shard runs the unit tests too, since a filter leaves out every target it does not name.
@@ -319,6 +319,8 @@ jobs:
     env:
       ONLY: ${{ matrix.only }}
       SKIP: ${{ matrix.skip }}
+      # What the shard keeps for the last job, in a folder named for the shard ("ios-shard-<n>" below).
+      SHARD_NAME: ios-shard-${{ matrix.shard }}
     steps:
       - *choose-simulator
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -388,16 +390,16 @@ jobs:
         # ran". The help and each test are printed for when that changes.
         if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         run: |
-          mkdir -p "$RUNNER_TEMP/shard"
+          mkdir -p "$RUNNER_TEMP/shard/$SHARD_NAME"
           xcrun xcresulttool get test-results tests --help
-          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/SnapAndLog.xcresult" > "$RUNNER_TEMP/shard/tests.json"
-          jq -c '.. | objects | select(.nodeType == "Test Case") | {nodeIdentifier, result, duration}' "$RUNNER_TEMP/shard/tests.json"
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/SnapAndLog.xcresult" > "$RUNNER_TEMP/shard/$SHARD_NAME/tests.json"
+          jq -c '.. | objects | select(.nodeType == "Test Case") | {nodeIdentifier, result, duration}' "$RUNNER_TEMP/shard/$SHARD_NAME/tests.json"
       - name: Take the screenshots out of the result bundle
         # Also when a test failed: its screenshot then shows what was on screen instead.
         if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         run: |
           out="$RUNNER_TEMP/attachments"
-          shots="$RUNNER_TEMP/shard/screenshot"
+          shots="$RUNNER_TEMP/shard/$SHARD_NAME/screenshot"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/SnapAndLog.xcresult" --output-path "$out"
           mkdir -p "$shots"
           if [ -f "$out/manifest.json" ]; then
@@ -440,8 +442,8 @@ jobs:
               printf "%8.0f s  %s%s\n", s, sim, $0
             }' | sort -rn | awk 'NR <= 15'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        # The shard's screenshots and its list of tests, for the last job. A shard of tests that launch no
-        # app (HarnessTests) has no screenshot.
+        # The shard's screenshots and its list of tests, for the last job, inside a folder named for the
+        # shard. A shard of tests that launch no app (HarnessTests) has no screenshot.
         if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         with:
           name: ios-shard-${{ matrix.shard }}
@@ -465,10 +467,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        # Each shard's artifact holds one folder named for the shard, so merged they make
+        # shards/ios-shard-<n>/ however many there are. Unmerged, download-artifact puts several artifacts
+        # each in a folder of its name, but a lone one straight into the path, so a run of one shard
+        # found no screenshot.
         if: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}
         with:
           pattern: ios-shard-*
           path: ${{ runner.temp }}/shards
+          merge-multiple: true
       - name: Put the screenshots together
         # Into one folder, as ios-screenshot. A name is unique across the run; one kept twice gets "-2".
         if: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}

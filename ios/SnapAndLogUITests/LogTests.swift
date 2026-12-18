@@ -73,7 +73,20 @@ final class LogTests: ScreenshotTestCase {
             nudgeTo(unit, app)
             pause(1)
             XCTAssertGreaterThan(unit.frame.minY, field.frame.maxY - 1, "the unit menu is not under the field")
+            // Tappable is not enough: a control under the foot bar answers `isHittable` too.
+            let estimate = app.buttons["Estimate with AI"]
+            XCTAssertLessThanOrEqual(unit.frame.maxY, estimate.frame.minY, "the unit menu is under the foot bar: \(unit.frame), the bar \(estimate.frame)")
+            // VoiceOver says what is chosen: the Picker's element said "Unit of weight, oz (ounces)".
+            XCTAssertTrue(says(unit, "oz (ounces)"), "the unit menu does not say its unit: \(unit.label), \(String(describing: unit.value))")
             snap(name)
+            if size == "AccessibilityL" {
+                // Choosing a unit works at these sizes, and the element then says it. The unit is kept on
+                // the phone between launches, so it is put back as it was found.
+                chooseUnit("g (grams)", app)
+                XCTAssertTrue(says(unit, "g (grams)"), "the unit menu still says: \(unit.label), \(String(describing: unit.value))")
+                chooseUnit("oz (ounces)", app)
+                XCTAssertTrue(says(unit, "oz (ounces)"), "the unit was not put back: \(unit.label), \(String(describing: unit.value))")
+            }
             // Barcode and Numbers, in a row at AccessibilityL. At the largest size they are not looked at
             // here: the page cannot yet be scrolled far enough to show them above the foot bar.
             if size == "AccessibilityL" {
@@ -463,6 +476,12 @@ final class LogTests: ScreenshotTestCase {
         field.typeText(text)
         let done = app.toolbars.buttons["Done"]
         if done.exists { done.tap() }
+    }
+
+    /// Whether the element's label or value says `text`.
+    @MainActor
+    private func says(_ element: XCUIElement, _ text: String) -> Bool {
+        waitFor(timeout: 5) { element.label.contains(text) || (element.value as? String)?.contains(text) == true }
     }
 
     /// Chooses a unit of weight from the menu beside the weight. The menu's choices are buttons or menu

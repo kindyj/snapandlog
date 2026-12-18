@@ -234,13 +234,28 @@ struct LogFoodView: View {
         }
     }
 
+    /// How a unit is written: "oz (ounces)".
+    private func unitText(_ id: String) -> String {
+        FoodWeight.units.first { $0.id == id }.map { "\($0.id) (\($0.name))" } ?? id
+    }
+
     /// The unit's menu. At the accessibility text sizes a menu `Picker` draws "oz (ounces)" on two lines but
     /// reports the height of one, so its second line is cut off by the box. There the menu is a `Menu` whose
-    /// label may take as many lines as it needs; its choices are the same picker.
-    @ViewBuilder private var unitMenu: some View {
+    /// label may take as many lines as it needs; its choices are the same picker. A `Menu` does not say what
+    /// is chosen to VoiceOver as the `Picker` does, so it says it as its value.
+    private var unitMenu: some View {
+        unitControl
+            .tint(Theme.ink)
+            .accessibilityIdentifier("log-unit")
+            .onChange(of: unit) { _, chosen in
+                UserDefaults.standard.set(chosen, forKey: FoodWeight.unitKey)
+            }
+    }
+
+    @ViewBuilder private var unitControl: some View {
         let choices = Picker("Unit of weight", selection: $unit) {
             ForEach(FoodWeight.units, id: \.id) { unit in
-                Text("\(unit.id) (\(unit.name))").tag(unit.id)
+                Text(unitText(unit.id)).tag(unit.id)
             }
         }
         if typeSize.isAccessibilitySize {
@@ -248,7 +263,7 @@ struct LogFoodView: View {
                 choices
             } label: {
                 HStack(spacing: 8) {
-                    Text(FoodWeight.units.first { $0.id == unit }.map { "\($0.id) (\($0.name))" } ?? unit)
+                    Text(unitText(unit))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "chevron.up.chevron.down")
@@ -256,20 +271,10 @@ struct LogFoodView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .tint(Theme.ink)
             .accessibilityLabel("Unit of weight")
-            .accessibilityIdentifier("log-unit")
-            .onChange(of: unit) { _, chosen in
-                UserDefaults.standard.set(chosen, forKey: FoodWeight.unitKey)
-            }
+            .accessibilityValue(unitText(unit))
         } else {
-            choices
-                .pickerStyle(.menu)
-                .tint(Theme.ink)
-                .accessibilityIdentifier("log-unit")
-                .onChange(of: unit) { _, chosen in
-                    UserDefaults.standard.set(chosen, forKey: FoodWeight.unitKey)
-                }
+            choices.pickerStyle(.menu)
         }
     }
 

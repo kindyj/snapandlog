@@ -46,6 +46,7 @@ struct LogFoodView: View {
     /// GET /api/config, asked for only when the locked notice needs to know what this server can do.
     @State private var config: Config?
     @FocusState private var focus: Field?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     nonisolated enum Field: Hashable {
         case words, weight
@@ -203,26 +204,23 @@ struct LogFoodView: View {
     /// `weightField`: the weight as typed, its unit, and the line saying what will be sent or why not.
     /// Changing the unit keeps the number as typed: the person is correcting the unit, not the amount.
     private var weightField: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // Side by side the menu's "oz (ounces)" is squeezed to a few letters a line at the accessibility
+        // text sizes and runs out of the box, so there the field and the menu stack, as the amount row does
+        // (ProductAmountView). `fixedSize` lets the box take the height its content needs.
+        let row = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 6) {
             LabelledField(label: "Weight of the food, without the plate (optional)") {
-                HStack(spacing: 8) {
+                row {
                     TextField("Weight of the food, without the plate (optional)", text: $weight, prompt: Text("e.g. 350"))
                         .keyboardType(.decimalPad)
                         .accessibilityLabel("Weight of the food, without the plate (optional)")
                         .accessibilityIdentifier("log-weight")
                         .focused($focus, equals: .weight)
-                    Picker("Unit of weight", selection: $unit) {
-                        ForEach(FoodWeight.units, id: \.id) { unit in
-                            Text("\(unit.id) (\(unit.name))").tag(unit.id)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .tint(Theme.ink)
-                    .accessibilityIdentifier("log-unit")
-                    .onChange(of: unit) { _, chosen in
-                        UserDefaults.standard.set(chosen, forKey: FoodWeight.unitKey)
-                    }
+                    unitMenu
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
             if let line = FoodWeight.fieldLine(weight, unit: unit) {
                 if line.isError {
@@ -233,6 +231,50 @@ struct LogFoodView: View {
                         .foregroundStyle(Theme.muted)
                 }
             }
+        }
+    }
+
+    /// How a unit is written: "oz (ounces)".
+    private func unitText(_ id: String) -> String {
+        FoodWeight.units.first { $0.id == id }.map { "\($0.id) (\($0.name))" } ?? id
+    }
+
+    /// The unit's menu. At the accessibility text sizes a menu `Picker` draws "oz (ounces)" on two lines but
+    /// reports the height of one, so its second line is cut off by the box. There the menu is a `Menu` whose
+    /// label may take as many lines as it needs; its choices are the same picker. A `Menu` does not say what
+    /// is chosen to VoiceOver as the `Picker` does, so it says it as its value.
+    private var unitMenu: some View {
+        unitControl
+            .tint(Theme.ink)
+            .accessibilityIdentifier("log-unit")
+            .onChange(of: unit) { _, chosen in
+                UserDefaults.standard.set(chosen, forKey: FoodWeight.unitKey)
+            }
+    }
+
+    @ViewBuilder private var unitControl: some View {
+        let choices = Picker("Unit of weight", selection: $unit) {
+            ForEach(FoodWeight.units, id: \.id) { unit in
+                Text(unitText(unit.id)).tag(unit.id)
+            }
+        }
+        if typeSize.isAccessibilitySize {
+            Menu {
+                choices
+            } label: {
+                HStack(spacing: 8) {
+                    Text(unitText(unit))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.footnote)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityLabel("Unit of weight")
+            .accessibilityValue(unitText(unit))
+        } else {
+            choices.pickerStyle(.menu)
         }
     }
 
@@ -289,6 +331,8 @@ struct LogFoodView: View {
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .background(Theme.background, ignoresSafeAreaEdges: .bottom)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("log-composebar")
         }
     }
 

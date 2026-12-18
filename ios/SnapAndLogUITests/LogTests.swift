@@ -63,7 +63,10 @@ final class LogTests: ScreenshotTestCase {
         for (size, name) in [("AccessibilityL", "log-weight-accessibility-l"), ("AccessibilityXXXL", "log-weight-accessibility-xxxl")] {
             let app = launchApp(
                 server, token: token, environment: [photoSetting: "1"],
-                arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
+                // `-weightUnit oz` is the unit the phone is said to have kept (`FoodWeight.unitKey`): a launch
+                // argument is read through UserDefaults for this launch and saved nowhere, so the test starts
+                // on ounces whatever an earlier test chose.
+                arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)", "-weightUnit", "oz"]
             )
             XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
             app.buttons["Log a food"].tap()
@@ -74,18 +77,20 @@ final class LogTests: ScreenshotTestCase {
             pause(1)
             XCTAssertGreaterThan(unit.frame.minY, field.frame.maxY - 1, "the unit menu is not under the field")
             // Tappable is not enough: a control under the foot bar answers `isHittable` too.
-            let estimate = app.buttons["Estimate with AI"]
-            XCTAssertLessThanOrEqual(unit.frame.maxY, estimate.frame.minY, "the unit menu is under the foot bar: \(unit.frame), the bar \(estimate.frame)")
+            let bar = app.descendants(matching: .any)["log-composebar"].firstMatch
+            XCTAssertTrue(bar.exists, "the foot bar was not found")
+            XCTAssertLessThanOrEqual(unit.frame.maxY, bar.frame.minY, "the unit menu is under the foot bar: \(unit.frame), the bar \(bar.frame)")
             // VoiceOver says what is chosen: the Picker's element said "Unit of weight, oz (ounces)".
             XCTAssertTrue(says(unit, "oz (ounces)"), "the unit menu does not say its unit: \(unit.label), \(String(describing: unit.value))")
             snap(name)
             if size == "AccessibilityL" {
-                // Choosing a unit works at these sizes, and the element then says it. The unit is kept on
-                // the phone between launches, so it is put back as it was found.
+                // Choosing a unit works at these sizes, and the element then says it. Choosing saves the unit
+                // on the phone, so it ends on ounces, which is also what other tests in this class choose
+                // for themselves.
                 chooseUnit("g (grams)", app)
                 XCTAssertTrue(says(unit, "g (grams)"), "the unit menu still says: \(unit.label), \(String(describing: unit.value))")
                 chooseUnit("oz (ounces)", app)
-                XCTAssertTrue(says(unit, "oz (ounces)"), "the unit was not put back: \(unit.label), \(String(describing: unit.value))")
+                XCTAssertTrue(says(unit, "oz (ounces)"), "the unit did not go back to ounces: \(unit.label), \(String(describing: unit.value))")
             }
             // Barcode and Numbers, in a row at AccessibilityL. At the largest size they are not looked at
             // here: the page cannot yet be scrolled far enough to show them above the foot bar.

@@ -331,6 +331,8 @@ struct LogFoodView: View {
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .background(Theme.background, ignoresSafeAreaEdges: .bottom)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("log-composebar")
         }
     }
 

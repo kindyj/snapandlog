@@ -21,6 +21,8 @@ struct LicencesView: View {
     var body: some View {
         Page {
             ScreenTitle("Acknowledgements and licences")
+            // Above the text, which is long: the end of it is a long way down at a larger text size.
+            WideButton("Close") { dismiss() }
             Text("The list of GS1 Application Identifiers this app uses to read barcodes is derived from GS1's Barcode Syntax Dictionary, which is under the Apache License 2.0. Its licence follows.")
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
@@ -34,8 +36,6 @@ struct LicencesView: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("licence-text")
-            WideButton("Close") { dismiss() }
-                .padding(.top, 8)
         }
     }
 }

@@ -53,13 +53,9 @@ final class LicencesTests: ScreenshotTestCase {
         XCTAssertFalse(label.contains("missing from this build"), "the text was not in the app")
         XCTAssertTrue(app.staticTexts["Acknowledgements and licences"].exists)
 
-        // The page's end, and Close.
+        // Close, at the top of the page.
         let close = app.buttons["Close"]
-        for _ in 0..<15 where !close.isHittable {
-            app.swipeUp()
-        }
-        XCTAssertTrue(close.isHittable, "Close could not be scrolled to")
-        snap("\(name)-end")
+        XCTAssertTrue(close.isHittable, "Close is not reachable")
         close.tap()
         XCTAssertTrue(app.buttons["licences-button"].waitForExistence(timeout: 10), "Close did not come back to Settings")
     }

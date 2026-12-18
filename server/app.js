@@ -1258,7 +1258,11 @@ export function createApp({
   function resetMail(address, place, skipped) {
     // An account with no password (Google only) is never sent one: a reset would give it a
     // password it never had. No such account can hold an address today.
-    const user = db.prepare("SELECT id, name FROM users WHERE email = ? AND email_verified_at IS NOT NULL AND pass_hash != ''").get(address);
+    // An admin account is sent none either: its password is reset from the host (docs/accounts-and-sign-in.md),
+    // and the ask is dropped here as an unknown address's is.
+    const user = db
+      .prepare("SELECT id, name FROM users WHERE email = ? AND email_verified_at IS NOT NULL AND pass_hash != '' AND role != 'admin'")
+      .get(address);
     if (!user) return null;
     const refused = place("reset", address, user.id);
     if (refused) {
@@ -2032,10 +2036,13 @@ export function createApp({
     res.json({ ok: true });
   });
 
-  /** The name of the account a reset token is for, while it still has that address confirmed and a password; else null. */
+  /**
+   * The name of the account a reset token is for, while it still has that address confirmed and a
+   * password and is not an admin (read now, so a link made before the account became one is dead); else null.
+   */
   function resettable(row) {
     return (
-      db.prepare("SELECT name FROM users WHERE id = ? AND email = ? AND email_verified_at IS NOT NULL AND pass_hash != ''")
+      db.prepare("SELECT name FROM users WHERE id = ? AND email = ? AND email_verified_at IS NOT NULL AND pass_hash != '' AND role != 'admin'")
         .get(row.user_id, row.email)?.name ?? null
     );
   }

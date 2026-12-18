@@ -229,10 +229,11 @@ jobs:
           # TRIAL: temporary, measuring what loads the runner
           nohup bash -c 'while :; do
               echo "== $(date -u +%T) load $(sysctl -n vm.loadavg) procs $(ps -A | wc -l | tr -d " ")"
-              ps -Ao pcpu=,comm= -r | head -8 | sed -E "s|^ *([0-9.]+) +(.*/)?([^/]*)$|  \1 \3|"
+              ps -Ao pcpu=,comm= -r | head -8 | sed -E "s|^ *([0-9.]+) +(.*RuntimeRoot.*/)([^/]*)$|  \1 sim:\3|; t
+                s|^ *([0-9.]+) +(.*/)?([^/]*)$|  \1 \3|"
               sleep 20
             done' > "$RUNNER_TEMP/load.log" 2>&1 &
-          case "$TRIAL_SHARD" in 2|4) sudo mdutil -a -i off ;; esac
+          case "$TRIAL_SHARD" in 1|3) sudo launchctl unload -w /System/Library/LaunchDaemons/com.apple.diagnosticd.plist || echo "unload failed"; sudo launchctl list | grep -i diagnosticd || echo "no diagnosticd on the host" ;; esac
           sudo xcode-select --switch "$XCODE_APP"
           xcodebuild -version
           uptime
@@ -273,9 +274,6 @@ jobs:
             exit 1
           fi
           echo "XCTESTRUN=$1" >> "$GITHUB_ENV"
-          # TRIAL: temporary, measuring what loads the runner
-          case "$TRIAL_SHARD" in 3|4) plutil -replace SnapAndLogUITests.SystemAttachmentLifetime -string keepNever "$1" ;; esac
-          plutil -p "$1" | grep -E "AttachmentLifetime|ScreenCapture"
       - name: Wait for the simulator
         timeout-minutes: 15
         run: |
@@ -283,6 +281,8 @@ jobs:
           cat "$RUNNER_TEMP/boot.log"
           echo "Booted $(( $(date +%s) - $(cat "$RUNNER_TEMP/boot-started") )) s after it was started"
           uptime
+          # TRIAL: temporary, measuring what loads the runner
+          case "$TRIAL_SHARD" in 1|3) xcrun simctl spawn "$SIMULATOR_ID" killall diagnosticd || echo "killall failed"; sleep 5; ps -Ao pid,pcpu,comm | grep -i diagnosticd || true ;; esac
           exit "$(cat "$RUNNER_TEMP/boot.status")"
       - name: Run the tests in the simulator
         id: test

@@ -1,6 +1,6 @@
 # Snap and Log privacy policy
 
-Effective date: December 9, 2026
+Effective date: December 18, 2026
 
 ## Who runs Snap and Log
 
@@ -94,6 +94,8 @@ The database is copied in two ways:
 
 - **Daily backups.** Every day the app makes a backup of the database and stores it in a separate Azure storage account, in Azure's East US 2 region. Each is kept for 90 days, then can still be recovered for up to 30 more: about 120 days in all.
 - **Azure's hourly copies.** Every hour, Azure itself copies all of the app's files, the database and the app's log among them. It keeps these copies for up to 30 days, in the same data centre as the app. Microsoft does not let this be turned off.
+
+Beside the daily backups, in the same storage account, the app keeps a list of deleted accounts: for each account deleted, its account number and the time it was deleted, and nothing else, for about 120 days. It is there so that, if I ever have to put back a backup, the accounts deleted since can be deleted from it again (see "Deleting your data").
 
 Meal photos are kept apart from the database, in their own Azure storage account, also in the Central US region. The database holds only a random name for each photo, with its size and a fingerprint that tells one photo from another. Photos saved before 05:42 UTC on 8 December 2026 were kept in the database at first, and are moved to that storage and then taken out of the database, so the daily backups, Azure's hourly copies and my own copies made before then hold them until those copies age out or are replaced. Apart from those, the photos are not in the daily backups or in Azure's hourly copies, and I keep no other copy of them. Browsers and the iPhone app keep their own copies of the photos they show (see "Cookies and storage on your device"). When a photo is deleted (by you, with its meal or your account, or by the limit on how much space an account's photos take), the app deletes it from that storage soon after, usually within minutes. Azure then keeps it for 30 days, in which I can recover it, and after that it is gone.
 
@@ -212,6 +214,7 @@ Do not count on a browser being asked when your sign-in there simply ran out aft
 | Meal photos in your browser's cache | Up to a year. The app asks the browser to clear them at the times listed under "Cookies and storage on your device", and some browsers do not. Clearing the cache yourself is the sure way |
 | Meal photos in the iPhone app's cache on your phone | While you stay signed in there: until you sign out there, delete your account there, sign in there again, the app finds your sign-in there has ended, or you delete the app (see "Cookies and storage on your device"). iOS may also empty it when the phone is short of space |
 | The app's log | About 3 days. Azure's hourly copies hold it longer (above) |
+| The list of deleted accounts (each one's account number and the time it was deleted), beside the daily backups | About 120 days from the deletion. While an entry waits to be added to the list, usually for seconds, it is in the database, so a copy of the database made in that time holds it too. An account deleted again from a copy I put back is listed again, for about 120 days from then (see "Deleting your data") |
 | What the app sent Anthropic | Up to 30 days, or 2 years if flagged (Anthropic's pages, under "Anthropic" above) |
 | What my AI coding tool read and sent Anthropic | 30 days, or 2 years if flagged (Anthropic's pages, under "Me" above) |
 
@@ -243,12 +246,13 @@ Copies made before you delete something still hold it:
 What else stays after you delete your account:
 
 - for about 3 days (longer in Azure's hourly copies), lines in the app's log that carry your account number, such as one for each AI request (with its model, size, where the AI ran and cost) and one with the time you deleted your account;
+- for about 120 days, your account number and the time you deleted your account, and nothing else, in the list of deleted accounts kept beside the daily backups, so that your account can be deleted again from any backup I put back;
 - records that name nobody: one for each AI request, with its day, model, size, where the AI ran and whether it was a free use (one for each model that tried a request, when one declined it and another answered), but no account number; and how many accounts were made each day;
 - numbers another person took from a label you saved, by correcting them or logging a meal with them, which stay in their account;
 - what the app sent Anthropic, for up to 30 days (2 years if flagged). Anthropic does not delete single items the app sent on request;
 - the emails Resend sent you, for 30 days.
 
-Account numbers are never given to anyone else. If I ever have to put back a copy of the database, from a daily backup or from one of Azure's hourly copies, I will first delete from it again every account deleted since that copy was made, before the app uses it.
+Account numbers are never given to anyone else. If I ever have to put back a copy of the database, from a daily backup or from one of Azure's hourly copies, I will first delete from it again every account deleted since that copy was made, before the app uses it. Each account deleted again this way goes on the list of deleted accounts again, with the time it was deleted again, and stays there for about 120 days from then.
 
 I will put back one of Azure's hourly copies only as a last resort, when no daily backup can be used. To reach its database I first have to open the copy in a second, temporary app on Azure, and Azure keeps copies of that temporary app too: its own hourly copies, and the app itself for 30 days after I delete it. The deletions are not done again in those, so they can hold accounts deleted between the time of the hourly copy and the day I put it back, until about 30 days after I delete the temporary app.
 
@@ -270,7 +274,7 @@ You have these rights wherever you live. The [Consumer Health Data Privacy Polic
 - The app's server answers only requests that come through Cloudflare's network. Its management site, which can reach the database file, is behind a Microsoft sign-in.
 - Passwords are kept only as hashes, and repeated wrong passwords are slowed down.
 - The sign-in cookie is sent only over https and cannot be read by scripts on the page.
-- The daily backups are kept in a separate storage account. The app can add a backup there but cannot read, change or delete one. Azure's hourly copies are kept by Azure, beside the app.
+- The daily backups, and the list of deleted accounts, are kept in a separate storage account. The app can add a backup or an entry to the list there but cannot read, change or delete one. Azure's hourly copies are kept by Azure, beside the app.
 - Meal photos are kept in their own storage account, which is reached only by Azure sign-in and has no password or key that could be copied.
 - What you delete is overwritten in the database file itself. "Deleting your data" says which copies still hold it.
 

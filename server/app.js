@@ -541,6 +541,9 @@ export function createApp({
   aiModel = "claude-opus-5-5", compareAnalyzers = [],
   // What an admin should be told about the database backups, or null while they are healthy.
   backupWarning = () => null,
+  // What stores the record of each account deleted beside the backups (makeDeletionRecords in
+  // backup.js, issue #258), or null. Kicked after each deletion; index.js schedules it.
+  deletionRecords = null,
   // Only `npm run dev`: serve public/ from disk on every request, never kept (see the front-end handler).
   frontEndFromDisk = false,
   // Where public/ is; a test points it at a copy it can edit.
@@ -1524,7 +1527,8 @@ export function createApp({
 
   /**
    * Deletes the account and everything in it (deleteAccountRows in db.js), and logs it by id
-   * and time alone: after a backup is put back, that log line is how the deletion is repeated.
+   * and time alone. After a backup is put back, the deletion is repeated from the record stored
+   * beside the backups (issue #258), or from that log line, which is kept 3 days.
    */
   function deleteAccount(userId) {
     if (!deleteAccountRows(db, userId)) return; // deleted already
@@ -1534,6 +1538,9 @@ export function createApp({
     mailAsksByAccount.delete(userId); // frees the memory; nothing can ask for the account again
     resetsUsedByAccount.delete(userId);
     console.log(`Account deleted: id ${userId} at ${new Date(now()).toISOString().slice(0, 19)}Z`);
+    // So was its record (users_deleted), which is stored beside the backups now. A failure leaves
+    // it queued, and never undoes the deletion.
+    deletionRecords?.kick();
   }
   const ADMIN_STAYS = "An admin account cannot be deleted here. The host has to take it off ADMIN_USER_IDS first.";
 

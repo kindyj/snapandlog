@@ -326,6 +326,7 @@ Scanning a barcode, a store's own numbers, reading a label, the outside food dat
 - The page loads them only when the browser has no barcode reader of its own.
 - They must be committed, because a deploy is a `git archive` of the repo.
 - **Licence notices for those files** (issue #37) sit beside them: `zxing-cpp.LICENSE.txt` (Apache-2.0 and the copyright holders named in zxing-cpp's source; the project has no NOTICE file), `zxing-wasm.LICENSE.txt` and `barcode-detector.LICENSE.txt` (MIT), and `THIRD-PARTY-NOTICES.txt` for what is compiled inside the .wasm.
+- `gs1-syntax-dictionary.LICENSE.txt` (Apache-2.0, with the copyright lines in the Dictionary's own header) sits beside them for the table of GS1 Application Identifiers, which `public/app.js` and the iPhone app's `GS1.swift` derive from GS1's Barcode Syntax Dictionary (#377). The iPhone app has no licence screen of its own: Settings links `licenses.html`, since Apache-2.0 section 4(a) asks that a copy of the licence reach whoever receives the derived table, and the app is the website's own front.
 - `public/licenses.html` names them and the food-data sources, and is linked from Settings and the sign-in screen.
 - Replacing a vendored file means re-reading these notices. `.github/vendored.json` pins the two files' versions and sha256 hashes (change them with the file; `docs/dependencies.md`), but not the notices.
 - How each third-party entry was established is written in `THIRD-PARTY-NOTICES.txt` itself, in three grades:

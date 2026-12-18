@@ -5,7 +5,7 @@
       "name": "expire-old-backups",
       "type": "Lifecycle",
       "definition": {
-        "filters": { "blobTypes": ["blockBlob"], "prefixMatch": ["backups/calories-"] },
+        "filters": { "blobTypes": ["blockBlob"], "prefixMatch": ["backups/calories-", "backups/deleted-"] },
         "actions": {
           "baseBlob": { "delete": { "daysAfterCreationGreaterThan": 90 } },
           "version": { "delete": { "daysAfterCreationGreaterThan": 90 } }

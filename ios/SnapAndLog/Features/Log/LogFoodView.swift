@@ -46,6 +46,7 @@ struct LogFoodView: View {
     /// GET /api/config, asked for only when the locked notice needs to know what this server can do.
     @State private var config: Config?
     @FocusState private var focus: Field?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     nonisolated enum Field: Hashable {
         case words, weight
@@ -203,9 +204,15 @@ struct LogFoodView: View {
     /// `weightField`: the weight as typed, its unit, and the line saying what will be sent or why not.
     /// Changing the unit keeps the number as typed: the person is correcting the unit, not the amount.
     private var weightField: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // Side by side the menu's "oz (ounces)" is squeezed to a few letters a line at the accessibility
+        // text sizes and runs out of the box, so there the field and the menu stack, as the amount row does
+        // (ProductAmountView). `fixedSize` lets the box take the height its content needs.
+        let row = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 6) {
             LabelledField(label: "Weight of the food, without the plate (optional)") {
-                HStack(spacing: 8) {
+                row {
                     TextField("Weight of the food, without the plate (optional)", text: $weight, prompt: Text("e.g. 350"))
                         .keyboardType(.decimalPad)
                         .accessibilityLabel("Weight of the food, without the plate (optional)")
@@ -223,6 +230,7 @@ struct LogFoodView: View {
                         UserDefaults.standard.set(chosen, forKey: FoodWeight.unitKey)
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
             if let line = FoodWeight.fieldLine(weight, unit: unit) {
                 if line.isError {

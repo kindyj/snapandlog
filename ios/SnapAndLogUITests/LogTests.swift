@@ -51,6 +51,56 @@ final class LogTests: ScreenshotTestCase {
         snap("log-routes-larger-text")
     }
 
+    /// The weight row at the accessibility sizes (#365): the field and the unit menu stack, and the box
+    /// takes the height they need, so nothing runs out of it or over the heading under it. Photographed
+    /// at AccessibilityL and at the largest size, AccessibilityXXXL.
+    @MainActor
+    func testTheWeightRowInLargerText() throws {
+        let server = try startServer(answers)
+        let today = TodayTests.day(0)
+        server.answer("GET", "/api/me", try .fixture("me-monthly.json", scenario: answers))
+        server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: answers))
+        for (size, name) in [("AccessibilityL", "log-weight-accessibility-l"), ("AccessibilityXXXL", "log-weight-accessibility-xxxl")] {
+            let app = launchApp(
+                server, token: token, environment: [photoSetting: "1"],
+                arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
+            )
+            XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
+            app.buttons["Log a food"].tap()
+            XCTAssertTrue(app.textFields["log-weight"].waitForExistence(timeout: 10))
+            let field = app.textFields["log-weight"]
+            let unit = app.descendants(matching: .any)["log-unit"].firstMatch
+            nudgeTo(unit, app)
+            pause(1)
+            XCTAssertGreaterThan(unit.frame.minY, field.frame.maxY - 1, "the unit menu is not under the field")
+            snap(name)
+            // Barcode and Numbers under it, to see whether they stay in a row at this size.
+            nudgeTo(app.buttons["Numbers: enter the numbers myself"], app)
+            pause(1)
+            snap(name.replacingOccurrences(of: "log-weight", with: "log-routes"))
+            app.terminate()
+        }
+    }
+
+    /// Scrolls in small slow drags until `element` is in the upper part of the screen, clear of the bar at
+    /// the foot. At the largest text size the page's window is short, and `reach`'s full swipes jump over
+    /// the element and back.
+    @MainActor
+    private func nudgeTo(_ element: XCUIElement, _ app: XCUIApplication) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there")
+        let height = app.windows.firstMatch.frame.height
+        func drag(up: Bool) {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.45 : 0.25))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.25 : 0.45))
+            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+        }
+        for _ in 0..<30 {
+            if element.isHittable, element.frame.midY > height * 0.15, element.frame.midY < height * 0.5 { return }
+            drag(up: element.frame.midY >= height * 0.5)
+        }
+        XCTFail("\(element) could not be scrolled to")
+    }
+
     /// The empty screen: the part of the day from the clock, the photo target, the words and the weight,
     /// Numbers, and what is left. With nothing entered, Estimate sends nothing. Back is Today, loaded again.
     @MainActor

@@ -1,7 +1,9 @@
 // The only file that talks to Azure Blob Storage for the backups (server/photos.js does for the
 // meal photos). It copies the database off the host, so a lost or damaged disk does not lose
-// everyone's log.
+// everyone's log, and records beside the backups each account deleted (issue #258), so a backup
+// put back after the live database is lost can still have its deletions redone.
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import https from "node:https";
 import os from "node:os";
@@ -649,4 +651,179 @@ export function scheduleBackups(backups, setTimer = setTimeout) {
     later(stored ? EVERY_MS : RETRY_MS);
   }
   later(FIRST_MS);
+}
+
+// ---------- the list of deleted accounts (issue #258) ----------
+//
+// Each account deleted is recorded beside the backups, so that a backup put back after the live
+// database is lost can still have its deletions redone (scripts/redo-deletions.mjs --list). A record
+// is an empty blob in the backups' container, and its name is the record: the UTC time of the
+// deletion, the account number, and 8 random hex digits, such as
+// deleted-2026-12-18T10-00-00Z-id-7-3f9a0c1e. Nothing else is kept. The random part gives each try a
+// name of its own, so a try never meets a blob that an earlier one, given up as failed, may have
+// stored (what Azure answers the create-only role then has not been tried); a duplicate is harmless,
+// as the script takes each number once. The lifecycle rule in azure/backup-lifecycle.json deletes a
+// record 90 days after it is made, as it does a backup, and soft delete keeps it 30 days more.
+
+/**
+ * How long a deletion may wait in the database to be recorded before it is dropped unrecorded: by
+ * then every backup from before it is gone (90 days, then 30 in soft delete).
+ */
+export const DELETION_RECORD_DAYS = 120;
+const DAY_MS = 24 * HOUR_MS;
+const RECORD_TIMEOUT_MS = 20 * 1000; // the sign-in, and then the request
+const RECORD_EVERY_MS = 60 * 1000; // how often the records waiting are tried
+const RECORD_NAME = /^deleted-(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)Z-id-([1-9]\d{0,15})-[0-9a-f]{8}$/;
+const UTC_SECOND = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/; // as the trigger users_deleted writes it
+const utcSecond = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
+
+/**
+ * The name of the record of account `accountId` deleted at `deletedAt` (2026-12-18T10:00:00Z), or
+ * null when those are not an account number and a UTC time. `nonce` is for tests.
+ */
+export function deletionRecordName(accountId, deletedAt, nonce = crypto.randomBytes(4).toString("hex")) {
+  if (!Number.isSafeInteger(accountId) || accountId < 1 || typeof deletedAt !== "string" || !UTC_SECOND.test(deletedAt)) return null;
+  return `deleted-${deletedAt.replaceAll(":", "-")}-id-${accountId}-${nonce}`;
+}
+
+/** What a record's name says: { id, at }, at as 2026-12-18T10:00:00Z; or null when it is not a record's name. */
+export function readDeletionRecordName(name) {
+  const m = RECORD_NAME.exec(name);
+  if (!m || !Number.isSafeInteger(Number(m[5]))) return null;
+  return { id: Number(m[5]), at: `${m[1]}T${m[2]}:${m[3]}:${m[4]}Z` };
+}
+
+/**
+ * Makes `write(name)`, which stores one deletion's record: an empty blob named `name` in the
+ * backups' container at `containerUrl`, signed in as the web app's managed identity as the backups
+ * are, and only if no blob has the name (If-None-Match: *). The identity's role may create a blob
+ * and do nothing else (azure/backup-role.json). Resolves on Blob Storage's 201; rejects with the
+ * reason on anything else, never with the token. `fetch` (the sign-in and the request) and
+ * `timeoutMs` are for tests.
+ */
+export function makeRecordWriter({ containerUrl, identityEndpoint, identityHeader, fetch = globalThis.fetch, timeoutMs = RECORD_TIMEOUT_MS }) {
+  const container = String(containerUrl ?? "").replace(/\/+$/, "");
+  return async function write(name) {
+    if (!isContainerUrl(container)) {
+      throw new Error("BACKUP_CONTAINER_URL must look like https://ACCOUNT.blob.core.windows.net/CONTAINER");
+    }
+    if (!readDeletionRecordName(name)) throw new Error(`${name} is not the name of a deletion record.`);
+    const { token } = await storageSignIn({ identityEndpoint, identityHeader, fetch, timeoutMs });
+    const res = await fetch(`${container}/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      body: "", // sent with Content-Length: 0, never chunked
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "x-ms-version": STORAGE_VERSION,
+        "x-ms-date": new Date().toUTCString(),
+        "x-ms-blob-type": "BlockBlob",
+        // Store it only if no blob has this name: a record is never written over.
+        "If-None-Match": "*",
+      },
+    });
+    // The answer's body is not wanted; reading no more of it lets its connection go.
+    await res.body?.cancel().catch(() => {});
+    if (res.status !== 201) {
+      // Azure's codes are letters and digits; anything else in the header never reaches the log.
+      const said = (res.headers.get("x-ms-error-code") || "").trim();
+      throw new Error(`Blob storage refused the record (HTTP ${res.status}${/^[A-Za-z0-9]{1,64}$/.test(said) ? `, ${said}` : ""}).`);
+    }
+  };
+}
+
+/**
+ * Stores the records of the deleted accounts waiting in deletion_records, where the trigger
+ * users_deleted puts one in each deletion's own transaction: oldest first, each row deleted once
+ * its record is stored (`write`, from makeRecordWriter). A failure stops the run and leaves the
+ * rows; it is logged once (DELETION RECORD NOT STORED), and the next run, at the next deletion
+ * (`kick`) or a minute later (`schedule`), tries again, after a restart too. So storage never holds
+ * up or undoes a deletion, and a record waits until it is stored. A row that has waited
+ * DELETION_RECORD_DAYS is dropped unstored, whether or not there is anywhere to store it (`write`
+ * null: BACKUP_CONTAINER_URL is not set). `warning()` is what an admin should be told, or null:
+ * it speaks once a record has waited more than an hour. Nothing here ever throws. `nonce` (the
+ * names' random part) is for tests.
+ */
+export function makeDeletionRecords({ db, write = null, now = Date.now, log = console.log, nonce }) {
+  const oldest = db.prepare("SELECT id, account_id, deleted_at FROM deletion_records ORDER BY id LIMIT 1");
+  const done = db.prepare("DELETE FROM deletion_records WHERE id = ? AND account_id = ? AND deleted_at = ?");
+  const expire = db.prepare("DELETE FROM deletion_records WHERE deleted_at < ?");
+  const counts = db.prepare("SELECT COUNT(*) AS n, MIN(deleted_at) AS first FROM deletion_records");
+  let failure = null; // why the latest run failed, while runs keep failing
+
+  /** One run. Resolves { stored, failed }. */
+  async function drain() {
+    let stored = 0;
+    try {
+      const dropped = expire.run(utcSecond(now() - DELETION_RECORD_DAYS * DAY_MS)).changes;
+      if (dropped) {
+        log(`Deletion records: ${dropped} waited ${DELETION_RECORD_DAYS} days without being stored and were dropped; every backup from before them is gone.`);
+      }
+      if (write) {
+        // A row at a time, read whole: no statement is open across the await.
+        for (let row = oldest.get(); row; row = oldest.get()) {
+          const name = deletionRecordName(row.account_id, row.deleted_at, nonce?.());
+          if (!name) {
+            done.run(row.id, row.account_id, row.deleted_at);
+            log(`Deletion records: row ${row.id} is not an account number and a UTC time, so it was dropped and nothing was stored.`);
+            continue;
+          }
+          await write(name);
+          done.run(row.id, row.account_id, row.deleted_at);
+          stored += 1;
+          log(`Deletion recorded beside the backups: ${name}`);
+        }
+      }
+      if (failure) log("Deletion records are stored again.");
+      failure = null;
+      return { stored, failed: false };
+    } catch (err) {
+      // A network failure says only "fetch failed"; the reason is in its cause.
+      const reason = [err?.message || String(err), err?.cause?.code].filter(Boolean).join(": ");
+      if (!failure) log(`DELETION RECORD NOT STORED: ${reason} The records wait in the database and are tried again every minute.`);
+      failure = reason;
+      return { stored, failed: true };
+    }
+  }
+
+  let running = null;
+  let again = false;
+  /** Runs now, and again for a deletion made meanwhile, until a run fails or nothing is left. Resolves when it stops. */
+  function kick() {
+    again = true;
+    running ??= (async () => {
+      try {
+        while (again) {
+          again = false;
+          if ((await drain()).failed) break;
+        }
+      } finally {
+        running = null;
+      }
+    })();
+    return running;
+  }
+
+  /** Runs a minute after start and then every minute. The timers do not keep the process alive. */
+  function schedule(setTimer = setTimeout) {
+    const tick = async () => {
+      await kick();
+      setTimer(tick, RECORD_EVERY_MS).unref();
+    };
+    setTimer(tick, RECORD_EVERY_MS).unref();
+  }
+
+  /** Null unless a record has waited more than an hour to be stored; then how many wait, and why. */
+  function warning() {
+    if (!write) return null;
+    const { n, first } = counts.get();
+    if (!n || first > utcSecond(now() - HOUR_MS)) return null;
+    return (
+      `${n} deleted account${n === 1 ? " is" : "s are"} not yet recorded beside the backups (the oldest deleted at ${first}), ` +
+      `so a backup put back after the database is lost could bring ${n === 1 ? "it" : "them"} back.` +
+      (failure ? ` The latest try failed: ${failure}` : "")
+    );
+  }
+
+  return { drain, kick, schedule, warning };
 }

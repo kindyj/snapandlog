@@ -36,6 +36,12 @@ struct SettingsView: View {
             }
             LegalLinks()
                 .padding(.top, 12)
+            // The GS1 Barcode Syntax Dictionary's Apache-2.0 licence and the other credits, as the website's
+            // Settings links them (#377).
+            Text("[Acknowledgements and licences](https://snapandlog.com/licenses.html)")
+                .font(.footnote)
+                .foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity)
             if let versionLine {
                 Text(verbatim: versionLine)
                     .font(.footnote)

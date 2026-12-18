@@ -309,7 +309,7 @@ test("the acknowledgements page has no inline style or script, and every licence
     assert.equal(res.headers.get("location"), "/licenses.html", alt);
   }
   const local = [...html.matchAll(/href="(\/vendor\/[^"]+)"/g)].map((m) => m[1]);
-  assert.equal(local.length, 4);
+  assert.equal(local.length, 5);
   for (const p of local) {
     const res = await fetch(base + p);
     assert.equal(res.status, 200, p);
@@ -318,6 +318,20 @@ test("the acknowledgements page has no inline style or script, and every licence
   // Licence texts that the vendored files' licences require beside them.
   assert.match(await (await fetch(base + "/vendor/zxing-cpp.LICENSE.txt")).text(), /Apache License[\s\S]*Version 2\.0/);
   assert.match(await (await fetch(base + "/vendor/zxing-wasm.LICENSE.txt")).text(), /MIT License/);
+  // GS1's Barcode Syntax Dictionary (Apache-2.0) is credited with its copyright lines and licence text.
+  assert.match(html, /GS1 Barcode Syntax Dictionary/);
+  const gs1 = await (await fetch(base + "/vendor/gs1-syntax-dictionary.LICENSE.txt")).text();
+  assert.match(gs1, /Copyright \(c\) 2021-2026 GS1 AISBL/);
+  assert.match(gs1, /Apache License[\s\S]*Version 2\.0[\s\S]*END OF TERMS AND CONDITIONS/);
+  // No notice is cut off: the MIT texts end on their last line, the one musl's was missing.
+  const third = await (await fetch(base + "/vendor/THIRD-PARTY-NOTICES.txt")).text();
+  const endings = third.match(/IN CONNECTION WITH THE[ \t]*\r?\n[ \t]*\r?\n/g) ?? [];
+  assert.deepEqual(endings, [], "a notice stops at 'IN CONNECTION WITH THE'");
+  assert.match(third, /ARISING FROM, OUT OF OR IN CONNECTION WITH THE\r?\nSOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE\.\r?\n\r?\n   Authors/);
+  for (const f of ["barcode-detector", "zxing-wasm"]) {
+    const t = await (await fetch(base + `/vendor/${f}.LICENSE.txt`)).text();
+    assert.match(t, /OTHER DEALINGS IN THE\s+SOFTWARE\.\s*$/, f);
+  }
 });
 
 test("every other response gets a policy that allows nothing, and a type that cannot be sniffed", async () => {

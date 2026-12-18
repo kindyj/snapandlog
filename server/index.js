@@ -270,7 +270,10 @@ const server = app.listen(port, () => {
 // When the host stops the app (a deploy, a restart), it sends SIGTERM and kills it a few seconds
 // later: wait that long, less a second, for the AI calls under way, so they are counted at what they
 // cost and not held at their worst case (#283; docs/deploy.md, "When the host stops the app"). On
-// Windows SIGTERM never arrives (Node's docs on signal events), so this never runs there; Ctrl-C
-// (SIGINT) still stops the server at once everywhere.
+// Azure the startup command execs node, so node is the container's PID 1, and Node's own default
+// for SIGTERM (raise it again with the default action) does nothing to PID 1: without this line the
+// host would kill the app at the end of its wait (#344). On Windows SIGTERM never arrives (Node's
+// docs on signal events), so this never runs there; Ctrl-C (SIGINT) still stops the server at once
+// in a terminal.
 const shutdown = makeShutdown({ server, stopAiCalls: app.locals.stopAiCalls, waitMs: stopWaitMs(env) });
 process.on("SIGTERM", () => shutdown("SIGTERM"));

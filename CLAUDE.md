@@ -46,6 +46,7 @@ This file is loaded into every session, so it holds only what every task needs: 
 - `Dockerfile` has not been built or run anywhere; it says so itself.
 - `docs/` holds the detail, one file per area. The index is at the end of this file.
 - `test/api.test.js` drives the real HTTP API against an in-memory database with the AI stubbed.
+- `test/route-order.test.js` pins every layer of the app's router stack against `test/route-order.json`, and the answers to OPTIONS. A change that only moves code leaves the fixture as it is; one that adds, takes away or changes a route or a middleware regenerates it, as the test's header says, and its PR says why.
 - `test/` holds one file per area; the matching doc names the tests for it.
 
 ## Commands

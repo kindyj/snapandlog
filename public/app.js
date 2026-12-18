@@ -2822,7 +2822,7 @@ const GS = "\x1d"; // how a reader passes on GS1's FNC1 separator (General Speci
 // may put before an element string. Any other "]" start is not taken for one.
 const GS1_SYMBOLOGY_IDS = new Set(["]d2", "]Q3", "]e0"]);
 // Every GS1 Application Identifier, from GS1's Barcode Syntax Dictionary (github.com/gs1/
-// gs1-syntax-dictionary, read 2026-12-02), which restates section 3 of the General Specifications.
+// gs1-syntax-dictionary, read 2026-12-02; Apache-2.0, credited on licenses.html), which restates section 3 of the General Specifications.
 // Each entry: the AI or a range, "*" when its length is predefined so no separator follows it
 // (table 7-6), "+" when GS1 says it goes with a GTIN (its "req" names 01), then its parts: N digits,
 // X the 82 characters of GS1's set 82, Y set 39, Z base64url; "N6" exactly 6, "X..20" 1 to 20 (only

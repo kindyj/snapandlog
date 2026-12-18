@@ -41,7 +41,7 @@ What the licence does not cover
   GS1's Barcode Syntax Dictionary (github.com/gs1/gs1-syntax-dictionary),
   Copyright (c) 2021-2026 GS1 AISBL, (c) 2020-2021 BWIPP project,
   (c) 2020-2021 Zint Project, under the Apache License 2.0 (its text is in
-  public/vendor/zxing-cpp.LICENSE.txt).
+  public/vendor/gs1-syntax-dictionary.LICENSE.txt).
 
 - scripts/device-farm/testspec.yml is adapted from AWS Device Farm's default
   Appium test spec and the example test spec files in its developer guide

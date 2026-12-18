@@ -12,7 +12,8 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
-import { openDb, photoTag, setAdmins, tagPhotos, vacuum } from "../server/db.js";
+import { deletionRecordName, makeDeletionRecords, readDeletionRecordName } from "../server/backup.js";
+import { deleteAccountRows, openDb, photoTag, setAdmins, tagPhotos, vacuum } from "../server/db.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -73,7 +74,7 @@ const OLD_USER_COLUMNS = [
 function oldDatabase(file, journalMode, { lineEnd = "\n", orphan = false } = {}) {
   const current = openDb(":memory:");
   const others = current
-    .prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND tbl_name NOT IN ('users', 'ai_spend', 'serving_guesses', 'food_lookups','signup_days', 'outside_misses', 'photo_tags', 'off_products', 'special_dates', 'health_consents', 'ai_program', 'seats', 'photo_blobs', 'photo_deletes', 'sqlite_sequence') AND name NOT IN ('photo_tags_follow', 'photo_blobs_follow', 'products_label_no_origin') ORDER BY rowid")
+    .prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND tbl_name NOT IN ('users', 'ai_spend', 'serving_guesses', 'food_lookups','signup_days', 'outside_misses', 'photo_tags', 'off_products', 'special_dates', 'health_consents', 'ai_program', 'seats', 'photo_blobs', 'photo_deletes', 'deletion_records', 'sqlite_sequence') AND name NOT IN ('photo_tags_follow', 'photo_blobs_follow', 'products_label_no_origin') ORDER BY rowid")
     .all();
   current.close();
   const db = new DatabaseSync(file);
@@ -126,7 +127,7 @@ function addedColumnsAreNull(db) {
 // Columns in COLUMNS_ADDED_SINCE are left out of the rows.
 const dump = (db) =>
   Object.fromEntries([
-    ...db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name NOT IN ('ai_spend', 'serving_guesses', 'food_lookups','signup_days', 'outside_misses', 'photo_tags', 'products', 'off_products', 'mail_tokens', 'mail_days', 'special_dates', 'health_consents', 'ai_program', 'seats', 'export_days', 'rename_days', 'photo_blobs', 'photo_deletes') ORDER BY name").all()
+    ...db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name NOT IN ('ai_spend', 'serving_guesses', 'food_lookups','signup_days', 'outside_misses', 'photo_tags', 'products', 'off_products', 'mail_tokens', 'mail_days', 'special_dates', 'health_consents', 'ai_program', 'seats', 'export_days', 'rename_days', 'photo_blobs', 'photo_deletes', 'deletion_records') ORDER BY name").all()
       .map(({ name }) => [name, JSON.stringify(db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all(), (k, v) => (v instanceof Uint8Array ? [...v] : (COLUMNS_ADDED_SINCE[name] ?? []).includes(k) ? undefined : v))]),
     ["products", productRows(db)],
   ]);
@@ -459,6 +460,7 @@ const NOT_TAKEN = {
   off_products: "no person on it, on purpose: Open Food Facts' products, cached for everyone (issue #120); a person's correction of one is their own row in products",
   ai_program: "no person on it, on purpose: the free AI program's numbers, one row, and when it started (issue #65)",
   photo_deletes: "no person on it, on purpose: the random names of photos in Blob Storage waiting to be deleted, which must outlive the deleted account that queued them (issue #138)",
+  deletion_records: "on purpose: a deleted account's number and the UTC time of its deletion, and nothing else, waiting to be recorded beside the backups so that a backup put back can have the deletion redone (issue #258). A row goes once stored, normally within seconds, or after 120 days unstored",
 };
 
 test("every table that holds a person's data goes with their account, or is listed with the reason it need not", () => {
@@ -476,7 +478,7 @@ test("every table that holds a person's data goes with their account, or is list
   // A new table of a person's data that is not taken with the account fails it.
   db.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id), text TEXT)");
   db.exec("CREATE TABLE photos (id INTEGER PRIMARY KEY, owner TEXT)");
-  assert.deepEqual(leftBehind(db), { kept: ["ai_program", "ai_spend", "mail_days", "notes", "off_products", "outside_misses", "pending_signups", "photo_deletes", "photos", "signup_days", "sqlite_sequence"], loose: ["notes.user_id (NO ACTION)"] });
+  assert.deepEqual(leftBehind(db), { kept: ["ai_program", "ai_spend", "deletion_records", "mail_days", "notes", "off_products", "outside_misses", "pending_signups", "photo_deletes", "photos", "signup_days", "sqlite_sequence"], loose: ["notes.user_id (NO ACTION)"] });
 });
 
 test("ai_spend is only ever added to", () => {
@@ -542,6 +544,109 @@ test("redo-deletions deletes accounts again in a backup, and no id handed out si
   const alone = redo(bare, "-", 9);
   assert.equal(alone.code, 0, alone.err);
   assert.match(alone.out, /^Deleted again: 0\.\nWarning: id 9 was not in this backup, so there was nothing to delete\.\nHalf-finished Google sign-ups removed: 0\.\nThe next account made will be id 10\.\nWritten over \(VACUUM\), so nothing deleted is left in the file\.\n$/);
+});
+
+/**
+ * A restore with no live database, from the list kept beside the backups (issue #258). The backup
+ * was taken when ids 1 to 4 had been handed out: Ann (1, an admin), Bo (2, with a meal), Cy (3) and
+ * Dee (4), who had already deleted her account. Since then Ed (5) and Fay (6) signed up, and Bo and
+ * Fay deleted theirs. The live site's own queue is stored as the app stores it (makeDeletionRecords),
+ * and the names it stored are the list, with a duplicate of Bo's, as a retry can leave.
+ */
+async function listedRestore() {
+  const backup = newFile();
+  const made = openDb(backup, "DELETE");
+  for (const name of ["Ann", "Bo", "Cy", "Dee"]) made.prepare("INSERT INTO users (name, pass_hash) VALUES (?, 'x')").run(name);
+  made.exec("UPDATE users SET role = 'admin' WHERE id = 1; INSERT INTO meals (user_id, day, title, source) VALUES (2, '2026-12-01', 'Bo lunch', 'manual')");
+  deleteAccountRows(made, 4);
+  made.exec("DELETE FROM deletion_records"); // Dee's record was stored before the backup was taken
+  made.close();
+  const live = openDb(":memory:");
+  for (const name of ["Ann", "Bo", "Cy", "Dee", "Ed", "Fay"]) live.prepare("INSERT INTO users (name, pass_hash) VALUES (?, 'x')").run(name);
+  for (const id of [4, 2, 6]) deleteAccountRows(live, id);
+  const names = [];
+  assert.deepEqual(await makeDeletionRecords({ db: live, write: async (name) => names.push(name), log: () => {} }).drain(), { stored: 3, failed: false });
+  live.close();
+  names.push(deletionRecordName(2, readDeletionRecordName(names[1]).at));
+  return { backup, names, times: names.map((n) => readDeletionRecordName(n).at).sort() };
+}
+
+test("redo-deletions redoes the deletions on the list kept beside the backups, with no live database", async () => {
+  // As az writes it in Git Bash or PowerShell 7 (UTF-8, here with Windows line ends), and as Windows
+  // PowerShell 5.1's > writes it (UTF-16 with a byte order mark).
+  const encodings = {
+    "UTF-8": (text) => Buffer.from(text.replace(/\n/g, "\r\n")),
+    "UTF-16": (text) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, "utf16le")]),
+  };
+  for (const [encoding, encode] of Object.entries(encodings)) {
+    const { backup, names, times } = await listedRestore();
+    const list = path.join(tmpDir, `deleted-${encoding}.txt`);
+    fs.writeFileSync(list, encode(`${names.join("\n")}\n\n`));
+    const done = redo(backup, "-", "--list", list);
+    assert.equal(done.code, 0, `${encoding}: ${done.err}`);
+    assert.equal(
+      done.out,
+      `The list holds 4 records of 3 accounts, deleted from ${times[0]} to ${times.at(-1)}.\n` +
+        "Deleted again: 1 (id 2).\nListed but not in this backup, so nothing to delete: 2.\n" +
+        "Half-finished Google sign-ups removed: 0.\nThe next account made will be id 7.\n" +
+        "Written over (VACUUM), so nothing deleted is left in the file.\n",
+      encoding,
+    );
+    assert.doesNotMatch(done.out + done.err, NAMES, "ids, counts and times only, never a name");
+    const db = openDb(backup, "DELETE");
+    try {
+      assert.deepEqual(db.prepare("SELECT id FROM users ORDER BY id").all().map((u) => u.id), [1, 3]);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM meals").get().n, 0, "Bo's meal went with Bo");
+      // The deletion redone is queued to be recorded again by the app started on this file.
+      assert.deepEqual(db.prepare("SELECT account_id FROM deletion_records").all().map((r) => r.account_id), [2]);
+      assert.equal(Number(db.prepare("INSERT INTO users (name, pass_hash) VALUES ('New', 'x')").run().lastInsertRowid), 7, "no deleted id is handed out again");
+    } finally {
+      db.close();
+    }
+  }
+});
+
+test("redo-deletions refuses a list that is missing, empty or not a list of deletion records, or names an account it must not", async () => {
+  const { backup, names } = await listedRestore();
+  const untouched = fs.readFileSync(backup);
+  const listOf = (text) => {
+    const file = path.join(tmpDir, `list-${++files}.txt`);
+    fs.writeFileSync(file, text);
+    return file;
+  };
+  const refused = (result, why, what) => {
+    assert.equal(result.code, 1, `${what}: ${result.out}${result.err}`);
+    assert.match(result.err, /^Refused, nothing was changed: /, what);
+    assert.match(result.err, why, what);
+    assert.equal(result.out, "", what);
+    assert.doesNotMatch(result.err, NAMES, `${what}: ids only, never a name`);
+    assert.deepEqual(fs.readFileSync(backup), untouched, `${what}: the backup is as it was`);
+  };
+  refused(redo(backup, "-", "--list", path.join(tmpDir, "no-such-list.txt")), /the list .* does not exist, or is not a file/, "a mistyped list");
+  refused(redo(backup, "-", "--list", listOf(" \n\r\n")), /the list names no deletion record\. An empty list most often means the listing failed/, "an empty list");
+  refused(redo(backup, "-", "--list", listOf(`${names[0]}\ncalories-2026-12-01T02-25-32Z.db\n`)), /line 2 of the list is not the name of a deletion record/, "a backup's name in the list");
+  refused(redo(backup, "-", "--list"), /usage/, "--list with no file");
+  const good = listOf(names.join("\n"));
+  refused(redo(backup, "-", "--list", good, "--list", good), /usage/, "--list twice");
+  refused(redo(backup, "-", "--list", listOf(deletionRecordName(1, "2026-12-18T10:00:00Z"))), /id 1 is an admin in the backup/, "an admin on the list");
+  // With a live copy, every listed account must be gone from it, as every named one must.
+  const { live } = restoreFiles();
+  refused(redo(backup, live, "--list", listOf(deletionRecordName(3, "2026-12-18T10:00:00Z"))), /id 3 is still in the live copy/, "a listed account still live");
+});
+
+test("a database made before 2026-12-01 gets the trigger that queues each deletion's record, after its users rebuild", () => {
+  const file = newFile();
+  oldDatabase(file, "DELETE");
+  let db;
+  quietly(() => (db = openDb(file, "DELETE")));
+  try {
+    assert.deepEqual(db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'users'").all().map((t) => t.name), ["users_deleted"]);
+    assert.match(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'users'").get().sql, /AUTOINCREMENT/);
+    assert.equal(deleteAccountRows(db, 5), true);
+    assert.deepEqual(db.prepare("SELECT account_id FROM deletion_records").all().map((r) => r.account_id), [5]);
+  } finally {
+    db.close();
+  }
 });
 
 test("redo-deletions refuses, changes nothing and exits with 1 when anything looks wrong", () => {

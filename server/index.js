@@ -9,7 +9,7 @@ import { LIMITS, createApp, frontEndFromDiskOn, openSignupOn } from "./app.js";
 import { HASH_COST, timeOneHash } from "./auth.js";
 import { appleFromEnv } from "./apple.js";
 import { makeBackupRequests, scheduleBackupRequests } from "./backup-requests.js";
-import { makeBackups, makeBlobUploader, scheduleBackups } from "./backup.js";
+import { makeBackups, makeBlobUploader, makeDeletionRecords, makeRecordWriter, scheduleBackups } from "./backup.js";
 import { fakeBarcodeLookup, makeBarcodeLookup } from "./barcode.js";
 import { openDb, setAdmins } from "./db.js";
 import { dbSize, mb } from "./dbsize.js";
@@ -62,6 +62,15 @@ const backups = env.BACKUP_CONTAINER_URL
     })
   : null;
 const NO_BACKUPS = "The database is not being backed up: BACKUP_CONTAINER_URL is not set.";
+// Each account deleted is recorded beside the backups, by its number and the UTC time (issue #258):
+// queued in the database by the deletion's own transaction, and stored from there. Without
+// BACKUP_CONTAINER_URL nothing is stored, and a queued deletion is dropped after 120 days.
+const deletionRecords = makeDeletionRecords({
+  db,
+  write: env.BACKUP_CONTAINER_URL
+    ? makeRecordWriter({ containerUrl: env.BACKUP_CONTAINER_URL, identityEndpoint: env.IDENTITY_ENDPOINT, identityHeader: env.IDENTITY_HEADER })
+    : null,
+});
 
 // New meal photos are kept in Blob Storage when the host says where (issue #138), signed in as
 // the web app's managed identity like the backups; without it they are kept in the database.
@@ -124,7 +133,8 @@ const app = createApp({
   db,
   signupsPerDay,
   signupsPerVisitor,
-  backupWarning: backups ? backups.warning : () => NO_BACKUPS,
+  backupWarning: backups ? () => [backups.warning(), deletionRecords.warning()].filter(Boolean).join(" ") || null : () => NO_BACKUPS,
+  deletionRecords,
   google,
   googleApp,
   apple,
@@ -161,6 +171,8 @@ if (backups) {
   scheduleBackups(backups);
   scheduleBackupRequests(makeBackupRequests({ dir: requestsDir, backups }));
 }
+// Always: with nowhere to store them, it still drops deletions queued more than 120 days ago.
+deletionRecords.schedule();
 
 const server = app.listen(port, () => {
   console.log(`Calorie tracker on http://localhost:${port}${fake ? " (fake AI and barcode lookups)" : ""}`);
@@ -177,7 +189,11 @@ const server = app.listen(port, () => {
     console.warn("Warning: sign-up is open but there is neither email nor Google or Apple sign-in, so no account made by open sign-up can use the AI.");
   }
   console.log(`Sign-ups per UTC day: ${signupsPerDay} in all, ${signupsPerVisitor} per visitor.`);
-  console.log(backups ? `The database is backed up to BACKUP_CONTAINER_URL, and on request through ${requestsDir}.` : NO_BACKUPS);
+  console.log(
+    backups
+      ? `The database is backed up to BACKUP_CONTAINER_URL, and on request through ${requestsDir}; each account deleted is recorded there too.`
+      : NO_BACKUPS,
+  );
   if (photoStore) {
     // A real round trip on a blob of its own, each step logged, ending "Photo store check: all 6
     // steps passed" or "PHOTO STORE CHECK FAILED at step N of 6". The server is already listening,

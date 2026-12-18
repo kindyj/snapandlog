@@ -1397,6 +1397,9 @@ const OWNED_BY = {
   photo_tags: "meal_id IN (SELECT id FROM meals WHERE user_id = ?)",
   photo_blobs: "user_id = ?", // a meal photo kept in Blob Storage: its name and size (issue #138)
   photo_deletes: "0", // no person on it: the random names of photos waiting to be deleted from Blob Storage
+  // A deleted account's number and the time, waiting to be recorded beside the backups (issue
+  // #258): never there while the account is, so nobody's here; the deletion test checks it.
+  deletion_records: "0",
   mail_tokens: "user_id = ?", // the links emailed to confirm an address or reset a password (issue #5)
   mail_days: "0", // no person on it: how many emails went each UTC day
   seats: "user_id = ?", // a seat in the free AI program (issue #65)
@@ -1518,7 +1521,13 @@ test("deleting an account with its password takes every row the person had, and 
   // The photo in Blob Storage is queued, by name alone, to be deleted from there after the commit.
   const after = rowsBy(id, false);
   assert.deepEqual(after.photo_deletes.slice(others.photo_deletes.length).map((r) => JSON.parse(r).name), [blob]);
-  assert.deepEqual({ ...after, photo_deletes: others.photo_deletes }, others, "everyone else's rows are exactly as they were");
+  // And the deletion itself, by number and UTC time alone, to be recorded beside the backups (issue #258).
+  const [record, ...more] = after.deletion_records.slice(others.deletion_records.length).map((r) => JSON.parse(r));
+  assert.deepEqual(more, []);
+  assert.deepEqual(Object.keys(record), ["id", "account_id", "deleted_at"]);
+  assert.equal(record.account_id, id);
+  assert.match(record.deleted_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  assert.deepEqual({ ...after, photo_deletes: others.photo_deletes, deletion_records: others.deletion_records }, others, "everyone else's rows are exactly as they were");
   // AI spend outlives the account: the ai_calls rows went, the rows with no person on them stayed.
   assert.deepEqual(spendTotals(), spent);
   assert.ok(spent.n >= 3, "Dell's three paid calls were among them");

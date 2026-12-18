@@ -75,8 +75,12 @@ final class LogTests: ScreenshotTestCase {
             XCTAssertGreaterThan(unit.frame.minY, field.frame.maxY - 1, "the unit menu is not under the field")
             snap(name)
             // Barcode and Numbers under it, to see whether they stay in a row at this size.
-            nudgeTo(app.buttons["Numbers: enter the numbers myself"], app)
+            let numbers = app.buttons["Numbers: enter the numbers myself"]
+            nudgeTo(numbers, app)
             pause(1)
+            let estimate = app.buttons["Estimate with AI"]
+            XCTAssertTrue(numbers.isHittable, "Numbers is not tappable: \(numbers.frame), the foot bar \(estimate.frame), the screen \(app.windows.firstMatch.frame)")
+            XCTAssertLessThanOrEqual(numbers.frame.maxY, estimate.frame.minY, "Numbers is under the foot bar: \(numbers.frame), the bar \(estimate.frame)")
             snap(name.replacingOccurrences(of: "log-weight", with: "log-routes"))
             app.terminate()
         }

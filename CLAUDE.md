@@ -93,7 +93,20 @@ Each is told in full in the doc named at its end.
 - **Deploy with `node scripts/deploy.mjs`,** after `--dry-run`. An exit 2 with the site down means deploy by hand at once. `docs/deploy.md`
 - **When the deploy script says "Kudu is not answering", wait and report** (Josh, #245): try again over about an hour, then write what was seen on an issue and stop. Never restart the app, restart or rescale the plan, or change a setting to bring Kudu back unless Josh says so at the time. `docs/deploy.md`
 - **Never restore one of Azure's hourly snapshots onto `snapandlog`** (`az webapp config snapshot restore`, or the portal's Backups page). It writes over the live database and log, the only complete record of the accounts deleted since. One goes back, through a scratch app, only as a last resort (#234). `docs/backups.md`
-- **The risks Josh has accepted are on a list the maintainer keeps privately, not in this repository.** A risk he accepts is added there, and taken off in the change that fixes it. A reviewer who has the list reads it first: a listed risk is not a finding unless the change makes it worse. A reviewer without it reviews without it.
+
+## Risks stay in a private list, out of this repository
+
+This repository is public, and so is everything attached to it: issues, pull request titles and bodies, review comments, commit messages, branch names, docs, code comments and test names.
+
+- **The test for what is sensitive:** could a stranger use the description to abuse the site, cost the owner money or reach someone else's data? If yes, it is a risk and it stays private. If no, it is an ordinary bug or edge case and is filed here as usual. When unsure, treat it as a risk and ask Josh.
+- **The risks Josh has accepted are on a private list:** `docs/accepted-risks.md` in the private repository `kindyj/calorie-tracker`, checked out beside this one at `../calorie_tracker`. That repository also holds the issues filed before 2026-12-18, the research and the history this code was published from. A risk Josh accepts is added to the list, and taken off in the change that fixes it. Read the list before reviewing a pull request or filing anything about security or abuse: a listed risk is not a finding unless the change makes it worse.
+- **All code changes are made here,** never in the private repository, which takes no more code. Never connect the two: no remote of one in the other, and nothing copied from the private checkout but the hunks of one's own change. Its files differ from these on purpose.
+- **Never describe a weakness publicly until its fix is deployed.** That covers how a limit can be got round, what an attacker would send, and which protection is missing. Write it on the private list or a private issue instead, and never copy either into this repository.
+- **A newly found risk goes on the private repository, not in an issue here.** The branch and the pull request for its fix have neutral names ("Tighten request handling") and say what to build, not how the gap is used. The fix itself is public once pushed, so keep code comments and test names to what the code does.
+- **A review comment on a pull request carries the verdict and the findings that are safe to publish.** A reviewer returns security findings to the session that launched it, which records them privately; if such a finding blocks the change, the comment says "Verdict: REQUEST CHANGES" and that the reason was returned privately. Brief every reviewer with this rule.
+- **Public text that already describes an unfixed weakness** is reported to Josh, who decides whether it is edited. Do not edit or delete it unasked: the history keeps the old text, and an edit draws attention.
+- **A session of the maintainer's that cannot read the private list stops and says so** rather than reviewing or filing without it. An outside contributor, who never has it, reviews without it.
+- **A pull request here cannot close an issue on the private repository.** Its body says "Tracked as #N in the maintainer's private tracker", and the issue is closed by hand after the merge.
 
 ## Where the detail is
 
@@ -111,6 +124,6 @@ Each is told in full in the doc named at its end.
 | Backups | `docs/backups.md` | `server/backup.js`, `server/backup-check.js`, `server/backup-requests.js`, getting or putting back a backup, `scripts/redo-deletions.mjs` |
 | Deploying | `docs/deploy.md` | `scripts/deploy.mjs`, `scripts/deploy-rules.mjs`, any deploy, changing an app setting, Kudu not answering |
 | iPhone app | `docs/ios.md` | `ios/`, `ios/project.yml`, `.github/workflows/ios.yml`, `.github/workflows/testflight.yml`, the app icon, the simulator screenshot, macOS minutes and what a run costs, TestFlight |
-| Accepted risks | kept privately by the maintainer, not in this repository | reviewing a PR (a reviewer without the list reviews without it), recording a risk Josh accepts |
+| Accepted risks | `../calorie_tracker/docs/accepted-risks.md`, in the private repository (see "Risks stay in a private list") | reviewing a PR, recording a risk Josh accepts, filing anything about security or abuse |
 | Privacy and terms (published at `/privacy`, `/health-data` and `/terms`, #141) | `docs/legal/privacy-policy.md`, `docs/legal/consumer-health-data-policy.md`, `docs/legal/terms-of-use.md` | anything that changes what the app (website or iPhone app) stores, sends, shows another person, or keeps, or for how long: the Markdown changes in the same PR, then `node scripts/legal-pages.mjs`, and a change of meaning changes the effective date |
 | Evidence behind the docs (not read before a task) | `docs/history/ai-calls.md`, `docs/history/plan-and-weight.md`, `docs/history/front-end.md`, `docs/history/deploy.md`, `docs/history/barcodes-and-food-data.md` | only when you need the evidence behind a rule in the doc of the same name; nothing there is an instruction |

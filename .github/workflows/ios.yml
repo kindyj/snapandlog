@@ -7,6 +7,7 @@ name: iOS
 # file changes, or by hand. docs/ios.md has the commands, how to fetch the screenshots, and the timings.
 #
 #   plan (Linux): reads which tests to run and splits them into at most SHARDS_MAX shards
+#   warm (macOS): keeps a simulator's data folder, booted and settled, in the cache, when it is not there
 #   build (macOS): builds the app and its tests once, and hands the build products on
 #   test (macOS, one job per shard): runs its shard's tests in a simulator of its own
 #   simulator (Linux): one result for the whole run, the named-test check, and the screenshots
@@ -160,8 +161,10 @@ jobs:
     # shard copies the folder into its own new simulator, so its boot is not a first one. The key names
     # the runtime's build, the device type and CoreSimulator's version, so an image that changes one of
     # them warms a new folder. Most runs find the folder there and end in seconds. The shards do not wait
-    # for this job: without the folder they boot cold, as before.
+    # for this job: without the folder they boot cold, as before. It waits for plan, so a refused name
+    # starts no macOS job.
     name: Warm the simulator
+    needs: plan
     runs-on: macos-26
     timeout-minutes: 45
     env:

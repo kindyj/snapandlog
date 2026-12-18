@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"day":"2026-12-07","calorie_goal":2000,"protein_goal_g":null,"protein_goal_own":false,"plan":null,"meals":[],"storage_full":false}
+}

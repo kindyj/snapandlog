@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Calorie Tracker</title>
+    <meta name="theme-color" content="#1f7a4d" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Calories" />
+    <!-- The server fills these in as it sends the page (frontEnd in server/app.js): this build's version, and the
+         versions of the two vendored barcode files, which app.js puts on their addresses. -->
+    <meta name="front-end-version" content="__FRONT_END_VERSION__" />
+    <meta name="vendor-barcode-v" content="__VENDOR_BARCODE_V__" />
+    <meta name="vendor-wasm-v" content="__VENDOR_WASM_V__" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

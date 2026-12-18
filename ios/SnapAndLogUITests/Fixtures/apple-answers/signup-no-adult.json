@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "body": {"error":"Tick the box to say you are 18 or older. Snap and Log is for adults only."}
+}

@@ -1,0 +1,81 @@
+# The Device Farm test spec for run.mjs: Safari on a real iPhone, driven by Appium 3 on the
+# macOS host. Adapted from Device Farm's curated "Default Web Test Spec for Appium 3 Node.js
+# (updated 2026-11-20)", with Android taken out and two changes for secrets: Appium's log
+# filters, and nothing that prints a secret. Uploaded as APPIUM_WEB_NODE_TEST_SPEC by df.mjs.
+version: 0.1
+
+ios_test_host: macos_tahoe
+
+phases:
+  install:
+    commands:
+      - devicefarm-cli use node 24
+      - node --version
+      - devicefarm-cli use appium 3
+      - appium --version
+      - export APPIUM_BASE_PATH=
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH
+      # The package is the .tgz that pack.mjs made with npm pack; it has no dependencies.
+      - npm install --no-audit --no-fund *.tgz
+
+  pre_test:
+    commands:
+      # The prebuilt WebDriverAgent that matches the installed XCUITest driver (from the curated spec).
+      - |-
+        APPIUM_DRIVER_VERSION=$(appium driver list --installed --json | jq -r ".xcuitest.version" | cut -d "." -f 1);
+        CORRESPONDING_APPIUM_WDA=$(env | grep "DEVICEFARM_APPIUM_WDA_DERIVED_DATA_PATH_V${APPIUM_DRIVER_VERSION}")
+        if [[ ! -z "$APPIUM_DRIVER_VERSION" ]] && [[ ! -z "$CORRESPONDING_APPIUM_WDA" ]]; then
+          echo "Using the prebuilt WDA for XCUITest driver ${APPIUM_DRIVER_VERSION}";
+          DEVICEFARM_APPIUM_WDA_DERIVED_DATA_PATH=$(echo $CORRESPONDING_APPIUM_WDA | cut -d "=" -f2)
+        else
+          LATEST_SUPPORTED_WDA_VERSION=$(env | grep "DEVICEFARM_APPIUM_WDA_DERIVED_DATA_PATH_V" | sort -V -r | head -n 1)
+          echo "Unknown driver version $APPIUM_DRIVER_VERSION; using $LATEST_SUPPORTED_WDA_VERSION";
+          DEVICEFARM_APPIUM_WDA_DERIVED_DATA_PATH=$(echo $LATEST_SUPPORTED_WDA_VERSION | cut -d "=" -f2)
+        fi;
+      - |-
+        DEVICEFARM_DEVICE_UDID_FOR_APPIUM=$DEVICEFARM_DEVICE_UDID;
+        if [ $(echo $DEVICEFARM_DEVICE_OS_VERSION | cut -d "." -f 1) -le 16 ]; then
+          DEVICEFARM_DEVICE_UDID_FOR_APPIUM=$(echo $DEVICEFARM_DEVICE_UDID | tr -d "-");
+        fi;
+      # Rules that make Appium write **SECURE** wherever a packed secret would appear in its log.
+      # The rules file stays in /tmp, outside $DEVICEFARM_LOG_DIR, so it is not an artifact.
+      - node $DEVICEFARM_TEST_PACKAGE_PATH/node_modules/snapandlog-device-farm/log-filters.mjs /tmp/appium-log-filters.json
+      - |-
+        APPIUM_LOG_FILTERS="";
+        if [ -f /tmp/appium-log-filters.json ]; then APPIUM_LOG_FILTERS="--log-filters /tmp/appium-log-filters.json"; fi;
+      - |-
+        appium --base-path=$APPIUM_BASE_PATH --log-timestamp \
+          --log-no-colors --relaxed-security $APPIUM_LOG_FILTERS --default-capabilities \
+          "{\"appium:deviceName\": \"$DEVICEFARM_DEVICE_NAME\", \
+          \"platformName\": \"$DEVICEFARM_DEVICE_PLATFORM_NAME\", \
+          \"browserName\": \"Safari\", \
+          \"appium:udid\":\"$DEVICEFARM_DEVICE_UDID_FOR_APPIUM\", \
+          \"appium:platformVersion\": \"$DEVICEFARM_DEVICE_OS_VERSION\", \
+          \"appium:derivedDataPath\": \"$DEVICEFARM_APPIUM_WDA_DERIVED_DATA_PATH\", \
+          \"appium:usePrebuiltWDA\": true, \
+          \"appium:automationName\": \"XCUITest\"}" \
+          >> $DEVICEFARM_LOG_DIR/appium.log 2>&1 &
+      - |-
+        appium_initialization_time=0;
+        until curl --silent --fail "http://0.0.0.0:4723${APPIUM_BASE_PATH}/status"; do
+          if [[ $appium_initialization_time -gt 30 ]]; then
+            echo "Appium did not start within 30 seconds. Exiting...";
+            exit 1;
+          fi;
+          appium_initialization_time=$((appium_initialization_time + 1));
+          echo "Waiting for Appium to start on port 4723...";
+          sleep 1;
+        done;
+
+  test:
+    commands:
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH/node_modules/snapandlog-device-farm
+      # SNAP_STEP comes from the run's environment variables (df.mjs --step).
+      - node run.mjs
+
+  post_test:
+    commands:
+      - rm -f /tmp/appium-log-filters.json
+
+artifacts:
+  - $DEVICEFARM_LOG_DIR

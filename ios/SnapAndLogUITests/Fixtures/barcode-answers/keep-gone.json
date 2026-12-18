@@ -1,0 +1,5 @@
+{
+  "status": 409,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"That answer is no longer here. Scan the barcode again."}
+}

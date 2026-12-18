@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"product":{"barcode":"00125307","name":"Blueberries","brand":"Trader Joe's","kcal_100g":57,"protein_100g":0.7,"carbs_100g":14.5,"fat_100g":0.3,"serving_g":140,"serving_text":"1 cup","unit":"g","source":"off","origin":"off","mine":true,"store_barcode":"store"}}
+}

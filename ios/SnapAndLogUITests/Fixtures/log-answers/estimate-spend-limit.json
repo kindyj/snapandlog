@@ -1,0 +1,5 @@
+{
+  "status": 503,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"The AI is unavailable right now. You can still enter the meal by hand."}
+}

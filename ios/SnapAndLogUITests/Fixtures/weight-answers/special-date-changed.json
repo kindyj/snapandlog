@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"special_date":{"id":2,"name":"Lake trip","day":"2027-01-11","yearly":false}}
+}

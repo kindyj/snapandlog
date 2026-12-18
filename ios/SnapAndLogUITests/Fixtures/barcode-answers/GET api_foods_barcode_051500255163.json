@@ -1,0 +1,5 @@
+{
+  "status": 400,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"That barcode number is not right. Check the digits."}
+}

@@ -1,0 +1,5 @@
+{
+  "status": 404,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"In the US and Canada, a barcode that starts with 2 is printed by the store on food it weighs and labels itself. It holds the store's own number for the food and the price of this one package, so no food database can know it.","store_barcode":"weighed"}
+}

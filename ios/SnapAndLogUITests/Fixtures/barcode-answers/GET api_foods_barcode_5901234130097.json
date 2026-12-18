@@ -1,0 +1,5 @@
+{
+  "status": 429,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"That is a lot of barcodes in a minute. Wait a minute, or photograph the nutrition label instead.","label":true}
+}

@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"weights":[],"weigh_ins":0,"summary":null,"waist":null,"shirt":null,"special_dates":[],"road":null}
+}

@@ -1,0 +1,5 @@
+{
+  "status": 404,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"No food database knows this barcode. Photograph the nutrition label instead."}
+}

@@ -1,0 +1,15 @@
+{
+  "note": "The one place the versions of what public/vendor/ holds are written. scripts/check-advisories.mjs reads this, and fails if a file's sha256 differs, so change the version and the hash together.",
+  "npm": [
+    { "name": "barcode-detector", "version": "3.2.5", "file": "public/vendor/barcode-detector.js", "sha256": "0df035ef68b362e79ff2dba2f70834df075eb91e38b0f4f5c962df7a57aeaa6c" },
+    { "name": "zxing-wasm", "version": "3.1.8", "file": "public/vendor/zxing_reader.wasm", "sha256": "8451d7fe72f3d8e9ced56c7b6805e8bab88a0c218bfcd25c47c0a999e8188f3d" }
+  ],
+  "zxingCpp": {
+    "repo": "zxing-cpp/zxing-cpp",
+    "tag": "v3.2.0",
+    "commit": "f66b8ab4909e2ce33a1dc68add372e8d2ef99007",
+    "knownAdvisories": 0,
+    "note": "The zxing-cpp submodule commit of the zxing-wasm v3.1.8 tag. knownAdvisories is how many published advisories the repo had on 2026-12-01."
+  },
+  "node": { "major": "22", "warnDaysBeforeEol": 90 }
+}

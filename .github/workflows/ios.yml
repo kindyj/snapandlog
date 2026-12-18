@@ -1,0 +1,199 @@
+name: iOS
+# The iPhone app (issue #280): generate the Xcode project from ios/project.yml, build it, run the UI
+# tests in the iPhone simulator, and keep the screenshots they take as an artifact, each named as the
+# test named it. A macOS minute costs about ten Linux minutes, so this runs only when ios/ or this file
+# changes, or by hand, and a pull request can run only its own test classes.
+# docs/ios.md has the commands, how to fetch the screenshots, and what a run costs.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: 'UI test classes to run, or Class/method, separated by spaces (such as "HarnessTests LaunchTests"). Empty runs them all.'
+        required: false
+        default: ''
+        type: string
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      # Xcode 26.6 is the image's default; naming it keeps a later default from changing the build.
+      XCODE_APP: /Applications/Xcode_26.6.app
+      XCODEGEN_VERSION: 2.49.0
+      # sha256 of xcodegen.zip from the release page, the same as GitHub's published digest.
+      XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
+      # arm64: each simulator also matches as x86_64 (Rosetta), and xcodebuild warns and takes the first.
+      DESTINATION: platform=iOS Simulator,arch=arm64,name=iPhone 17,OS=latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          sudo xcode-select --switch "$XCODE_APP"
+          xcodebuild -version
+          # The Linux job (ios-core.yml) tests SnapLogCore with this Swift; keep the two the same.
+          xcrun swift --version
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Choose the tests
+        # A pull request names its classes in a line of its description, "ios-tests: TodayTests" (several
+        # are separated by spaces); by hand, the "tests" input. Without either, and on main, every test
+        # runs. With either, the unit tests (SnapAndLogTests, under a second) run as well, since a filter
+        # leaves out every target it does not name. The text comes in through env, never pasted into the
+        # script.
+        id: filter
+        env:
+          DISPATCH_TESTS: ${{ inputs.tests }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) wanted="$DISPATCH_TESTS" ;;
+            pull_request) wanted=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -n 's/^ios-tests:[[:space:]]*//p' | head -n 1) ;;
+            *) wanted="" ;;
+          esac
+          only=""
+          named=""
+          set -f # split $wanted on spaces, but expand no "*" in it against the files here
+          for name in $wanted; do
+            if ! [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)?$ ]]; then
+              echo "::error::ios-tests: \"$name\" is not a test class or Class/method"
+              exit 1
+            fi
+            class="${name%%/*}"
+            if ! grep -rEq --include='*.swift' "class[[:space:]]+$class([^A-Za-z0-9_]|$)" ios/SnapAndLogUITests; then
+              echo "::error::ios-tests: there is no class $class in ios/SnapAndLogUITests"
+              exit 1
+            fi
+            only="$only -only-testing:SnapAndLogUITests/$name"
+            named="$named $name"
+          done
+          if [ -n "$only" ]; then
+            only="-only-testing:SnapAndLogTests$only"
+          fi
+          echo "Running: ${wanted:-every test}"
+          echo "only=$only" >> "$GITHUB_OUTPUT"
+          echo "named=$named" >> "$GITHUB_OUTPUT"
+      - name: Build the app and its UI test
+        working-directory: ios
+        run: |
+          xcodebuild build-for-testing -project SnapAndLog.xcodeproj -scheme SnapAndLog \
+            -destination "$DESTINATION" -derivedDataPath "$RUNNER_TEMP/DerivedData"
+      - name: Run the UI test in the simulator
+        id: test
+        working-directory: ios
+        env:
+          ONLY: ${{ steps.filter.outputs.only }}
+        run: |
+          # $ONLY is unquoted on purpose: one -only-testing: argument per word. The filter step allowed
+          # only names of letters, digits, "_" and one "/".
+          xcodebuild test-without-building -project SnapAndLog.xcodeproj -scheme SnapAndLog \
+            -destination "$DESTINATION" -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/SnapAndLog.xcresult" $ONLY
+      - name: Check each named test ran
+        # xcodebuild runs nothing, and passes, for an -only-testing: name that matches no test, such as a
+        # class outside the UI test target or a method misspelt. So each name on the ios-tests: line must
+        # have run at least one test, passed or failed; skipped does not count. The result bundle's test
+        # tree is read with `xcresulttool get test-results tests` (Xcode 16 and later): each test is a
+        # node of nodeType "Test Case" under its class's "Test Suite", with nodeIdentifier
+        # "Class/method()" and a result. The help and the tree are printed for when that changes.
+        if: ${{ !cancelled() && steps.filter.outputs.named != '' && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        env:
+          NAMED: ${{ steps.filter.outputs.named }}
+        run: |
+          tree="$RUNNER_TEMP/tests.json"
+          xcrun xcresulttool get test-results tests --help
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/SnapAndLog.xcresult" > "$tree"
+          jq -c '.. | objects | select(.nodeType == "Test Case") | {nodeIdentifier, name, result}' "$tree"
+          missing=0
+          set -f
+          for name in $NAMED; do
+            class="${name%%/*}"
+            method=""
+            [ "$name" != "$class" ] && method="${name#*/}"
+            ran=$(jq --arg class "$class" --arg method "$method" '
+              def wanted: $method == "" or .name == $method or (.name // "" | startswith($method + "("));
+              [ (.. | objects | select(.nodeType == "Test Suite" and .name == $class)
+                  | .. | objects | select(.nodeType == "Test Case" and wanted)),
+                (.. | objects | select(.nodeType == "Test Case"
+                  and (.nodeIdentifier // "" | startswith($class + "/" + $method)))) ]
+              | map(select(.result != null and .result != "Skipped")) | unique | length' "$tree")
+            echo "$name: $ran test(s) ran"
+            if [ "$ran" -eq 0 ]; then
+              echo "::error::ios-tests: $name ran no test"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: Take the screenshots out of the result bundle
+        # Also when a test failed: its screenshot then shows what was on screen instead.
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        run: |
+          out="$RUNNER_TEMP/attachments"
+          shots="$RUNNER_TEMP/screenshot"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/SnapAndLog.xcresult" --output-path "$out"
+          mkdir -p "$shots"
+          if [ -f "$out/manifest.json" ]; then
+            jq . "$out/manifest.json"
+            # Each PNG is saved under its attachment's name: xcresulttool suggests
+            # "<name>_<index>_<UUID>.png", so the last two parts are cut off. A name kept twice in one
+            # run gets "-2", "-3" and a warning.
+            jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' "$out/manifest.json" |
+            while IFS=$'\t' read -r file suggested; do
+              case "$file" in *.png) ;; *) continue ;; esac
+              name=$(printf '%s' "$suggested" | sed -E 's/_[0-9]+_[0-9A-Fa-f-]{36}\.png$//; s/\.png$//; s#/#-#g')
+              target="$shots/$name.png"
+              n=2
+              while [ -e "$target" ]; do
+                target="$shots/$name-$n.png"
+                n=$((n + 1))
+              done
+              if [ "$target" != "$shots/$name.png" ]; then
+                echo "::warning::Two screenshots are named $name; this one is kept as $(basename "$target")"
+              fi
+              cp "$out/$file" "$target"
+            done
+          fi
+          for f in "$shots"/*.png; do
+            [ -e "$f" ] || continue
+            file "$f"
+            sips -g pixelWidth -g pixelHeight "$f"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        with:
+          name: ios-screenshot
+          path: ${{ runner.temp }}/screenshot/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() && steps.test.outcome == 'failure' }}
+        with:
+          name: ios-xcresult
+          path: ${{ runner.temp }}/SnapAndLog.xcresult/
+          retention-days: 7

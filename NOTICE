@@ -1,0 +1,58 @@
+Snap and Log
+Copyright (C) 2026 Joshua Michael Kindy
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, version 3 of the License only (SPDX: AGPL-3.0-only).
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License, in the
+file LICENSE, for more details.
+
+
+What the licence does not cover
+-------------------------------
+
+- The name "Snap and Log" and the app's icon (public/icon.svg,
+  public/icon-192.png, public/icon-512.png, public/apple-touch-icon.png, and
+  the iPhone app's icon in ios/SnapAndLog/Assets.xcassets/AppIcon.appiconset/)
+  are not licensed by it. A copy or a modified version must not use them as its
+  own name or icon.
+
+- public/google-g.svg is Google's "G" logo, a trademark of Google, shown on the
+  "Sign in with Google" button under Google's sign-in branding guidelines. It is
+  not licensed by this licence.
+
+- Third-party code keeps its own licence. public/vendor/ holds:
+    barcode-detector.js      barcode-detector 3.2.5, MIT
+                             (public/vendor/barcode-detector.LICENSE.txt)
+    zxing_reader.wasm        zxing-wasm 3.1.8, MIT
+                             (public/vendor/zxing-wasm.LICENSE.txt), compiled
+                             from zxing-cpp v3.2.0, Apache License 2.0
+                             (public/vendor/zxing-cpp.LICENSE.txt)
+  and other code built into those two files, with its notices in
+  public/vendor/THIRD-PARTY-NOTICES.txt. public/licenses.html shows these
+  notices to the app's users. The npm packages the server depends on are not in
+  this repository; npm installs them, each with its own licence.
+
+- The table of GS1 Application Identifiers in public/app.js (GS1_AI_TABLE) and
+  in ios/Packages/SnapLogCore/Sources/SnapLogCore/GS1.swift is copied from
+  GS1's Barcode Syntax Dictionary (github.com/gs1/gs1-syntax-dictionary),
+  Copyright (c) 2021-2026 GS1 AISBL, (c) 2020-2021 BWIPP project,
+  (c) 2020-2021 Zint Project, under the Apache License 2.0 (its text is in
+  public/vendor/zxing-cpp.LICENSE.txt).
+
+- scripts/device-farm/testspec.yml is adapted from AWS Device Farm's default
+  Appium test spec and the example test spec files in its developer guide
+  (docs.aws.amazon.com/devicefarm/latest/developerguide/custom-test-environment-example.html).
+  Code on docs.aws.amazon.com is licensed MIT-0 under the AWS Site Terms
+  (aws.amazon.com/terms/).
+
+- Food data. A few product records in the tests and test fixtures (under test/
+  and ios/) carry real brand names and nutrition figures marked as Open Food
+  Facts data (source "off"). Where they came from Open Food Facts
+  (https://openfoodfacts.org), they are from a database made by its
+  contributors, available under the Open Database License (ODbL) 1.0, with its
+  individual contents under the Database Contents License 1.0. Data from USDA
+  FoodData Central is in the public domain (CC0 1.0).

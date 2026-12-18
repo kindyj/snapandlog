@@ -1,0 +1,38 @@
+{
+  "location": "centralus",
+  "kind": "standard",
+  "tags": {
+    "hidden-link:/subscriptions/SUBSCRIPTION_ID/resourceGroups/calorie-tracker/providers/microsoft.insights/components/snapandlog-insights": "Resource"
+  },
+  "properties": {
+    "Configuration": null,
+    "Description": "Asks https://snapandlog.com/api/version from outside Azure every 15 minutes and expects 200.",
+    "Enabled": true,
+    "Frequency": 900,
+    "Kind": "standard",
+    "Locations": [
+      {
+        "Id": "us-va-ash-azr"
+      }
+    ],
+    "Name": "snapandlog-site-up",
+    "Request": {
+      "FollowRedirects": null,
+      "Headers": null,
+      "HttpVerb": "GET",
+      "ParseDependentRequests": false,
+      "RequestBody": null,
+      "RequestUrl": "https://snapandlog.com/api/version"
+    },
+    "RetryEnabled": true,
+    "SyntheticMonitorId": "snapandlog-site-up",
+    "Timeout": 30,
+    "ValidationRules": {
+      "ContentValidation": null,
+      "ExpectedHttpStatusCode": 200,
+      "IgnoreHttpStatusCode": null,
+      "SSLCertRemainingLifetimeCheck": 7,
+      "SSLCheck": true
+    }
+  }
+}

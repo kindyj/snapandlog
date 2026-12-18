@@ -1,0 +1,161 @@
+import XCTest
+
+/// The launch-environment settings a Debug build of the app reads, named here once for every UI test.
+/// Each must match the name the app reads.
+enum LaunchSetting {
+    /// The server's address: `APIClient.baseURLSetting` in ios/SnapAndLog/Networking/APIClient+Live.swift.
+    static let baseURL = "SNAPLOG_BASE_URL"
+    /// A session token, so the app starts signed in: `APIClient.tokenSetting`.
+    static let token = "SNAPLOG_TOKEN"
+    /// What each showing of Apple's sheet comes to: `AppleStandIn.setting` in
+    /// ios/SnapAndLog/Features/Auth/AppleStandIn.swift. "cancel", "fail", or a made-up Apple account's
+    /// name, in turn, separated by commas; the last repeats.
+    static let apple = "SNAPLOG_TEST_APPLE"
+    /// The given name the stand-in hands over with its first sign-in: `AppleStandIn.nameSetting`.
+    static let appleName = "SNAPLOG_TEST_APPLE_NAME"
+    /// The codes the camera's stand-in shows, frame by frame: `ScanStandIn.setting` in
+    /// ios/SnapAndLog/Features/Barcode/ScanStandIn.swift.
+    static let scan = "SNAPLOG_TEST_SCAN"
+}
+
+/// The base class for a UI test that feeds the app canned answers and keeps named screenshots
+/// (docs/ios.md, "Writing a UI test with canned answers"):
+///
+///     final class TodayTests: ScreenshotTestCase {
+///         @MainActor
+///         func testEmptyDay() throws {
+///             let server = try startServer("today-answers", "today-signed-in")
+///             server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-empty.json", scenario: "today-answers"))
+///             let app = launchApp(server, token: "a-made-up-token")
+///             let shown = app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 30)
+///             snap("today-empty")
+///             XCTAssertTrue(shown)
+///         }
+///     }
+///
+/// It keeps no XCUIApplication of its own: a test holds the one `launchApp` gives it.
+class ScreenshotTestCase: XCTestCase {
+    /// Starts a stand-in server answering from these scenario folders of Fixtures/, searched in order.
+    /// When the test ends the server stops, and the test fails once for each request it could not answer.
+    @MainActor
+    func startServer(_ scenarios: String...) throws -> StubServer {
+        let server = try StubServer(scenarios: scenarios)
+        try server.start()
+        addTeardownBlock {
+            server.stop()
+            for failure in server.failures {
+                XCTFail("Stand-in server: \(failure)")
+            }
+        }
+        return server
+    }
+
+    /// Launches the app pointed at `server`, signed in with `token` when one is given, with any other
+    /// launch-environment settings in `environment`. Set answers in code on the server before this: the
+    /// app may ask for them as it starts.
+    @MainActor
+    func launchApp(
+        _ server: StubServer, token: String? = nil, environment: [String: String] = [:], arguments: [String] = []
+    ) -> XCUIApplication {
+        let app = XCUIApplication()
+        var settings = environment
+        settings[LaunchSetting.baseURL] = server.baseURL
+        // Always set, "" for signed out: with it set the app keeps its token in memory for this launch
+        // and never touches the simulator's Keychain, so one test's sign-in cannot reach the next.
+        settings[LaunchSetting.token] = token ?? ""
+        app.launchEnvironment = settings
+        app.launchArguments = arguments
+        app.launch()
+        return app
+    }
+
+    /// Keeps a picture of the whole screen as a PNG named `name`, which the iOS workflow puts in the
+    /// ios-screenshot artifact as `<name>.png`. A name is letters, digits, ".", "-" and "_", and is unique
+    /// across the run: name it after the screen and the state, such as "today-empty". Take it before the
+    /// test's checks, so a failed run keeps a picture of what was there instead.
+    @MainActor
+    func snap(_ name: String) {
+        guard name.range(of: #"^[A-Za-z0-9][A-Za-z0-9._-]*$"#, options: .regularExpression) != nil else {
+            XCTFail("A screenshot's name is letters, digits, \".\", \"-\" and \"_\": \(name)")
+            return
+        }
+        let attachment = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Every request the stand-in received, once each has had its answer sent, as "METHOD target status".
+    /// A request received and not answered makes the list shorter than the one expected.
+    @MainActor
+    func sent(_ server: StubServer) -> [String] {
+        let answered = server.waitForAnswers()
+        XCTAssertEqual(answered.count, server.requests.count, "a request was not answered")
+        XCTAssertEqual(server.failures, [])
+        return answered.map(\.description)
+    }
+
+    /// Waits up to `timeout` seconds for `condition`, which may look at the app (on the main actor).
+    @MainActor
+    func waitFor(timeout: TimeInterval = 10, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() >= deadline { return false }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        return true
+    }
+
+    @MainActor
+    func pause(_ seconds: TimeInterval) {
+        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    /// Scrolls the page up or down until `element` can be tapped, clear of the tab bar when there is one:
+    /// a tap on a part of the page under the bar lands on the bar, though `isHittable` says yes.
+    @MainActor
+    func reach(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
+        let screen = app.windows.firstMatch.frame
+        let tabBar = app.tabBars.firstMatch
+        let floor = tabBar.exists ? tabBar.frame.minY : screen.maxY
+        func clear() -> Bool {
+            element.isHittable && element.frame.midY < floor
+        }
+        for _ in 0..<10 where !clear() {
+            if element.frame.midY < screen.midY {
+                app.swipeDown()
+            } else {
+                app.swipeUp()
+            }
+        }
+        XCTAssertTrue(clear(), "\(element) could not be scrolled to", file: file, line: line)
+    }
+
+    /// A request's JSON body, as an object.
+    func body(_ request: RecordedRequest?) -> [String: Any] {
+        guard let request, let object = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] else {
+            return [:]
+        }
+        return object
+    }
+
+    /// The swipe back from the screen's leading edge, a quick flick across it.
+    @MainActor
+    func swipeBackFromTheEdge(_ app: XCUIApplication) {
+        flick(app, from: CGVector(dx: 0.01, dy: 0.5), to: CGVector(dx: 0.9, dy: 0.5))
+    }
+
+    /// iOS 26's swipe back from inside the page, away from the edge. It starts `y` of the way down, where
+    /// the screen has nothing that takes a touch, such as the editor's photo (0.22).
+    @MainActor
+    func swipeBackInThePage(_ app: XCUIApplication, y: CGFloat = 0.22) {
+        flick(app, from: CGVector(dx: 0.15, dy: y), to: CGVector(dx: 0.95, dy: y))
+    }
+
+    @MainActor
+    private func flick(_ app: XCUIApplication, from: CGVector, to: CGVector) {
+        app.coordinate(withNormalizedOffset: from)
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to), withVelocity: .fast, thenHoldForDuration: 0)
+    }
+}

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Acknowledgements and licences - Snap and Log</title>
+    <meta name="theme-color" content="#1f7a4d" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <h1>Acknowledgements and licences</h1>
+      <p><a href="/">Back to the app</a></p>
+
+      <h2>Food data</h2>
+      <div class="card">
+        <p>
+          Packaged-food numbers found by barcode may come from
+          <a href="https://openfoodfacts.org/" rel="noopener">Open Food Facts</a>, a database made by its
+          contributors. The Open Food Facts database is made available under the
+          <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noopener">Open Database License (ODbL) 1.0</a>,
+          and its individual contents under the
+          <a href="https://opendatacommons.org/licenses/dbcl/1-0/" rel="noopener">Database Contents License 1.0</a>.
+          This app shows no Open Food Facts photos. Each product screen links to its product page there.
+        </p>
+        <p>
+          Packaged-food numbers may also come from USDA FoodData Central: U.S. Department of Agriculture,
+          Agricultural Research Service.
+          <a href="https://fdc.nal.usda.gov/" rel="noopener">FoodData Central</a>. USDA publishes this data
+          in the public domain (CC0 1.0).
+        </p>
+      </div>
+
+      <h2>Barcode reading software</h2>
+      <div class="card">
+        <p>
+          Some phones cannot read a barcode on their own. For those, this app loads software that reads it
+          in your browser. Nothing is sent anywhere. The pieces and their licences:
+        </p>
+        <ul>
+          <li>
+            <a href="https://github.com/Sec-ant/barcode-detector" rel="noopener">barcode-detector</a> 3.2.5,
+            by Ze-Zheng Wu. MIT licence:
+            <a href="/vendor/barcode-detector.LICENSE.txt">licence text</a>.
+          </li>
+          <li>
+            <a href="https://github.com/Sec-ant/zxing-wasm" rel="noopener">zxing-wasm</a> 3.1.8,
+            by Ze-Zheng Wu. MIT licence:
+            <a href="/vendor/zxing-wasm.LICENSE.txt">licence text</a>.
+          </li>
+          <li>
+            <a href="https://github.com/zxing-cpp/zxing-cpp" rel="noopener">zxing-cpp</a>, the C++ library
+            compiled into the WebAssembly file. Apache License 2.0, copyright the ZXing authors, Nu-book Inc.,
+            Huy Cuong Nguyen, Axel Waggershauser and others:
+            <a href="/vendor/zxing-cpp.LICENSE.txt">licence text and copyright lines</a>.
+          </li>
+          <li>
+            Smaller parts inside it (stb_image by Sean Barrett; libzueci, BSD-3-Clause; a UTF-8 decoder by
+            Bjoern Hoehrmann, MIT; musl, MIT; LLVM libc++, Apache-2.0 with LLVM exceptions; Emscripten, MIT):
+            <a href="/vendor/THIRD-PARTY-NOTICES.txt">notices</a>.
+          </li>
+        </ul>
+      </div>
+    </div>
+  </body>
+</html>

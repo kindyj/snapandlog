@@ -1,0 +1,393 @@
+:root {
+  --bg: #f5f6f3;
+  --card: #ffffff;
+  --ink: #1b211d;
+  --muted: #667069;
+  --line: #dfe3dd;
+  --brand: #1f7a4d;
+  --brand-ink: #ffffff;
+  --warn: #b3402a;
+  --track: #e6eae4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121512;
+    --card: #1c211d;
+    --ink: #edf1ec;
+    --muted: #9aa59d;
+    --line: #2d342f;
+    --brand: #3fae76;
+    --brand-ink: #08130c;
+    --warn: #ef8a72;
+    --track: #2a312c;
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  /* 18px body and nothing you have to read under 16px: the app is used at arm's length. */
+  font: 18px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+#app {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 16px 16px calc(84px + env(safe-area-inset-bottom));
+  min-height: 100dvh;
+}
+
+h1 { font-size: 26px; margin: 4px 0 16px; }
+h2 { font-size: 20px; margin: 20px 0 8px; }
+p { margin: 8px 0; }
+.muted { color: var(--muted); }
+.small { font-size: 16px; }
+/* Classes that set `display` would otherwise show an element marked hidden. */
+[hidden] { display: none !important; }
+/* iPhone Smart Invert with Dark Mode on. Safari's own stylesheet puts an invert filter on
+   every image, meaning to undo the system's inversion. But the system leaves a page that is
+   already dark alone, so that filter is then the only thing inverting the photos. Seen on
+   Josh's iPhone on 2026-12-01 (issue #61); taking the filter off fixed it. In Light Mode
+   Safari's filter is left as it is. */
+@media (inverted-colors: inverted) and (prefers-color-scheme: dark) {
+  img { filter: none; }
+}
+.error { color: var(--warn); margin: 8px 0; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+
+button, input, textarea, select { font: inherit; color: inherit; }
+button {
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 12px;
+  padding: 12px 14px;
+  min-height: 46px;
+  cursor: pointer;
+}
+button.primary { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); font-weight: 600; }
+button.danger { color: var(--warn); }
+button.link { border: 0; background: none; padding: 6px 8px; min-height: 0; color: var(--brand); }
+button.link.danger { color: var(--warn); }
+button:disabled { opacity: 0.5; cursor: default; }
+.row { display: flex; gap: 8px; align-items: center; }
+.grow { flex: 1; min-width: 0; }
+.stack { display: grid; gap: 10px; }
+.wide { width: 100%; }
+/* The unit chooser beside the weight field: its natural width, not the full width other inputs get. */
+.weightunit { flex: none; width: auto; }
+/* The amount and its unit list (#215): side by side while the list has room for its widest word
+   ("Fluid ounces"), one above the other when it has not, never wider than the card. The list holds
+   only a short word; a long one ends in an ellipsis instead of being cut mid-letter. */
+.amountrow { flex-wrap: wrap; }
+.amountrow .amountfield { flex: 1 1 7em; min-width: 0; }
+.amountrow .unitfield { flex: 1 1 12em; min-width: 0; }
+select { text-overflow: ellipsis; }
+/* Two buttons side by side while they fit, one above the other at 200% zoom. */
+.wraprow { flex-wrap: wrap; }
+.wraprow button { flex: 1 1 9em; min-width: 0; }
+
+label { display: grid; gap: 4px; font-size: 16px; color: var(--muted); }
+input, textarea, select {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 18px; /* below 16px, iOS zooms the page on focus */
+  color: var(--ink);
+}
+textarea { resize: vertical; min-height: 60px; }
+/* A box with its words beside it (the sign-up boxes, issues #114 and #260): the whole line is the
+   tap target, at least 44px tall, and its words are read at 16px (label's size) in the ink colour,
+   not muted. A class of its own: the Weight screen's "Repeats every year" box is .yearly. */
+label.agree { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; padding: 10px 0; color: var(--ink); cursor: pointer; }
+label.agree input { flex: none; width: 24px; height: 24px; margin: 0; padding: 0; accent-color: var(--brand); }
+
+/* Day header */
+.daynav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.daynav strong { font-size: 24px; }
+.daynav button { min-width: 52px; font-size: 24px; }
+
+/* Summary */
+.big { font-size: 52px; font-weight: 700; line-height: 1.1; }
+.big .unit { font-size: 20px; font-weight: 400; color: var(--muted); }
+.bar { height: 14px; background: var(--track); border-radius: 7px; overflow: hidden; margin: 12px 0 8px; }
+.bar > div { height: 100%; background: var(--brand); border-radius: 7px; }
+.bar.over > div { background: var(--warn); }
+.left { font-size: 20px; color: var(--muted); margin-bottom: 6px; }
+.left b { color: var(--ink); }
+.left.over b { color: var(--warn); }
+/* Full-strength ink, not grey: it is a sentence to be read, and grey made it harder. */
+.planline { font-size: 19px; line-height: 1.35; }
+.macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; text-align: center; }
+.macros b { display: block; font-size: 24px; }
+.bar.slim { height: 8px; border-radius: 4px; margin: 14px 0 6px; }
+.bar.slim > div { border-radius: 4px; }
+.proteinline b { color: var(--ink); }
+.proteinline b.warn { color: var(--warn); }
+
+/* Meal list */
+.meal { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; }
+.meal img, .meal .nothumb {
+  width: 64px; height: 64px; border-radius: 10px; object-fit: cover; flex: none; background: var(--track);
+}
+/* Larger text fits fewer letters on a line, so a title wraps to a second line before it is cut. */
+.meal .title {
+  font-weight: 600; line-height: 1.25; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.meal .kcal { font-size: 22px; font-weight: 700; white-space: nowrap; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Meal editor */
+/* The whole photo, never cropped: a tall one is shown narrower rather than cut at the bottom. */
+.preview { width: 100%; max-height: 60vh; object-fit: contain; border-radius: 12px; display: block; margin-bottom: 12px; }
+.item { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+.item:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.nums input { padding: 10px 6px; text-align: center; }
+.badge { display: inline-block; font-size: 15px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.gramsfield { flex: none; width: 104px; }
+/* A food and its calories on the log-it-again screen. */
+.weightrow.foodrow { gap: 12px; align-items: baseline; }
+.weightrow.foodrow .grow { color: var(--ink); }
+.totals { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom)); }
+
+/* Weight */
+/* Smaller since #109: the chart sits below the road, which leads the screen. */
+.chart { width: 100%; height: 120px; display: block; }
+.chart polyline { fill: none; stroke: var(--brand); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.chart polyline.raw { stroke: var(--muted); stroke-width: 1; opacity: 0.6; }
+.chart polyline.goal { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
+.legend span::before {
+  content: ""; display: inline-block; width: 16px; margin-right: 6px; vertical-align: middle;
+  border-top: 2.5px solid var(--brand);
+}
+.legend .raw::before { border-top: 1px solid var(--muted); }
+.legend .goal::before { border-top: 1.5px dashed var(--ink); }
+.chart text { fill: var(--muted); font-size: 11px; }
+.weightrow { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.weightrow:first-child { border-top: 0; }
+
+.cardtitle { margin: 0 0 6px; }
+
+/* The Weight screen, design C "Road to goal" (issue #109). Every tap target is 44px or more. */
+button.tap { min-height: 44px; }
+button.link.tap { min-height: 44px; padding: 8px; }
+/* Logging is one row: the day, the weight, Save. It wraps at very large text. */
+.logrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The field takes nearly all the room to spare; Save takes it only when too narrow a screen puts it on a line of its own.
+   The field is never narrower than its placeholder "Weight" (about 3.2em at 18px), its padding and border (22px) and the
+   room a number field keeps for its arrows (about 20px), so Save moves down before the word is cut (Edge at 320px cut it). */
+.logrow .logweight { flex: 100 1 4em; width: auto; min-width: calc(3.5em + 44px); }
+.logrow .logunit { font-size: 18px; color: var(--muted); margin-left: -2px; }
+.logrow button.primary { flex: 1 0 auto; }
+.logrow .error { flex-basis: 100%; margin: 0; }
+/* The day is a word ("Today") that opens a date picker. The real date field lies over it, unseen, so a
+   tap on the word is a tap on the field, and a phone opens its own picker. */
+.daypick {
+  position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 6px;
+  font-size: 18px; font-weight: 600; color: var(--brand); white-space: nowrap; cursor: pointer; border-radius: 10px;
+}
+.daypick:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
+.daypick input {
+  position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; font-size: 18px;
+}
+/* The lead card. */
+.reachedbig { color: var(--brand); font-size: 40px; }
+.leadlabel { font-size: 18px; color: var(--muted); margin-bottom: 4px; }
+.roadbar { margin: 6px 0 8px; }
+.ticklabels { position: relative; height: 24px; }
+.ticklabel { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 16px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.ticklabel.atstart { transform: none; }
+.ticklabel.atend { transform: translateX(-100%); }
+.bar.roadtrack { position: relative; height: 16px; border-radius: 8px; margin: 2px 0 6px; }
+.roadtrack .tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--muted); }
+.roadtrack .tick.done { background: var(--brand-ink); opacity: 0.7; }
+.roadtrack .tick.next { width: 4px; margin-left: -2px; background: var(--ink); }
+.barends { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; font-size: 16px; color: var(--muted); }
+/* The road: a thing and its weight on one line, its day under them. */
+.roadhead { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.roadhead .cardtitle { margin: 0; }
+.roadrow { border-top: 1px solid var(--line); padding: 8px 6px; }
+.roadline { display: flex; align-items: baseline; gap: 8px; }
+.roadthing { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.roadweight { white-space: nowrap; font-weight: 600; }
+.roadwhen { font-size: 16px; color: var(--muted); }
+.roadrow.passed .roadthing, .roadrow.passed .roadweight { color: var(--muted); font-weight: 400; }
+/* The next row not yet reached is the short-term goal. */
+.roadrow.next {
+  border: 0; border-left: 4px solid var(--brand); border-radius: 8px; margin: 4px 0; padding-left: 10px;
+  background: color-mix(in srgb, var(--brand) 14%, var(--card));
+}
+.roadrow.next + .roadrow { border-top: 0; }
+.nextword { color: var(--brand); }
+.fold {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 6px;
+  border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; text-align: left; color: var(--brand); font-weight: 600;
+}
+.weighinlog .fold { border-top: 0; }
+.showall { display: block; margin: 2px 0; }
+.roadnote { margin-top: 8px; }
+/* The editor behind "Edit", and the weigh-in log: an entry with its buttons, which drop below it when narrow. */
+.editsection { font-size: 18px; font-weight: 700; margin-top: 6px; }
+.entry, .logentry { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.logentry { padding: 6px 0; }
+/* The day and weight keep a line; the buttons go under them when there is no room. */
+.logentry .grow { flex: 1 1 9em; white-space: nowrap; }
+.entry > .grow { flex: 1 1 10em; min-width: 0; }
+.entryname { overflow-wrap: anywhere; }
+.entryacts { display: flex; gap: 8px; margin-left: auto; }
+.entryacts button { padding: 8px 12px; font-size: 16px; }
+.holidays { display: flex; flex-wrap: wrap; gap: 8px; }
+.holidays button { flex: 1 1 9em; min-width: 0; display: grid; gap: 2px; padding: 8px 12px; text-align: left; }
+/* "Repeats every year" on a special date (issue #109). Not the sign-up boxes' label.agree. */
+.yearly { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 18px; color: var(--ink); }
+.yearly input { width: 24px; height: 24px; flex: none; accent-color: var(--brand); }
+
+/* Barcodes */
+.scanbox {
+  position: relative; aspect-ratio: 4 / 3; margin-bottom: 4px;
+  border-radius: 14px; overflow: hidden; background: #000;
+}
+.scanbox video { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Where to hold the barcode. The reader looks at the whole picture; this only steers the hand. */
+.scanaim {
+  position: absolute; left: 12%; right: 12%; top: 32%; bottom: 32%; pointer-events: none;
+  border: 3px solid rgba(255, 255, 255, 0.9); border-radius: 10px;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.3);
+}
+.productname { font-size: 22px; font-weight: 700; line-height: 1.25; }
+.checkline { font-weight: 600; }
+a { color: var(--brand); }
+
+/* Bottom nav */
+nav.tabs {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  display: flex; justify-content: center;
+  background: var(--card); border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+nav.tabs div { display: flex; width: 100%; max-width: 560px; }
+nav.tabs button { flex: 1; border: 0; border-radius: 0; background: none; padding: 14px 4px; color: var(--muted); }
+nav.tabs button.on { color: var(--brand); font-weight: 700; }
+
+.overlay {
+  position: fixed; inset: 0; background: color-mix(in srgb, var(--bg) 85%, transparent);
+  display: grid; place-items: center; text-align: center; padding: 24px; z-index: 10;
+}
+.spinner {
+  width: 36px; height: 36px; margin: 0 auto 12px; border-radius: 50%;
+  border: 4px solid var(--track); border-top-color: var(--brand); animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+/* Signing in with Google. The button is white with dark text in both themes, as Google's branding rules ask. */
+.google {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  width: 100%; min-height: 46px; padding: 12px 14px;
+  border: 1px solid #747775; border-radius: 12px;
+  background: #ffffff; color: #1f1f1f; font-weight: 600; text-decoration: none;
+}
+.google img { width: 20px; height: 20px; flex: none; }
+.or { text-align: center; color: var(--muted); margin: 10px 0; }
+.center { text-align: center; }
+.notice { color: var(--brand); margin: 8px 0; }
+.notice.stale { max-width: 560px; margin: 0 auto; padding: 8px 16px 0; box-sizing: border-box; }
+
+/* Log a meal (issue #107). The page is a column filling the screen (less the 16px above and the 84px below that #app keeps), so the bar with the Estimate
+   button rests at the bottom of the screen. The bar is sticky, not fixed: it takes up room in the page,
+   hides nothing, and with the keyboard open the page still scrolls to it. Its negative bottom margin
+   takes back the room #app keeps below for the tab bar, which this screen does not show. */
+.compose { display: flex; flex-direction: column; min-height: calc(100dvh - 100px - env(safe-area-inset-bottom)); }
+.photoset { margin: 12px 0; }
+.photoset.stack { grid-template-columns: minmax(0, 1fr); }
+.phototarget {
+  width: 100%; min-height: 290px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  border: 2px dashed var(--muted); border-radius: 16px; background: var(--card); color: var(--ink); padding: 16px; text-align: center;
+}
+.phototarget svg { color: var(--brand); }
+.orlabel { margin: 0 0 6px; }
+.routes { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.routes button { flex: 1 1 84px; min-width: 0; padding: 10px 4px; font-size: 16px; overflow-wrap: anywhere; }
+/* Four buttons: one row where they fit, else two by two (not three and one). */
+@media (max-width: 420px) { .routes button { flex-basis: calc(50% - 4px); } }
+/* At 200% zoom on a phone (about 195 px) half a row is too narrow for "Numbers": one button a line. */
+@media (max-width: 230px) { .routes button { flex-basis: 100%; } }
+/* The part of the day (issue #204): one row of four, each as wide as its word, so "Breakfast" fits at
+   320 px (about 248 px of the 288 there). Wraps only when text is zoomed far past that. */
+.slots { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.slots button { flex: 1 1 auto; min-width: 0; padding: 10px 2px; min-height: 44px; font-size: 16px; text-align: center; }
+.slots button.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); font-weight: 600; }
+/* A group on Today: a heading with the group's calories, then its entries. */
+.slotgroup { margin-top: 16px; }
+.grouphead {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; margin: 0 0 8px; padding: 6px 2px; min-height: 44px;
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; text-align: left;
+  font-size: 20px; font-weight: 700; color: var(--ink);
+}
+.grouphead .grow { min-width: 0; }
+.grouphead .grouptotal { font-size: 18px; font-weight: 700; white-space: nowrap; }
+.grouphead .groupadd { font-size: 16px; font-weight: 400; color: var(--brand); white-space: nowrap; }
+h2.grouphead { align-items: baseline; }
+.nothing { margin-bottom: 0; }
+.composebar {
+  position: sticky; bottom: 0; margin: auto -16px calc(-84px - env(safe-area-inset-bottom));
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--bg); border-top: 1px solid var(--line); display: grid; gap: 4px;
+}
+.composebar .error { margin: 0; max-height: min(6em, 25dvh); overflow-y: auto; }
+/* The weight field and its unit wrap onto two lines when the screen is very narrow (zoomed text). */
+.compose label .row { flex-wrap: wrap; }
+.compose label .row .grow { flex: 1 1 6em; }
+/* "Use up what is left" with several foods: grams, the food and its measure, calories; then a total. */
+.usefoods { display: grid; gap: 10px; }
+.usefood { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.usefood.withkeep { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.usefood.withkeep .uname { overflow-wrap: break-word; font-weight: 600; flex: 1 1 0; min-width: 0; }
+.unameline { display: flex; align-items: flex-start; gap: 10px; }
+.ufoodline { display: flex; align-items: center; gap: 6px 8px; }
+.ufoodline .ugramsbox { flex: 0 0 auto; width: 4.8em; }
+.ufoodline .muted { flex: 1 1 0; min-width: 0; }
+.ufoodline .ukcal { flex: 0 0 auto; margin-left: auto; }
+.usefood .ukeep { flex: 0 0 auto; min-width: 56px; min-height: 44px; padding: 6px; font-size: 15px; background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+.usefood .ukeep.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); font-weight: 600; }
+.usefood .uname { min-width: 0; overflow-wrap: anywhere; }
+.usefood .ugrams { font-size: 20px; font-weight: 600; }
+.usefood .ugramsbox { display: flex; align-items: center; gap: 4px; }
+.usefood input.ugrams { padding: 8px 6px; font-size: 18px; min-width: 0; }
+.usefood .ukcal { text-align: right; white-space: nowrap; }
+.usetotal { border-top: 1px solid var(--line); padding-top: 10px; font-weight: 700; }
+.usetotal .ugrams { font-size: 20px; }
+.usefoods .uunused { margin-top: -4px; overflow-wrap: break-word; }
+.usesplit { display: grid; gap: 4px; }
+.usesplit input[type="range"] { padding: 0; border: 0; background: none; accent-color: var(--brand); min-height: 32px; }
+.usesplitends { display: flex; justify-content: space-between; gap: 12px; }
+.usesplitends span { max-width: 48%; overflow-wrap: anywhere; }
+.usesplitends span:last-child { text-align: right; }
+/* Recent lookups on "Use up what's left" (issue #251): the text, tapped to use it; under it when it was
+   last used and its two actions, which drop to their own line when the screen is too narrow for both. */
+.lookups { display: grid; gap: 6px; }
+.lookup { display: grid; border-top: 1px solid var(--line); padding-top: 6px; }
+.lookup:first-child { border-top: 0; padding-top: 0; }
+.lookupuse {
+  border: 0; border-radius: 8px; background: none; padding: 8px 0 2px; min-height: 44px;
+  text-align: left; font-weight: 600; color: var(--ink); overflow-wrap: anywhere;
+}
+.lookupline { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.lookupacts { display: flex; margin-left: auto; }
+.lookupacts button { min-height: 44px; font-size: 16px; }
+.lookuplogged { color: var(--brand); }
+.reusednote { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.reusednote button { min-height: 44px; padding: 6px 0; font-size: 16px; }

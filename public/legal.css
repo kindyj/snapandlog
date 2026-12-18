@@ -1,0 +1,38 @@
+/* The privacy policy, the consumer health data privacy policy and the terms of use (issue #141),
+   made by scripts/legal-pages.mjs. Loaded after style.css, whose type and colours they use.
+   Dark whatever the phone's setting, as Josh decided the app is to be by default (#226) and the
+   iPhone app already is: these pages have no script, so there is no light choice to read. */
+:root {
+  color-scheme: dark;
+  --bg: #121512;
+  --card: #1c211d;
+  --ink: #edf1ec;
+  --muted: #9aa59d;
+  --line: #2d342f;
+  --brand: #3fae76;
+  --brand-ink: #08130c;
+  --warn: #ef8a72;
+  --track: #2a312c;
+}
+
+.legal h3 { font-size: 18px; margin: 16px 0 6px; }
+.legal ul { margin: 8px 0; padding-left: 1.3em; }
+.legal li { margin: 6px 0; }
+/* Long addresses and names in code type break anywhere rather than push the page sideways. */
+.legal a, .legal code { overflow-wrap: anywhere; }
+.legal code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 16px; }
+
+/* Tables: a grid on a wide screen, and one card per row on a phone, each cell under its column's
+   name (data-label, written by the script), so nothing scrolls sideways at 320px. */
+.legal table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-size: 16px; }
+.legal th, .legal td { border: 1px solid var(--line); padding: 8px; text-align: left; vertical-align: top; }
+.legal th { background: var(--card); }
+@media (max-width: 640px) {
+  .legal table, .legal tbody, .legal tr, .legal td { display: block; }
+  .legal table { border: 0; }
+  /* The header row is read by the cells' labels instead; kept for screen readers, not drawn. */
+  .legal thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .legal tr { border: 1px solid var(--line); border-radius: 12px; background: var(--card); margin-bottom: 10px; padding: 4px 0; }
+  .legal td { border: 0; padding: 6px 12px; }
+  .legal td::before { content: attr(data-label); display: block; color: var(--muted); font-weight: 600; }
+}

@@ -1,0 +1,4 @@
+{
+  "status": 200,
+  "body": {"needs_signup":true,"signup_token":"AvClkjiyuJj19i1BPuqD371Tw65oGB22eaWLvYLjb-o","email":"pat@privaterelay.example","name":"Pat","expires_in":900}
+}

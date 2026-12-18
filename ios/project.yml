@@ -1,0 +1,108 @@
+# The iPhone app's Xcode project, as text (issue #280). In this folder, `xcodegen generate` writes
+# SnapAndLog.xcodeproj, which git ignores: change this file, never the generated project.
+# The key names are XcodeGen 2.49.0's Docs/ProjectSpec.md. docs/ios.md has the commands and the CI.
+name: SnapAndLog
+options:
+  minimumXcodeGenVersion: 2.49.0
+  # iOS 26.0 and newer only: Josh's decision on #31 (2026-12-07). Both targets take it from here.
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+packages:
+  # The app's pure logic, tested on Linux by .github/workflows/ios-core.yml (docs/ios.md).
+  SnapLogCore:
+    path: Packages/SnapLogCore
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    # The build number. testflight.yml gives the run number instead, so each upload is higher.
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  SnapAndLog:
+    type: application
+    platform: iOS
+    sources:
+      - SnapAndLog
+    dependencies:
+      - package: SnapLogCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.snapandlog.app
+        # Xcode writes the Info.plist from the INFOPLIST_KEY_ settings, as in a new Xcode project.
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_CFBundleDisplayName: Snap and Log
+        # Without a launch screen iOS runs the app letterboxed, at an old iPhone's screen size.
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        # The app's only encryption is HTTPS through Apple's own APIs, which is exempt, so App Store
+        # Connect asks no export questions for each build.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: "NO"
+        # SnapAndLog/Assets.xcassets/AppIcon: one 1024 px PNG with no alpha (docs/ios.md).
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # testflight.yml gives DEVELOPMENT_TEAM on the command line, and signs only at export.
+        CODE_SIGN_STYLE: Automatic
+        # Sign in with Apple (issue #51): com.apple.developer.applesignin = ["Default"]. It sits outside
+        # SnapAndLog/ so XcodeGen does not copy it into the app. The archive testflight.yml makes is
+        # unsigned, so that workflow signs it ad hoc with this file before export (docs/ios.md).
+        CODE_SIGN_ENTITLEMENTS: SnapAndLog.entitlements
+        # iPhone only. An iPad build would need its own layouts and App Store screenshots.
+        TARGETED_DEVICE_FAMILY: "1"
+        # What iOS shows when it asks for the camera, which must say plainly and completely what the
+        # camera is for (App Review Guideline 5.1.1(ii)). Choosing a photo needs no purpose string: the
+        # system's picker gives the app only the photo picked. docs/ios.md, "Photos".
+        INFOPLIST_KEY_NSCameraUsageDescription: "Snap and Log uses the camera when you choose to photograph a meal or a food's nutrition label, or to scan a barcode. A photo you take is sent to Snap and Log's server and on to Anthropic, the company that makes the AI, to estimate the food in it or read the label; a small copy of a meal's photo is kept with the meal. A barcode is read on your phone, and only its number is sent."
+        # Code in the app runs on the main actor unless it says otherwise ("Default Actor Isolation" in
+        # Apple's build settings reference), as in a new Xcode 26 project. The package keeps its own
+        # default, nonisolated. docs/ios.md says what must be marked `nonisolated`.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+      configs:
+        Debug:
+          # Debug only: plain http to 127.0.0.1, where the UI tests' stand-in server listens. Xcode
+          # merges this file into the generated Info.plist; Release has no such file and no exception.
+          # It sits outside SnapAndLog/ so XcodeGen does not copy it into the app as a resource.
+          INFOPLIST_FILE: SnapAndLog-Debug-Info.plist
+    scheme:
+      testTargets:
+        - SnapAndLogUITests
+        - SnapAndLogTests
+  # Unit tests of the app target's code that needs Apple's frameworks (PhotoShrink and PhotoLoader, F5;
+  # AppModel and the photos at launch, A5). It compiles the files it tests itself and links SnapLogCore,
+  # so it runs with no app to host it. It has no default actor isolation, so a file it compiles says its
+  # own (AppModel is marked @MainActor).
+  SnapAndLogTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - SnapAndLogTests
+      - SnapAndLog/Networking/PhotoShrink.swift
+      - SnapAndLog/Networking/PhotoLoader.swift
+      - SnapAndLog/Shared/PhotoTestImage.swift
+      - SnapAndLog/App/AppModel.swift
+    dependencies:
+      - package: SnapLogCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.snapandlog.app.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TARGETED_DEVICE_FAMILY: "1"
+  SnapAndLogUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: SnapAndLogUITests
+        excludes:
+          - Fixtures
+      # The stand-in server's canned answers, copied into the test bundle as one folder. Added file by
+      # file instead, they would all land in the bundle's top level, where two scenarios' files of the
+      # same name collide.
+      - path: SnapAndLogUITests/Fixtures
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: SnapAndLog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.snapandlog.app.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TARGETED_DEVICE_FAMILY: "1"

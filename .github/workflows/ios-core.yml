@@ -1,0 +1,41 @@
+name: iOS core
+# The iPhone app's pure logic, ios/Packages/SnapLogCore: `swift test` on Linux, in Swift's official
+# image. A Linux minute costs about a tenth of a macOS one, so the package is tested here; ios.yml
+# only builds it into the app. docs/ios.md says what goes in the package and how to update the image.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/Packages/**'
+      - '.github/workflows/ios-core.yml'
+  pull_request:
+    paths:
+      - 'ios/Packages/**'
+      - '.github/workflows/ios-core.yml'
+  # By hand on a branch with no pull request yet, which runs no macOS job (docs/ios.md).
+  workflow_dispatch:
+concurrency:
+  group: ios-core-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  swift-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      # Swift 6.3.3, the Swift in Xcode 26.6, which ios.yml builds the app with. Pinned by the digest
+      # of the multi-platform image, so a re-pushed tag does not change the build.
+      image: swift:6.3.3-noble@sha256:e8632d8862bd2a9d81c71a1a64f573debfafd2648054ff2c5eceb42a938ab10e
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Swift version
+        run: swift --version
+      - name: Test the package
+        working-directory: ios/Packages/SnapLogCore
+        run: swift test

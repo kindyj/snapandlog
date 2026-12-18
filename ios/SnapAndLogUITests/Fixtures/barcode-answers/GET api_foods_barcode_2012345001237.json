@@ -1,0 +1,5 @@
+{
+  "status": 404,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"No food database knows this barcode. It looks like a store's own number for the food rather than the maker's, and another store can use the same number for something else.","store_barcode":"store"}
+}

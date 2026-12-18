@@ -1,0 +1,5 @@
+{
+  "status": 507,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"The server's disk is full, so nothing can be saved, changed or deleted right now. What is already saved is still there. Please try again later."}
+}

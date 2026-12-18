@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=31536000, immutable", "ETag": "\"qdrMrs1o5EbXYHDM\"" },
+  "bodyFile": "lunch-thumb.jpg"
+}

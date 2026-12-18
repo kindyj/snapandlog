@@ -1,0 +1,19 @@
+{
+  "name": "snapandlog-device-farm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The live site in Safari on a real iPhone in AWS Device Farm. See README.md.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.2"
+  },
+  "files": [
+    "run.mjs",
+    "webdriver.mjs",
+    "log-filters.mjs",
+    "secrets/"
+  ],
+  "scripts": {
+    "test": "node run.mjs"
+  }
+}

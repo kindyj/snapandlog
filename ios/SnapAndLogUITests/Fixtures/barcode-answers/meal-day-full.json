@@ -1,0 +1,5 @@
+{
+  "status": 429,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"A day can hold 100 meals, and this day is full."}
+}

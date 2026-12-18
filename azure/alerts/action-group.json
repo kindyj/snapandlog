@@ -1,0 +1,32 @@
+{
+  "location": "Global",
+  "properties": {
+    "armRoleReceivers": [],
+    "automationRunbookReceivers": [],
+    "azureAppPushReceivers": [],
+    "azureFunctionReceivers": [],
+    "emailReceivers": [
+      {
+        "emailAddress": "JOSH_EMAIL_ADDRESS",
+        "name": "josh-email",
+        "status": "Enabled",
+        "useCommonAlertSchema": false
+      }
+    ],
+    "enabled": true,
+    "eventHubReceivers": [],
+    "groupShortName": "snlalerts",
+    "itsmReceivers": [],
+    "logicAppReceivers": [],
+    "smsReceivers": [
+      {
+        "countryCode": "1",
+        "name": "josh-sms",
+        "phoneNumber": "JOSH_PHONE_NUMBER",
+        "status": "Enabled"
+      }
+    ],
+    "voiceReceivers": [],
+    "webhookReceivers": []
+  }
+}

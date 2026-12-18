@@ -1,0 +1,30 @@
+{
+  "location": "global",
+  "tags": {
+    "hidden-link:/subscriptions/SUBSCRIPTION_ID/resourceGroups/calorie-tracker/providers/Microsoft.Insights/webtests/snapandlog-site-up": "Resource",
+    "hidden-link:/subscriptions/SUBSCRIPTION_ID/resourceGroups/calorie-tracker/providers/microsoft.insights/components/snapandlog-insights": "Resource"
+  },
+  "properties": {
+    "actions": [
+      {
+        "actionGroupId": "/subscriptions/SUBSCRIPTION_ID/resourceGroups/calorie-tracker/providers/microsoft.insights/actionGroups/snapandlog-alerts"
+      }
+    ],
+    "autoMitigate": true,
+    "criteria": {
+      "componentId": "/subscriptions/SUBSCRIPTION_ID/resourceGroups/calorie-tracker/providers/microsoft.insights/components/snapandlog-insights",
+      "failedLocationCount": 1,
+      "odata.type": "Microsoft.Azure.Monitor.WebtestLocationAvailabilityCriteria",
+      "webTestId": "/subscriptions/SUBSCRIPTION_ID/resourceGroups/calorie-tracker/providers/Microsoft.Insights/webtests/snapandlog-site-up"
+    },
+    "description": "https://snapandlog.com/api/version did not answer 200 to the outside test.",
+    "enabled": true,
+    "evaluationFrequency": "PT5M",
+    "scopes": [
+      "/subscriptions/SUBSCRIPTION_ID/resourceGroups/calorie-tracker/providers/Microsoft.Insights/webtests/snapandlog-site-up",
+      "/subscriptions/SUBSCRIPTION_ID/resourceGroups/calorie-tracker/providers/microsoft.insights/components/snapandlog-insights"
+    ],
+    "severity": 1,
+    "windowSize": "PT30M"
+  }
+}

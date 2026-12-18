@@ -1,0 +1,5 @@
+{
+  "status": 201,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"special_date":{"id":1,"name":"Christmas Day","day":"2026-12-25","yearly":true}}
+}

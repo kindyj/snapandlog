@@ -1,0 +1,8 @@
+version: 2
+# Only the pinned GitHub Actions are kept current here. Security updates for npm are turned on in the
+# repo's settings and are not version updates, so no npm entry is wanted (issue #90).
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

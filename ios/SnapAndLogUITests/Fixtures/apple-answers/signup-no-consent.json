@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "body": {"error":"Tick the box to agree to the collection of your health data. The app cannot keep your meals and weight without it."}
+}

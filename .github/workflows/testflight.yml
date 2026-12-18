@@ -1,0 +1,279 @@
+name: TestFlight
+# Signs the iPhone app and uploads it to TestFlight (issue #280). Started only by hand, from main:
+#   gh workflow run testflight.yml
+# Never on a push or a pull request, so code that has not been merged never meets the App Store
+# Connect key. The key, its two IDs and the team ID are in the `testflight` environment, which only
+# main may use. docs/ios.md has Josh's one-time setup, what a run costs, and what the first upload showed.
+on:
+  workflow_dispatch:
+concurrency:
+  # One upload at a time. A second run waits instead of cancelling one that may be mid-upload.
+  group: testflight
+  cancel-in-progress: false
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  upload:
+    runs-on: macos-26
+    timeout-minutes: 30
+    environment: testflight
+    env:
+      # The same Xcode and XcodeGen as ios.yml; change the two files together.
+      XCODE_APP: /Applications/Xcode_26.6.app
+      XCODEGEN_VERSION: 2.49.0
+      XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
+      # TestFlight refuses a build number already used for the same version, so each run's is higher.
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - name: Check the secrets and the team ID are set
+        # Each secret reaches this step only as true or false.
+        env:
+          HAVE_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID != '' }}
+          HAVE_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID != '' }}
+          HAVE_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY != '' }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          missing=()
+          [ "$HAVE_KEY_ID" = true ] || missing+=("the secret APP_STORE_CONNECT_KEY_ID")
+          [ "$HAVE_ISSUER_ID" = true ] || missing+=("the secret APP_STORE_CONNECT_ISSUER_ID")
+          [ "$HAVE_PRIVATE_KEY" = true ] || missing+=("the secret APP_STORE_CONNECT_PRIVATE_KEY")
+          [ -n "$TEAM_ID" ] || missing+=("the variable APPLE_TEAM_ID")
+          for name in "${missing[@]}"; do
+            echo "::error::Missing $name in the testflight environment. docs/ios.md says how to set it."
+          done
+          [ ${#missing[@]} = 0 ] || exit 1
+          # Ten X's are the placeholder in the steps for setting it. They have a team ID's shape, and
+          # Xcode's error for them, "No Accounts with App Store Connect Access", does not name the team.
+          if [ "$TEAM_ID" = XXXXXXXXXX ]; then
+            echo "::error::The variable APPLE_TEAM_ID is still the placeholder XXXXXXXXXX. Set it to the team ID under Membership details at developer.apple.com/account."
+            exit 1
+          fi
+          if ! [[ "$TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
+            echo "::error::The variable APPLE_TEAM_ID is not a team ID (10 capital letters and digits, under Membership details at developer.apple.com/account)."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          sudo xcode-select --switch "$XCODE_APP"
+          xcodebuild -version
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Archive, unsigned
+        # Signing while archiving would be development signing, which Apple gives only to a team with
+        # a registered device, and which makes a new development certificate on every fresh runner.
+        # The App Store signature goes on at export instead.
+        working-directory: ios
+        env:
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          xcodebuild archive -project SnapAndLog.xcodeproj -scheme SnapAndLog \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/SnapAndLog.xcarchive" -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO
+      - name: Check the archived app before anything is signed
+        run: |
+          app=("$RUNNER_TEMP"/SnapAndLog.xcarchive/Products/Applications/*.app)
+          info="${app[0]}/Info.plist"
+          read_key() { /usr/libexec/PlistBuddy -c "Print :$1" "$info" 2>/dev/null || true; }
+          bundle_id=$(read_key CFBundleIdentifier)
+          version=$(read_key CFBundleShortVersionString)
+          build=$(read_key CFBundleVersion)
+          encryption=$(read_key ITSAppUsesNonExemptEncryption)
+          icon=$(read_key CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)
+          echo "$bundle_id $version ($build), ITSAppUsesNonExemptEncryption=$encryption, icon=$icon"
+          ok=true
+          [ "$bundle_id" = com.snapandlog.app ] || { echo "::error::The bundle ID is '$bundle_id', not com.snapandlog.app."; ok=false; }
+          [ "$build" = "$BUILD_NUMBER" ] || { echo "::error::The build number is '$build', not $BUILD_NUMBER."; ok=false; }
+          [ "$encryption" = false ] || { echo "::error::ITSAppUsesNonExemptEncryption is '$encryption', not false."; ok=false; }
+          [ "$icon" = AppIcon ] || { echo "::error::The app icon is '$icon', not AppIcon."; ok=false; }
+          $ok
+      - name: Give the archived app its entitlements
+        # The archive is unsigned, so it carries no entitlements, and the signature put on at export
+        # keeps only the entitlements it finds. An ad hoc signature ("-", no certificate) puts
+        # ios/SnapAndLog.entitlements on the app; the export then replaces it with the App Store
+        # signature. Without this the build has no Sign in with Apple (#51). The App ID must have the
+        # capability switched on, or the export's profile cannot carry it (docs/ios.md).
+        run: |
+          app=("$RUNNER_TEMP"/SnapAndLog.xcarchive/Products/Applications/*.app)
+          codesign --force --sign - --timestamp=none --generate-entitlement-der \
+            --entitlements ios/SnapAndLog.entitlements "${app[0]}"
+          codesign -d --entitlements - --xml "${app[0]}" > "$RUNNER_TEMP/entitlements.plist"
+          plutil -p "$RUNNER_TEMP/entitlements.plist"
+          apple=$(/usr/libexec/PlistBuddy -c "Print :com.apple.developer.applesignin:0" "$RUNNER_TEMP/entitlements.plist" 2>/dev/null || true)
+          [ "$apple" = Default ] || { echo "::error::The archived app does not carry com.apple.developer.applesignin = [Default]."; exit 1; }
+      - name: Write the App Store Connect key to a file
+        env:
+          PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/asc"
+          # printf is a bash builtin, so the key is on no process's command line. A key file saved on
+          # Windows may have CRLF line ends; the PEM is the same without them. Windows PowerShell 5.1
+          # on a UTF-8 console puts a byte order mark before a piped value, and a key that starts
+          # with one does not parse, so it is taken off.
+          key="${PRIVATE_KEY#$'\xEF\xBB\xBF'}"
+          printf '%s\n' "$key" | tr -d '\r' > "$RUNNER_TEMP/asc/AuthKey.p8"
+          ok=true
+          # The first and last lines, so a key with anything before or after it stops here and not
+          # at the export, whose error does not name the key.
+          { [ "$(head -n 1 "$RUNNER_TEMP/asc/AuthKey.p8")" = '-----BEGIN PRIVATE KEY-----' ] &&
+            [ "$(tail -n 1 "$RUNNER_TEMP/asc/AuthKey.p8")" = '-----END PRIVATE KEY-----' ]; } ||
+            { echo "::error::APP_STORE_CONNECT_PRIVATE_KEY is not the text of a .p8 file: it must start with the BEGIN PRIVATE KEY line and end with the END PRIVATE KEY line."; ok=false; }
+          [[ "$KEY_ID" =~ ^[A-Z0-9]{10}$ ]] ||
+            { echo "::error::APP_STORE_CONNECT_KEY_ID is not a key ID (10 capital letters and digits)."; ok=false; }
+          [[ "$ISSUER_ID" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] ||
+            { echo "::error::APP_STORE_CONNECT_ISSUER_ID is not an issuer ID (a UUID, 8-4-4-4-12 hex digits)."; ok=false; }
+          $ok
+      - name: Write the export options
+        # Two exports, the same but for where the app goes: "export" signs it into an .ipa here, to be
+        # checked; "upload" signs it again from the same archive and sends it to App Store Connect.
+        # xcodebuild uploads only from an archive, so the checked .ipa itself cannot be the one sent.
+        env:
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          for destination in export upload; do
+            plist="$RUNNER_TEMP/ExportOptions-$destination.plist"
+            plutil -create xml1 "$plist"
+            plutil -insert method -string app-store-connect "$plist"
+            plutil -insert destination -string "$destination" "$plist"
+            plutil -insert signingStyle -string automatic "$plist"
+            plutil -insert teamID -string "$TEAM_ID" "$plist"
+            # Keep the run number as the build number, rather than Xcode choosing one.
+            plutil -insert manageAppVersionAndBuildNumber -bool NO "$plist"
+            plutil -p "$plist"
+          done
+      - name: Sign for the App Store
+        # Xcode signs with the team's cloud-managed distribution certificate and makes the App Store
+        # profile itself, through the key; that takes a team key with the Admin role (docs/ios.md).
+        id: sign
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/SnapAndLog.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-export.plist" -exportPath "$RUNNER_TEMP/signed" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+      - name: Check the signed app before it is uploaded
+        # The App Store signature keeps only the entitlements that are both in the app and in the
+        # profile, so this is where a missing capability shows (docs/ios.md).
+        env:
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          ipa=("$RUNNER_TEMP"/signed/*.ipa)
+          [ -f "${ipa[0]}" ] || { echo "::error::The export made no .ipa in $RUNNER_TEMP/signed."; exit 1; }
+          unzip -q "${ipa[0]}" -d "$RUNNER_TEMP/ipa"
+          app=("$RUNNER_TEMP"/ipa/Payload/*.app)
+          codesign --verify --deep --strict "${app[0]}"
+          codesign -d --entitlements - --xml "${app[0]}" > "$RUNNER_TEMP/signed-entitlements.plist"
+          plutil -p "$RUNNER_TEMP/signed-entitlements.plist"
+          # PlistBuddy, whose key paths split on ':'; plutil's split on '.', which these keys contain.
+          read_key() { /usr/libexec/PlistBuddy -c "Print :$1" "$RUNNER_TEMP/signed-entitlements.plist" 2>/dev/null || true; }
+          identifier=$(read_key application-identifier)
+          team=$(read_key com.apple.developer.team-identifier)
+          apple=$(read_key com.apple.developer.applesignin:0)
+          ok=true
+          # The App ID prefix is usually the team ID, but need not be.
+          [[ "$identifier" == ?*.com.snapandlog.app ]] || { echo "::error::The signed app's application-identifier is '$identifier', not <prefix>.com.snapandlog.app."; ok=false; }
+          [ "$team" = "$TEAM_ID" ] || { echo "::error::The signed app's team is '$team', not $TEAM_ID."; ok=false; }
+          [ "$apple" = Default ] || { echo "::error::The signed app does not carry com.apple.developer.applesignin = [Default], so Sign in with Apple would fail on a phone. Is Sign in with Apple switched on for the App ID com.snapandlog.app (docs/ios.md)?"; ok=false; }
+          $ok || { echo "::error::Nothing was uploaded."; exit 1; }
+      - name: Upload to App Store Connect
+        id: upload
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/SnapAndLog.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-upload.plist" -exportPath "$RUNNER_TEMP/upload" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+          echo "Uploaded build $BUILD_NUMBER. App Store Connect processes it before TestFlight shows it."
+      - name: Show what Apple answered, without tokens
+        # xcodebuild prints only the errors. Each export also writes a log bundle (the "Created bundle
+        # at path ...xcdistributionlogs" line) with every step and every request to Apple, which tells a
+        # refused key from a profile that could not be made (docs/ios.md). Those files can hold live
+        # tokens: ContentDelivery.log logs whole HTTP headers, session cookies that are JWTs among them,
+        # and signed upload addresses. So the files are never printed or kept whole. Every query string
+        # and the key's two IDs are cut out of each line first; then only short facts are taken from it
+        # (step names, addresses, HTTP statuses, error domains and codes, Apple's error messages); and
+        # a file's facts are shown only when a check finds nothing token-like left in them.
+        if: failure() && (steps.sign.outcome == 'failure' || steps.upload.outcome == 'failure')
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          # Where xcodebuild writes them: NSTemporaryDirectory(), which is TMPDIR when it is set.
+          dir="${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}"
+          shopt -s nullglob
+          bundles=("${dir%/}"/*.xcdistributionlogs)
+          [ ${#bundles[@]} -gt 0 ] || { echo "No .xcdistributionlogs bundle in $dir."; exit 0; }
+          facts='IDEDistribution[A-Za-z]*Step[A-Za-z]*|Sending request|Received response|https?://[A-Za-z0-9.-]+(/[A-Za-z0-9._~%-]*)*|[(][0-9][0-9][0-9][)]|httpCode = [0-9]+|HTTP/[0-9.]+ [0-9][0-9][0-9]|"status" ?: ?"?[0-9]+"?|"(code|title|detail)" ?: ?"[^"]*"|Error Domain=[A-Za-z0-9._]+ Code=-?[0-9]+|(NSLocalizedDescription|NSLocalizedRecoverySuggestion|NSLocalizedFailureReason|resultString|userString) ?= ?("[^"]*"|[^,;}]*)|request for [A-Za-z ]+ failed|[Ff]ailed to [A-Za-z ]+'
+          # The IDs were checked for shape in "Write the App Store Connect key to a file" (letters,
+          # digits and hyphens), so they are safe in a sed pattern. Logs may print either in either case.
+          key_lower=$(printf '%s' "$KEY_ID" | tr 'A-Z' 'a-z')
+          issuer_lower=$(printf '%s' "$ISSUER_ID" | tr 'A-Z' 'a-z')
+          issuer_upper=$(printf '%s' "$ISSUER_ID" | tr 'a-z' 'A-Z')
+          for bundle in "${bundles[@]}"; do
+            echo "::group::$(basename "$bundle")"
+            ls -l "$bundle"
+            for file in "$bundle"/*.log; do
+              # Cut first, so a fact can never hold part of an ID. Then a line's time and each fact
+              # found in it; lines with none are left out.
+              if ! shown=$(LC_ALL=C sed -E -e 's#(https?://[^?[:space:]"<>]*)[?][^[:space:]"<>]*#\1?[query left out]#g' \
+                  -e "s/$KEY_ID/[key ID]/g" -e "s/$key_lower/[key ID]/g" \
+                  -e "s/$issuer_lower/[issuer ID]/g" -e "s/$issuer_upper/[issuer ID]/g" "$file" |
+                LC_ALL=C awk -v facts="$facts" '{
+                  out = ""
+                  if (match($0, /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:.]+/)) out = substr($0, RSTART, RLENGTH)
+                  rest = $0; found = 0
+                  while (match(rest, facts) && RLENGTH > 0) {
+                    out = out "  " substr(rest, RSTART, RLENGTH); found = 1
+                    rest = substr(rest, RSTART + RLENGTH)
+                  }
+                  if (found) print out
+                }' |
+                tail -n 400); then
+                echo "== $(basename "$file"): could not be read."
+                continue
+              fi
+              # Shown only when every grep answers 1, "none found": 0 (found) and any failure of grep
+              # itself both keep it hidden. Here-strings, not pipes: under pipefail, grep -q quitting
+              # early could kill the writer and turn a match into a miss. No grep -i: the text is
+              # lower-cased instead, as some greps abort on -i with -F. All but eyJ (the start of a
+              # compact JWT, on the text as it is) are matched on the lower-cased text: HTTP/2 header
+              # names are lower case. The last pattern is any JWT, three base64url parts. "bearer"
+              # counts only with a long value after it, since Apple's own 401 text says "signed bearer
+              # token". myacinfo and dqsid are Apple's session cookies.
+              lower=$(LC_ALL=C tr 'A-Z' 'a-z' <<<"$shown")
+              jwt=0; grep -q 'eyJ' <<<"$shown" || jwt=$?
+              tokens=0; grep -qE 'private key|x-amz-|signature=|myacinfo|dqsid|bearer [a-z0-9._~+/=-]{20,}|[a-z0-9_-]{16,}[.][a-z0-9_-]{10,}[.][a-z0-9_-]{2,}' <<<"$lower" || tokens=$?
+              ids=0; grep -qF -e "$key_lower" -e "$issuer_lower" <<<"$lower" || ids=$?
+              if [ "$jwt" = 1 ] && [ "$tokens" = 1 ] && [ "$ids" = 1 ]; then
+                echo "== $(basename "$file")"
+                printf '%s\n' "$shown"
+              else
+                echo "== $(basename "$file"): not shown, because something token-like or one of the key's IDs may still be in it."
+              fi
+            done
+            echo "::endgroup::"
+          done
+      - name: Delete the key file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

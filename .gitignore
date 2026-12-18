@@ -1,0 +1,18 @@
+node_modules/
+data/
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+*.pem
+*.pfx
+
+# scripts/device-farm: a test package may carry the invite code and a password, and a run's logs
+# are the phone's. pack.mjs and df.mjs refuse a folder inside the repo; these catch a copy made by hand.
+snapandlog-device-farm*.zip
+snapandlog-device-farm-*.tgz
+scripts/device-farm/secrets/
+scripts/device-farm/stage/
+scripts/device-farm/out/

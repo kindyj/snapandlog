@@ -1,0 +1,11 @@
+{
+  "Name": "Snap and Log backup writer",
+  "Description": "May create new blobs and nothing else: no overwrite, no read, no delete, no listing. For the web app that uploads database backups.",
+  "Actions": [],
+  "DataActions": [
+    "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action"
+  ],
+  "NotActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": ["/subscriptions/SUBSCRIPTION_ID/resourceGroups/calorie-tracker/providers/Microsoft.Storage/storageAccounts/snapandlogbackups"]
+}

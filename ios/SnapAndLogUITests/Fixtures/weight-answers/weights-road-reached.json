@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"weights":[{"day":"2026-12-08","weight_lb":169.6,"avg_lb":169.6,"goal_lb":171.4},{"day":"2026-11-20","weight_lb":172.4,"avg_lb":172.4,"goal_lb":173.6},{"day":"2026-11-01","weight_lb":176,"avg_lb":176,"goal_lb":176}],"weigh_ins":3,"summary":{"day":"2026-12-09","avg_lb":169.6,"goal_lb":171.3,"start_lb":176,"lost_lb":6.4,"days":38},"waist":null,"shirt":null,"special_dates":[],"road":{"state":"reached","avg_lb":169.6,"start_lb":176,"start_day":"2026-11-01","goal_lb":170,"goal_day":"2026-12-20","to_go_lb":null,"bar":{"at":1,"ticks":[]},"rows":[{"kind":"start","weight_lb":176,"day":"2026-11-01","reached":true,"passed":true},{"kind":"now","weight_lb":169.6,"day":"2026-12-09","reached":false,"passed":false},{"kind":"goal","weight_lb":170,"day":"2026-12-08","reached":true,"passed":false}]}}
+}

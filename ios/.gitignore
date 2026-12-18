@@ -1,0 +1,10 @@
+# `xcodegen generate` writes the project from project.yml (docs/ios.md), so it is never committed.
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+build/
+*.xcresult/
+# What `swift test` writes in ios/Packages/SnapLogCore.
+.build/
+.swiftpm/

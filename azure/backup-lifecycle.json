@@ -1,0 +1,16 @@
+{
+  "rules": [
+    {
+      "enabled": true,
+      "name": "expire-old-backups",
+      "type": "Lifecycle",
+      "definition": {
+        "filters": { "blobTypes": ["blockBlob"], "prefixMatch": ["backups/calories-"] },
+        "actions": {
+          "baseBlob": { "delete": { "daysAfterCreationGreaterThan": 90 } },
+          "version": { "delete": { "daysAfterCreationGreaterThan": 90 } }
+        }
+      }
+    }
+  ]
+}

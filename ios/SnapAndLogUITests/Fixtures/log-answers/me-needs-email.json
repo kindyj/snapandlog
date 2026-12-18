@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"user":{"id":4,"name":"Kim","role":"user","calorie_goal":2000,"sex":null,"birth_date":null,"height_in":null,"activity":null,"pace_pct":null,"goal_weight_lb":null,"protein_goal_g":null,"goal_day":null,"plan_start_day":null,"waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":true,"google":null,"email":null,"health_consent":{"at":"2026-12-08 13:47:35","version":"2026-12-06"},"needs_consent":false,"ai_needs_email":true,"ai":{"per":"month","allowed":3,"used":0,"left":3,"renews_at":"2027-01-01T00:00:00.000Z","shared_out":false,"paused":false,"heading":"Free AI uses this month","left_text":"3 of 3 free AI uses left this month.","out_text":"You have used all 3 of this month's free AI uses. They come back on {date}.","note":null,"notice":null}}}
+}

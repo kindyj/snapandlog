@@ -1,0 +1,5 @@
+{
+  "status": 429,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"Your weight log holds 10,000 weigh-ins, the most it can. Delete an old one to add a day."}
+}

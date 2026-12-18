@@ -1,0 +1,31 @@
+{
+  "location": "global",
+  "properties": {
+    "actions": [
+      {
+        "actionGroupId": "/subscriptions/SUBSCRIPTION_ID/resourceGroups/calorie-tracker/providers/microsoft.insights/actionGroups/snapandlog-alerts"
+      }
+    ],
+    "criteria": {
+      "allOf": [
+        {
+          "criterionType": "StaticThresholdCriterion",
+          "metricName": "CpuPercentage",
+          "name": "cond0",
+          "operator": "GreaterThanOrEqual",
+          "threshold": 95,
+          "timeAggregation": "Average"
+        }
+      ],
+      "odata.type": "Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria"
+    },
+    "description": "The shared App Service plan's CPU averaged 95% or more over 5 minutes.",
+    "enabled": true,
+    "evaluationFrequency": "PT1M",
+    "scopes": [
+      "/subscriptions/SUBSCRIPTION_ID/resourceGroups/Database/providers/Microsoft.Web/serverfarms/asp-certdrill"
+    ],
+    "severity": 2,
+    "windowSize": "PT5M"
+  }
+}

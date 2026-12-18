@@ -1,0 +1,4 @@
+{
+  "status": 401,
+  "body": {"error":"That Apple sign-in could not be checked. Sign in with Apple again.","apple_failed":true}
+}

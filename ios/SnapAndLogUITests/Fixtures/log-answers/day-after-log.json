@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"day":"2026-12-08","calorie_goal":2000,"protein_goal_g":null,"protein_goal_own":false,"plan":null,"meals":[{"id":1,"day":"2026-12-08","title":"Salmon, rice and asparagus","note":"Salmon with rice, roasted asparagus","source":"photo","slot":"dinner","thumb_v":"0Yv7Ab6ohFYKd4A-","has_thumb":true,"items":[{"name":"Baked salmon fillet","portion":"5 oz","grams":142,"calories":291,"protein_g":31,"carbs_g":0,"fat_g":18},{"name":"White rice","portion":"1 cup","grams":158,"calories":205,"protein_g":4.3,"carbs_g":45,"fat_g":0.4},{"name":"Roasted asparagus","portion":"6 spears","grams":96,"calories":19,"protein_g":2.1,"carbs_g":3.7,"fat_g":0.1},{"name":"Olive oil","portion":"1 tsp","grams":4.5,"calories":40,"protein_g":0,"carbs_g":0,"fat_g":4.5}]}],"storage_full":false}
+}

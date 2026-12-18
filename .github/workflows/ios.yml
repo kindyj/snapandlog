@@ -183,10 +183,11 @@ jobs:
         run: xcodegen generate
       - name: Build the app and its tests
         working-directory: ios
-        # arm64: each simulator also matches as x86_64 (Rosetta), and xcodebuild warns and takes the first.
+        # For any simulator, so the build needs no simulator device: an image sometimes comes with none
+        # (actions/runner-images#12948).
         run: |
           xcodebuild build-for-testing -project SnapAndLog.xcodeproj -scheme SnapAndLog \
-            -destination "platform=iOS Simulator,arch=arm64,name=$SIMULATOR,OS=latest" \
+            -destination "generic/platform=iOS Simulator" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData"
       - name: Pack the build products
         # Build/Products holds the app, the test runner, both test bundles and the .xctestrun file that
@@ -196,6 +197,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/DerivedData/Build"
           ls -l Products Products/*
+          lipo -archs Products/Debug-iphonesimulator/SnapAndLog.app/SnapAndLog
           for f in Products/*.xctestrun; do plutil -p "$f"; done
           tar -cf "$RUNNER_TEMP/ios-build-products.tar" Products
           du -sh Products "$RUNNER_TEMP/ios-build-products.tar"
@@ -241,14 +243,17 @@ jobs:
             [.runtimes[] | select(.identifier | startswith("com.apple.CoreSimulator.SimRuntime.iOS-"))
               | select((.version | v | .[0:2]) <= ($sdk | v | .[0:2]))]
             | sort_by(.version | v) | last | .identifier // empty')
-          udid=$(xcrun simctl list -j devices available | jq -r --arg runtime "$runtime" --arg name "$SIMULATOR" '
-            (.devices[$runtime] // [])[] | select(.name == $name) | .udid' | head -n 1)
-          if [ -z "$udid" ]; then
-            echo "::error::No $SIMULATOR on an iOS runtime for SDK $sdk"
-            xcrun simctl list devices available
+          type=$(xcrun simctl list -j devicetypes | jq -r --arg name "$SIMULATOR" '
+            .devicetypes[] | select(.name == $name) | .identifier' | head -n 1)
+          if [ -z "$runtime" ] || [ -z "$type" ]; then
+            echo "::error::No iOS runtime for SDK $sdk, or no device type named $SIMULATOR"
+            xcrun simctl list devicetypes
             exit 1
           fi
-          echo "SDK $sdk; $SIMULATOR on $runtime: $udid"
+          # A device of its own, not one the image made: an image sometimes comes with none
+          # (actions/runner-images#12948), and the image's are as new as this one, never booted.
+          udid=$(xcrun simctl create "$SIMULATOR" "$type" "$runtime")
+          echo "SDK $sdk; $SIMULATOR ($type) on $runtime: $udid"
           echo "SIMULATOR_ID=$udid" >> "$GITHUB_ENV"
           date +%s > "$RUNNER_TEMP/boot-started"
           # "Wait for the simulator" waits for boot.status, which holds bootstatus's exit status.

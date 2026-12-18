@@ -1276,3 +1276,26 @@ test("a reset link made before its account became an admin is refused, and chang
   setAdmins(env.db, []);
   assert.equal((await env.reset(token)).status, 200);
 });
+
+test("Settings tells an admin whether email reset is off, and warns an admin with no confirmed address", () => {
+  // emailCard is cut from public/app.js and run with a stand-in for h() that builds plain objects.
+  const source = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const code = /function emailCard\(\) \{[\s\S]*?\n\}/.exec(source)?.[0];
+  assert.ok(code, "found in public/app.js");
+  const h = (tag, attrs, ...kids) => ({ tag, attrs, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) });
+  const text = (n) => (typeof n === "string" ? n : n.kids.map(text).join(" "));
+  const state = { config: { mail: true, google: false }, user: null };
+  const card = new Function("h", "state", "run", "api", "noEmailWarning", `${code}\nreturn emailCard;`)(h, state, () => {}, async () => {}, () => "NO-ADMIN-WARNING");
+  const shown = (role, email) => {
+    state.user = { name: "Ann", has_password: true, role, email };
+    state.emailForm = undefined;
+    return text(card());
+  };
+  const confirmed = { address: "ann@example.com", confirmed: true };
+  assert.match(shown("admin", confirmed), /Email reset is off for this account: if you forget your password, the host resets it\./);
+  assert.doesNotMatch(shown("admin", confirmed), /Forgot password\?/);
+  assert.match(shown("user", confirmed), /"Forgot password\?" on the sign-in screen emails it a link/);
+  assert.match(shown("admin", null), /Without a confirmed email address, the host cannot bring back a forgotten password for this account\./);
+  assert.match(shown("admin", { address: "ann@example.com", confirmed: false }), /the host cannot bring back a forgotten password/);
+  assert.match(shown("user", null), /NO-ADMIN-WARNING/);
+});

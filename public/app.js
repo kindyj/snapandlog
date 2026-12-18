@@ -1226,7 +1226,14 @@ function emailCard() {
               : `${u.email.address}: confirmed. If you forget your password, "Forgot password?" on the sign-in screen emails it a link.`,
           )
         : h("div", {}, `${u.email.address}: not confirmed yet. Open the link we emailed to it; the link works for 24 hours.`),
-    !u.email?.confirmed && u.role !== "admin" && h("div", { class: "muted small" }, noEmailWarning(u.ai_needs_email)),
+    !u.email?.confirmed &&
+      h(
+        "div",
+        { class: "muted small" },
+        u.role === "admin"
+          ? "Without a confirmed email address, the host cannot bring back a forgotten password for this account."
+          : noEmailWarning(u.ai_needs_email),
+      ),
     u.email && !u.email.confirmed && state.config.mail && h("button", { type: "button", class: "wide", onclick: resend }, "Send the link again"),
     !state.config.mail
       ? h("div", { class: "muted small" }, "Email is not set up on this server yet, so the address cannot be changed now.")

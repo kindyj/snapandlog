@@ -82,21 +82,26 @@ final class LogTests: ScreenshotTestCase {
         }
     }
 
-    /// Scrolls in small slow drags until `element` is in the upper part of the screen, clear of the bar at
-    /// the foot. At the largest text size the page's window is short, and `reach`'s full swipes jump over
-    /// the element and back.
+    /// Scrolls in small slow drags until `element` can be tapped, clear of the bar at the foot, or the page
+    /// stops moving (its end: the element then stays where it is). At the largest text size the page's
+    /// window is short, and `reach`'s full swipes jump over the element and back.
     @MainActor
     private func nudgeTo(_ element: XCUIElement, _ app: XCUIApplication) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there")
         let height = app.windows.firstMatch.frame.height
-        func drag(up: Bool) {
+        var last = element.frame.midY
+        for step in 0..<15 {
+            if element.isHittable, element.frame.midY > height * 0.15, element.frame.midY < height * 0.5 { return }
+            let up = element.frame.midY >= height * 0.5
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.45 : 0.25))
             let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.25 : 0.45))
-            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
-        }
-        for _ in 0..<30 {
-            if element.isHittable, element.frame.midY > height * 0.15, element.frame.midY < height * 0.5 { return }
-            drag(up: element.frame.midY >= height * 0.5)
+            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+            // The page did not move: the end of it. Fine if the element can be tapped there.
+            if step > 0, abs(element.frame.midY - last) < 2 {
+                XCTAssertTrue(element.isHittable, "\(element) is not tappable at the end of the page")
+                return
+            }
+            last = element.frame.midY
         }
         XCTFail("\(element) could not be scrolled to")
     }

@@ -12,7 +12,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { hashPassword, sha } from "../server/auth.js";
-import { openDb } from "../server/db.js";
+import { openDb, setAdmins } from "../server/db.js";
 import { MailError } from "../server/mail.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
@@ -1213,4 +1213,89 @@ test("the page looks a link up at most once, and never one of the wrong shape", 
   assert.deepEqual(asked.slice(3), [token("c"), token("c")]);
   assert.equal((await open("reset", token("d"))).dead, "answered 503", "any other failure is said as it is");
   assert.equal(asked.length, 6);
+});
+
+test("an admin account's address is sent no reset email, and the ask is answered and handled as an unknown address's is", async (t) => {
+  const env = await start(t);
+  const ann = await env.signUp("Ann", "ann@example.com");
+  await env.confirm("ann@example.com");
+  await env.signUp("Bea", "bea@example.com");
+  await env.confirm("bea@example.com");
+  assert.deepEqual(setAdmins(env.db, [ann.id]), []);
+  await env.flush();
+  const before = env.mail.sent.length;
+
+  const answers = [];
+  for (const address of ["ann@example.com", "nobody@example.com"]) {
+    env.sql.seen = [];
+    env.sql.on = true;
+    const r = await env.forgot(address);
+    await wait(30);
+    env.sql.on = false;
+    answers.push({ status: r.status, body: r.body, headers: [...r.headers].filter(([k]) => k !== "date") });
+    assert.deepEqual(env.sql.seen.filter((s) => MAIL_TABLES.test(s)), [], `nothing about ${address} is looked up`);
+    assert.deepEqual(env.sql.seen.filter((s) => WRITES.test(s)), [], `nothing is written for ${address}`);
+  }
+  assert.deepEqual(answers[0], answers[1]);
+  assert.deepEqual(answers[0].body, { ok: true });
+
+  // The tick drops it: no email, no link made, and the tick's one transaction runs as it does for any ask.
+  env.sql.seen = [];
+  env.sql.on = true;
+  await env.flush();
+  env.sql.on = false;
+  assert.deepEqual(env.sql.seen.filter((s) => /^(BEGIN|COMMIT)$/.test(s)), ["BEGIN", "COMMIT"]);
+  assert.equal(env.mail.sent.length, before);
+  assert.equal(env.db.prepare("SELECT COUNT(*) AS n FROM mail_tokens WHERE kind = 'reset'").get().n, 0);
+
+  // An account that is not an admin is still sent one.
+  await env.forgot("bea@example.com");
+  await env.flush();
+  assert.equal(env.mail.to("bea@example.com").at(-1).subject, "Reset your Snap and Log password");
+});
+
+test("a reset link made before its account became an admin is refused, and changes nothing", async (t) => {
+  const env = await start(t);
+  const ann = await env.signUp("Ann", "ann@example.com");
+  await env.confirm("ann@example.com");
+  await env.forgot("ann@example.com");
+  await env.flush();
+  const token = env.mail.token("ann@example.com", "reset");
+  const hashBefore = env.db.prepare("SELECT pass_hash FROM users WHERE id = ?").get(ann.id).pass_hash;
+  assert.equal((await env.link("reset", token)).status, 200, "the link works while the account is no admin's");
+
+  setAdmins(env.db, [ann.id]); // what a start does with ADMIN_USER_IDS
+  const looked = await env.link("reset", token);
+  assert.deepEqual([looked.status, looked.body.error], [400, DEAD_LINK]);
+  const reset = await env.reset(token);
+  assert.deepEqual([reset.status, reset.body.error], [400, DEAD_LINK]);
+  assert.equal(env.db.prepare("SELECT pass_hash FROM users WHERE id = ?").get(ann.id).pass_hash, hashBefore, "the password is as it was");
+  assert.equal((await ann("GET", "/api/me")).status, 200, "and her sessions go on");
+
+  // Off the list at the next start, the same link works again until it runs out.
+  setAdmins(env.db, []);
+  assert.equal((await env.reset(token)).status, 200);
+});
+
+test("Settings tells an admin whether email reset is off, and warns an admin with no confirmed address", () => {
+  // emailCard is cut from public/app.js and run with a stand-in for h() that builds plain objects.
+  const source = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const code = /function emailCard\(\) \{[\s\S]*?\n\}/.exec(source)?.[0];
+  assert.ok(code, "found in public/app.js");
+  const h = (tag, attrs, ...kids) => ({ tag, attrs, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) });
+  const text = (n) => (typeof n === "string" ? n : n.kids.map(text).join(" "));
+  const state = { config: { mail: true, google: false }, user: null };
+  const card = new Function("h", "state", "run", "api", "noEmailWarning", `${code}\nreturn emailCard;`)(h, state, () => {}, async () => {}, () => "NO-ADMIN-WARNING");
+  const shown = (role, email) => {
+    state.user = { name: "Ann", has_password: true, role, email };
+    state.emailForm = undefined;
+    return text(card());
+  };
+  const confirmed = { address: "ann@example.com", confirmed: true };
+  assert.match(shown("admin", confirmed), /Email reset is off for this account: if you forget your password, the host resets it\./);
+  assert.doesNotMatch(shown("admin", confirmed), /Forgot password\?/);
+  assert.match(shown("user", confirmed), /"Forgot password\?" on the sign-in screen emails it a link/);
+  assert.match(shown("admin", null), /Without a confirmed email address, the host cannot bring back a forgotten password for this account\./);
+  assert.match(shown("admin", { address: "ann@example.com", confirmed: false }), /the host cannot bring back a forgotten password/);
+  assert.match(shown("user", null), /NO-ADMIN-WARNING/);
 });

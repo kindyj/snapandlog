@@ -6,14 +6,22 @@
 // touches only the backup file; nothing on Azure. A failure after it starts writing is said
 // loudly ("FAILED part-way"), exits with 1, and means the file must not be put back.
 //
-//   node scripts/redo-deletions.mjs <backup.db> <live.db> [id ...]
+//   node scripts/redo-deletions.mjs <backup.db> <live.db> [id ...] [--list <deleted.txt>]
 //
 // <live.db> is the copy of the live database kept before the backup is written over it. Give
 // - when there is none: then nothing can be checked against it, and the counter is raised only
-// as far as the highest id named.
+// as far as the highest id named or listed.
+//
+// --list names a file of the records of deleted accounts kept beside the backups (issue #258), one
+// blob name a line, as `az storage blob list ... --prefix deleted- --query "[].name" -o tsv` prints
+// them (docs/backups.md, "To put a backup back"). Every account it lists is deleted again, as if
+// named: ids are never reused, so a listed account still in the backup was deleted after the
+// backup was taken, and one deleted before it is not there.
 //
 // It changes nothing, and exits with 1, when anything looks wrong:
 //   - either file is missing (it never makes one), is not this app's database, or both are one file;
+//   - the list is missing, empty (most often a listing that failed), or has a line that is not the
+//     name of a deletion record;
 //   - the backup is not a whole copy: PRAGMA integrity_check finds damage, or PRAGMA
 //     foreign_key_check finds a row whose owner is missing (or either cannot run). A copy of the
 //     live file taken in the middle of a commit can be torn that way, a person's meals left with
@@ -28,11 +36,15 @@
 //     are the other way round;
 //   - an account in the backup is gone from the live copy but not named: it was deleted after
 //     the backup, and putting the backup back would bring it back.
-// It prints ids and counts only, never a name. (A failed integrity_check is passed on in SQLite's
-// own words, which can carry a row id.)
+// It prints ids, counts and times only, never a name. (A failed integrity_check is passed on in
+// SQLite's own words, which can carry a row id.)
+//
+// Each deletion it makes in the backup is queued there to be recorded beside the backups again (the
+// trigger users_deleted), so the app started on the file records it at the time it is redone.
 
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { readDeletionRecordName } from "../server/backup.js";
 import { deleteAccountRows, openDb, raiseIdCounter } from "../server/db.js";
 
 function refuse(why) {
@@ -40,11 +52,40 @@ function refuse(why) {
   process.exit(1);
 }
 
-const [backup, live, ...rest] = process.argv.slice(2);
-const ids = rest.map(Number);
-if (!backup || !live || ids.some((id) => !Number.isInteger(id) || id < 1)) {
-  refuse("usage: node scripts/redo-deletions.mjs <backup.db> <live.db, or - for none> [id ...]");
+const USAGE = "usage: node scripts/redo-deletions.mjs <backup.db> <live.db, or - for none> [id ...] [--list <deleted.txt>]";
+const args = process.argv.slice(2);
+const listAt = args.indexOf("--list");
+const listFile = listAt === -1 ? null : args[listAt + 1];
+if (listAt !== -1) args.splice(listAt, 2);
+const [backup, live, ...rest] = args;
+const named = rest.map(Number);
+if (!backup || !live || (listAt !== -1 && !listFile) || args.includes("--list") || named.some((id) => !Number.isInteger(id) || id < 1)) {
+  refuse(USAGE);
 }
+
+/** The ids the list of deletion records names, and the span of its times, read without changing anything. */
+function listed(file) {
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) refuse(`the list ${file} does not exist, or is not a file.`);
+  const bytes = fs.readFileSync(file);
+  // Windows PowerShell 5.1's > writes UTF-16 with a byte order mark; elsewhere it is UTF-8, perhaps with one.
+  const text = bytes[0] === 0xff && bytes[1] === 0xfe ? bytes.toString("utf16le", 2) : bytes.toString("utf8").replace(/^\uFEFF/, "");
+  const records = [];
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    if (!line.trim()) continue;
+    const record = readDeletionRecordName(line.trim());
+    if (!record) refuse(`line ${i + 1} of the list is not the name of a deletion record (deleted-<UTC time>-id-<number>-<8 hex digits>). List them with --prefix deleted-.`);
+    records.push(record);
+  }
+  if (!records.length) {
+    refuse("the list names no deletion record. An empty list most often means the listing failed; if no account has been deleted in the last 120 days, leave --list out.");
+  }
+  const times = records.map((r) => r.at).sort();
+  return { ids: [...new Set(records.map((r) => r.id))], records: records.length, first: times[0], last: times.at(-1) };
+}
+
+const list = listFile ? listed(listFile) : null;
+// Every id to delete again: those named, then those listed, each once.
+const ids = [...new Set([...named, ...(list?.ids ?? [])])];
 
 /** What a file says about its accounts, read without changing it. */
 function accounts(file, what) {
@@ -115,7 +156,7 @@ if (live !== "-") {
     refuse(`the backup has handed out ids up to ${old.top}, the live copy only up to ${now.top}. Are the two files the other way round?`);
   }
   const kept = ids.filter((id) => now.ids.has(id));
-  if (kept.length) refuse(`id ${kept.join(", ")} is still in the live copy, so it was not deleted. Check the ids, and the order of the files.`);
+  if (kept.length) refuse(`id ${kept.join(", ")} is still in the live copy, so it was not deleted. Check the ids, the list, and the order of the files.`);
   const missed = [...old.ids].filter((id) => !now.ids.has(id) && !ids.includes(id)).sort((a, b) => a - b);
   if (missed.length) {
     refuse(`id ${missed.join(", ")} is in the backup but not in the live copy, so it was deleted after the backup was taken. Name it too.`);
@@ -148,8 +189,15 @@ try {
   db.exec("VACUUM");
   step = "after the final VACUUM";
   const next = (db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'users'").get()?.seq ?? 0) + 1;
+  // How far back the list reaches: it holds only deletions made since #258 was deployed, so for a
+  // backup older than its first record, the deletions in between are not on it (docs/backups.md).
+  if (list) console.log(`The list holds ${list.records} records of ${list.ids.length} accounts, deleted from ${list.first} to ${list.last}.`);
   console.log(`Deleted again: ${done.length}${done.length ? ` (id ${done.join(", ")})` : ""}.`);
-  if (absent.length) console.log(`Warning: id ${absent.join(", ")} was not in this backup, so there was nothing to delete.`);
+  // An id named by hand that is not in the backup may be a mistake, so it is a warning. Most of a
+  // list is accounts deleted before the backup was taken, or made after it, so they are counted.
+  const absentNamed = absent.filter((id) => named.includes(id));
+  if (absentNamed.length) console.log(`Warning: id ${absentNamed.join(", ")} was not in this backup, so there was nothing to delete.`);
+  if (list) console.log(`Listed but not in this backup, so nothing to delete: ${absent.length - absentNamed.length}.`);
   console.log(`Half-finished Google sign-ups removed: ${cleared}.`);
   console.log(`The next account made will be id ${next}.`);
   console.log("Written over (VACUUM), so nothing deleted is left in the file.");

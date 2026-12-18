@@ -309,7 +309,7 @@ test("the acknowledgements page has no inline style or script, and every licence
     assert.equal(res.headers.get("location"), "/licenses.html", alt);
   }
   const local = [...html.matchAll(/href="(\/vendor\/[^"]+)"/g)].map((m) => m[1]);
-  assert.equal(local.length, 4);
+  assert.equal(local.length, 5);
   for (const p of local) {
     const res = await fetch(base + p);
     assert.equal(res.status, 200, p);
@@ -318,6 +318,33 @@ test("the acknowledgements page has no inline style or script, and every licence
   // Licence texts that the vendored files' licences require beside them.
   assert.match(await (await fetch(base + "/vendor/zxing-cpp.LICENSE.txt")).text(), /Apache License[\s\S]*Version 2\.0/);
   assert.match(await (await fetch(base + "/vendor/zxing-wasm.LICENSE.txt")).text(), /MIT License/);
+  // GS1's Barcode Syntax Dictionary (Apache-2.0) is credited with its copyright lines and licence text.
+  assert.match(html, /GS1 Barcode Syntax Dictionary/);
+  const gs1 = await (await fetch(base + "/vendor/gs1-syntax-dictionary.LICENSE.txt")).text();
+  assert.match(gs1, /Copyright \(c\) 2021-2026 GS1 AISBL/);
+  assert.match(gs1, /Apache License[\s\S]*Version 2\.0[\s\S]*END OF TERMS AND CONDITIONS/);
+  // No notice is cut off. Each licence text that opens with the warranty paragraph must reach the
+  // sentence that closes it (the MIT texts and the Illinois one end "DEALINGS IN|WITH THE SOFTWARE."),
+  // the BSD text its "SUCH DAMAGE.", and the closing rule of the musl block and the headings of the
+  // LLVM excerpt are there as the sources have them.
+  const third = await (await fetch(base + "/vendor/THIRD-PARTY-NOTICES.txt")).text();
+  const warranties = third.match(/THE SOFTWARE IS PROVIDED "AS IS"/g) ?? [];
+  const closings = third.match(/OTHER DEALINGS\s+(?:IN|WITH)\s+THE\s+SOFTWARE\./g) ?? [];
+  assert.equal(warranties.length, 6, "the notices' MIT and Illinois texts");
+  assert.equal(closings.length, warranties.length, "a licence text stops before its last sentence");
+  assert.match(third, /SUCH\s+DAMAGE\./, "the BSD text");
+  assert.match(third, /OTHER DEALINGS IN THE SOFTWARE\.\r?\n-{70}\r?\n\r?\n   Authors/, "the musl block's closing rule");
+  for (const heading of [
+    "---- LLVM Exceptions to the Apache 2.0 License ----",
+    "Software from third parties included in the LLVM Project:",
+    "Legacy LLVM License (https://llvm.org/docs/DeveloperPolicy.html#legacy):",
+  ]) {
+    assert.ok(third.includes(heading), heading);
+  }
+  for (const f of ["barcode-detector", "zxing-wasm"]) {
+    const t = await (await fetch(base + `/vendor/${f}.LICENSE.txt`)).text();
+    assert.match(t, /OTHER DEALINGS IN THE\s+SOFTWARE\.\s*$/, f);
+  }
 });
 
 test("every other response gets a policy that allows nothing, and a type that cannot be sniffed", async () => {
@@ -1397,6 +1424,9 @@ const OWNED_BY = {
   photo_tags: "meal_id IN (SELECT id FROM meals WHERE user_id = ?)",
   photo_blobs: "user_id = ?", // a meal photo kept in Blob Storage: its name and size (issue #138)
   photo_deletes: "0", // no person on it: the random names of photos waiting to be deleted from Blob Storage
+  // A deleted account's number and the time, waiting to be recorded beside the backups (issue
+  // #258): never there while the account is, so nobody's here; the deletion test checks it.
+  deletion_records: "0",
   mail_tokens: "user_id = ?", // the links emailed to confirm an address or reset a password (issue #5)
   mail_days: "0", // no person on it: how many emails went each UTC day
   seats: "user_id = ?", // a seat in the free AI program (issue #65)
@@ -1518,7 +1548,13 @@ test("deleting an account with its password takes every row the person had, and 
   // The photo in Blob Storage is queued, by name alone, to be deleted from there after the commit.
   const after = rowsBy(id, false);
   assert.deepEqual(after.photo_deletes.slice(others.photo_deletes.length).map((r) => JSON.parse(r).name), [blob]);
-  assert.deepEqual({ ...after, photo_deletes: others.photo_deletes }, others, "everyone else's rows are exactly as they were");
+  // And the deletion itself, by number and UTC time alone, to be recorded beside the backups (issue #258).
+  const [record, ...more] = after.deletion_records.slice(others.deletion_records.length).map((r) => JSON.parse(r));
+  assert.deepEqual(more, []);
+  assert.deepEqual(Object.keys(record), ["id", "account_id", "deleted_at"]);
+  assert.equal(record.account_id, id);
+  assert.match(record.deleted_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  assert.deepEqual({ ...after, photo_deletes: others.photo_deletes, deletion_records: others.deletion_records }, others, "everyone else's rows are exactly as they were");
   // AI spend outlives the account: the ai_calls rows went, the rows with no person on them stayed.
   assert.deepEqual(spendTotals(), spent);
   assert.ok(spent.n >= 3, "Dell's three paid calls were among them");

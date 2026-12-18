@@ -2,11 +2,13 @@ import SnapLogCore
 import SwiftUI
 
 /// Settings: who is signed in, changing the account's name (`RenameCard`), signing out, deleting the
-/// account (`DeleteAccountCard`), the policies, and the app's version. The rest of the website's Settings (`viewSettings` in public/app.js) comes in
+/// account (`DeleteAccountCard`), the policies, the acknowledgements and the GS1 licence (`LicencesView`,
+/// from the button above the version), and the app's version. The rest of the website's Settings (`viewSettings` in public/app.js) comes in
 /// later units of #31. It sends nothing when it appears.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var signingOut = false
+    @State private var showingLicences = false
     /// What the busy screen says while the account is being deleted.
     @State private var busy: String?
     /// MARKETING_VERSION and CURRENT_PROJECT_VERSION in project.yml: the version the server is told, and
@@ -36,12 +38,22 @@ struct SettingsView: View {
             }
             LegalLinks()
                 .padding(.top, 12)
+            // The licence of the GS1 Barcode Syntax Dictionary, whose table of Application Identifiers the
+            // app carries, in full (`LicencesView`); the website's page of credits is linked from there.
+            Button("Acknowledgements and licences") { showingLicences = true }
+                .font(.footnote)
+                .tint(Theme.brand)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("licences-button")
             if let versionLine {
                 Text(verbatim: versionLine)
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)
                     .frame(maxWidth: .infinity)
             }
+        }
+        .sheet(isPresented: $showingLicences) {
+            LicencesView()
         }
         .overlay {
             if let busy {

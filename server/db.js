@@ -91,6 +91,20 @@ export function openDb(path, journalMode = "WAL") {
       queued_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    -- Added 2026-12-18 (issue #258): each account deleted, by its number and the UTC time of the
+    -- deletion (2026-12-18T10:00:00Z), until its record is stored beside the backups
+    -- (makeDeletionRecords in backup.js), normally within seconds. Filled by the trigger
+    -- users_deleted, in the deletion's own transaction, so a record is never lost and storage never
+    -- holds a deletion up. It holds the numbers of deleted accounts on purpose: it must outlive the
+    -- account whose deletion filled it. A row goes once its record is stored, or unstored after 120
+    -- days, when every backup from before the deletion is gone. account_id is no key to users: that
+    -- row is gone.
+    CREATE TABLE IF NOT EXISTS deletion_records (
+      id         INTEGER PRIMARY KEY,
+      account_id INTEGER NOT NULL,
+      deleted_at TEXT NOT NULL
+    );
+
     -- As photo_tags_follow: a photo changed by code that knows nothing of photo_blobs (the code
     -- before #138, after a rollback) loses its blob, so the blob can never come back as the photo
     -- of a meal whose photo was replaced or taken off. The app writes the blob's row after it
@@ -503,6 +517,12 @@ export function openDb(path, journalMode = "WAL") {
     db.exec(`CREATE TRIGGER IF NOT EXISTS health_consents_no_delete BEFORE DELETE ON health_consents
       WHEN EXISTS (SELECT 1 FROM users WHERE id = OLD.user_id)
       BEGIN SELECT RAISE(ABORT, 'health_consents is only ever added to'); END`);
+    // Every account deleted is queued to be recorded beside the backups (issue #258), whatever
+    // deletes it: in the database, so the code before this queues it too after a rollback, and so
+    // does scripts/redo-deletions.mjs in a backup being put back. After the rebuild, which keeps a
+    // trigger on users but checks that users is in the shape it expects first.
+    db.exec(`CREATE TRIGGER IF NOT EXISTS users_deleted AFTER DELETE ON users
+      BEGIN INSERT INTO deletion_records (account_id, deleted_at) VALUES (OLD.id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')); END`);
     // After the rebuild, which first makes sure users is in the shape expected.
     makeSignupDays(db);
     tagPhotos(db);
@@ -729,7 +749,8 @@ export function setAdmins(db, ids) {
  * person's rows follows the users row by its ON DELETE CASCADE (test/db.test.js checks that
  * no table is left out), except a half-finished Google or Apple sign-up, which has no user id and
  * is found by the person's account at that provider. Returns false when there was no such account. The app
- * uses it, and so does scripts/redo-deletions.mjs after a backup is put back.
+ * uses it, and so does scripts/redo-deletions.mjs after a backup is put back. The trigger users_deleted
+ * queues the deletion's record in deletion_records, in the same transaction (issue #258).
  */
 export function deleteAccountRows(db, userId) {
   db.exec("BEGIN");

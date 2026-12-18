@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
@@ -724,18 +724,24 @@ test("another site making a browser load the way back from Google gets nothing c
   }));
 
 test("every word the server sends the browser back from Google with is one the page has words for", async () => {
-  const server = await readFile(new URL("../server/app.js", import.meta.url), "utf8");
+  // Every file of the server, not only app.js, so the calls are found wherever the routes that
+  // make them are kept.
+  const serverDir = new URL("../server/", import.meta.url);
+  const files = (await readdir(serverDir, { recursive: true })).map((n) => String(n).replaceAll("\\", "/")).filter((n) => /\.[cm]?js$/.test(n)).sort();
   const page = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   // Every call to backToApp, read up to its closing bracket. Each must name its word or words
   // as literals ("word", or a condition choosing between two), so none can pass unseen.
   const sent = new Set();
-  for (let at = server.indexOf("backToApp("); at >= 0; at = server.indexOf("backToApp(", at + 1)) {
-    let end = at + "backToApp(".length;
-    for (let depth = 1; depth > 0; end++) depth += server[end] === "(" ? 1 : server[end] === ")" ? -1 : 0;
-    const call = server.slice(at, end);
-    const words = /^backToApp\(res, (?:[^"]+ \? )?"(\w*)"(?: : "(\w*)")?\)$/.exec(call);
-    assert.ok(words, `${call}: name the word as a literal, so this test can see it`);
-    for (const word of words.slice(1)) if (word) sent.add(word);
+  for (const file of files) {
+    const server = await readFile(new URL(file, serverDir), "utf8");
+    for (let at = server.indexOf("backToApp("); at >= 0; at = server.indexOf("backToApp(", at + 1)) {
+      let end = at + "backToApp(".length;
+      for (let depth = 1; depth > 0; end++) depth += server[end] === "(" ? 1 : server[end] === ")" ? -1 : 0;
+      const call = server.slice(at, end);
+      const words = /^backToApp\(res, (?:[^"]+ \? )?"(\w*)"(?: : "(\w*)")?\)$/.exec(call);
+      assert.ok(words, `server/${file}: ${call}: name the word as a literal, so this test can see it`);
+      for (const word of words.slice(1)) if (word) sent.add(word);
+    }
   }
   const start = page.indexOf("const AUTH_WORDS = {");
   assert.ok(start >= 0, "AUTH_WORDS is where this test looks for it in public/app.js");

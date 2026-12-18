@@ -277,6 +277,7 @@ Issue #51, step 2: the app's half of the routes under "Sign in with Apple" in `d
   - `Features/Auth/AppleButton.swift`: Apple's button.
   - `Features/Auth/AppleAPI.swift`: the two nonce routes.
   - `Features/Settings/DeleteAccountCard.swift`: deleting the account.
+  - `Features/Settings/LicencesView.swift`: the licence of GS1's Barcode Syntax Dictionary, in a sheet from Settings' "Acknowledgements and licences". The text is `public/vendor/gs1-syntax-dictionary.LICENSE.txt`, added to the app as a resource by `project.yml` (one copy, the website's), as Apache-2.0 section 4(a) asks of an app carrying the derived table. Tested: `LicencesTests` (screenshots `licences*`).
   - `Features/Settings/RenameCard.swift` and `SettingsAPI.swift`: changing the account's name (#336).
   - In the core package: `Models/Apple.swift`, `AppleSignIn.swift` (the name, the form, the refusals, the way to delete), `AccountRename.swift` (#336) and `SHA256Hex.swift`, tested on Linux with the server's own answers (`AppleAnswers.swift`, `RenameAnswers.swift`).
 - **The button shows only when `/api/config` says `apple: true`,** which the server says once `APPLE_CLIENT_ID` is set. A server from before it says nothing, which reads as off.

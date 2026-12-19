@@ -5,7 +5,7 @@
 // digests into the Swift test:
 //   node ios/Packages/SnapLogCore/Scripts/serving-digests.mjs
 // To see one block's lines, to set beside what the Swift test prints when that block differs:
-//   node ios/Packages/SnapLogCore/Scripts/serving-digests.mjs <readers|products|numbers> <block>
+//   node ios/Packages/SnapLogCore/Scripts/serving-digests.mjs <readers|products|numbers|edits> <block>
 import { readFileSync } from "node:fs";
 
 const APP_JS = readFileSync(new URL("../../../../public/app.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -167,7 +167,78 @@ function numberLines() {
   return lines;
 }
 
-const sets = { readers: [readerLines, 1000], products: [productLines, 500], numbers: [numberLines, 1000] };
+// "Fix the numbers" (#31, C4): viewProduct's `openEdit` and viewProductEdit's `save`, as they are, with
+// per100Problem, run with a stand-in for the screen's state, render, run and api.
+function fromAppJsIn(fn, first, last) {
+  const at = APP_JS.indexOf(fn);
+  if (at < 0) throw new Error(`public/app.js no longer has ${JSON.stringify(fn)}; update this script`);
+  const start = APP_JS.indexOf(first, at);
+  const end = start < 0 ? -1 : APP_JS.indexOf(last, start);
+  if (!(end > start)) throw new Error(`public/app.js no longer has ${JSON.stringify(first)} in ${fn}; update this script`);
+  return APP_JS.slice(start, end + last.length);
+}
+const OPEN_EDIT = fromAppJsIn("function viewProduct() {", "  const openEdit = () => {", "\n  };\n");
+const SAVE = fromAppJsIn("function viewProductEdit() {", "  const save = (e) => {", "\n  };\n");
+const PER100 = fromAppJs("function per100Problem(p) {", "\n}\n");
+const E = new Function(
+  "round", "num", "productServing", "afterServingChange",
+  `${PER100}\n` +
+    `function openEditOf(p) {\n  const state = { error: "" };\n  const s = { product: p };\n  const sv = productServing(p);\n  const render = () => {};\n${OPEN_EDIT}  openEdit();\n  return s.edit;\n}\n` +
+    `function saveOf(p, f) {\n  const state = { error: "" };\n  const s = { product: p, edit: f };\n  const render = () => {};\n  let sent = null;\n` +
+    `  const run = (busyText, fn) => { fn(); };\n  const api = (method, url, body) => { sent = body; return new Promise(() => {}); };\n${SAVE}` +
+    `  save({ preventDefault() {} });\n  return { body: sent, error: state.error };\n}\n` +
+    "return { openEditOf, saveOf };",
+)(round, num, P.productServing, P.afterServingChange);
+
+/**
+ * 2,000 products from seed 213: the form "Fix the numbers" opens with, and what Save does with it as it
+ * opened and with fields changed. A number typed is one Safari's field passes to the page unchanged.
+ */
+function editLines() {
+  const SERVING_G = [null, 0, 2.125, 28.3, 30, 34, 40, 240, 355, 5000];
+  const GUESSES = [null, { serving_g: 40, serving_text: "1 bar (40 g)" }, { serving_g: 35, serving_text: "" }];
+  const KCALS = [480, 0, 33.3, 120, 899.95, 900, 900.4, 900.5, 950];
+  const MACROS = [[5, 70, 20], [0.05, 0.15, 0.25], [12.345, 67.89, 1.005], [100, 0, 0], [22, 22, 50], [0, 100.01, 0], [0, 0, 101]];
+  const WHOSE = [["off", false], ["usda", false], ["label", true], ["label", false], ["edit", true]];
+  const KEEP = null;
+  const NAMES = [KEEP, KEEP, "  Oats  ", "   ", "Granola bar", "Ünïcödé 🥜"];
+  const BRANDS = [KEEP, KEEP, "", "  Acme  "];
+  const UNITS = [KEEP, KEEP, "g", "ml"];
+  const KCALS_TYPED = [KEEP, KEEP, KEEP, KEEP, KEEP, "0", "-0", "0.5", ".5", "12.345", "100", "899.95", "900", "1e2", "1.0", "007", "900.4", "900.5", "950", "1e3"];
+  const MACROS_TYPED = [KEEP, KEEP, KEEP, KEEP, KEEP, "0", "-0", "0.5", ".5", "12.345", "100", "1e2", "1.0", "007", "99.99", "100.01", "101"];
+  const SERVINGS = [KEEP, KEEP, "", "0", "-0", "30", "0.5", "5000", "5001", "1e2"];
+  const PRINTED = [KEEP, KEEP, "", "  2 tbsp  "];
+  const FIELDS = ["name", "brand", "kcal_100g", "protein_100g", "carbs_100g", "fat_100g", "serving_g", "serving_text", "unit"];
+  const BODY = [...FIELDS, "source"];
+  const rnd = lcg(213);
+  const pick = (list) => list[Math.floor(rnd() * list.length)];
+  const saved = (p, f) => {
+    const { body, error } = E.saveOf(p, f);
+    return error ? `refused ${error}` : BODY.map((k) => (body[k] === null ? "null" : String(body[k]))).join("/");
+  };
+  const lines = [];
+  for (let i = 0; i < 2000; i++) {
+    const servingG = pick(SERVING_G);
+    const text = servingText(rnd);
+    const unit = rnd() < 0.3 ? "ml" : "g";
+    const guess = pick(GUESSES);
+    const kcal = pick(KCALS);
+    const [protein, carbs, fat] = pick(MACROS);
+    const [source, mine] = pick(WHOSE);
+    const p = {
+      barcode: "0051500255162", name: "Cookies", brand: "", kcal_100g: kcal, protein_100g: protein, carbs_100g: carbs, fat_100g: fat,
+      serving_g: servingG, serving_text: text, unit, source, mine, ...(guess ? { serving_guess: guess } : {}),
+    };
+    const opened = E.openEditOf(p);
+    const asOpened = Object.fromEntries(FIELDS.map((k) => [k, String(opened[k])]));
+    const changes = [NAMES, BRANDS, KCALS_TYPED, MACROS_TYPED, MACROS_TYPED, MACROS_TYPED, SERVINGS, PRINTED, UNITS].map(pick);
+    const changed = Object.fromEntries(FIELDS.map((k, j) => [k, changes[j] ?? asOpened[k]]));
+    lines.push([FIELDS.map((k) => asOpened[k]).join("/"), saved(p, { ...asOpened }), saved(p, changed)].join(" | "));
+  }
+  return lines;
+}
+
+const sets = { readers: [readerLines, 1000], products: [productLines, 500], numbers: [numberLines, 1000], edits: [editLines, 500] };
 const [which, block] = process.argv.slice(2);
 if (which) {
   const [make, size] = sets[which];

@@ -1,10 +1,7 @@
-/// "How much you ate": the amount card of `viewProduct` in public/app.js, with its words, as A7b of #31
-/// builds it. The arithmetic is `Serving`'s; this is what the card says and what "Add it" sends.
+/// "How much you ate": the amount card of `viewProduct` in public/app.js, with its words, as A7b and C4 of
+/// #31 build it. The arithmetic is `Serving`'s; this is what the card says and what "Add it" sends.
 ///
-/// What C3 and C4 of #31 bring is left out, and so are the page's words that point at it: asking the AI
-/// for a serving the product lacks, "Type the serving size", "Photograph the label", and "These numbers
-/// are wrong". A serving the AI guessed for this person on the website is used and said, as the page
-/// does, since the server sends it with the product.
+/// What C3 of #31 brings is left out: "Photograph the label" beside "Type the serving size".
 public enum ProductAmount {
     /// The amount field's name.
     public static let amountLabel = "How much you ate"
@@ -20,19 +17,25 @@ public enum ProductAmount {
     }
 
     /// The line on the serving under the unit's line, or nil when the serving is the printed one: the
-    /// AI's guess said as one, or no serving known. The page's sentence goes on to point at "Type the
-    /// serving size" and "Photograph the label" (", or give the real one", ", or give the serving size
-    /// from the package"); that part is left out until the app has them (C3, C4).
-    public static func servingLine(_ p: Product) -> String? {
+    /// AI's guess said as one, or no serving known, which says so while the AI is being asked for one
+    /// (`asking`, the page's `s.asking`).
+    public static func servingLine(_ p: Product, asking: Bool) -> String? {
         guard let sv = Serving.productServing(p) else {
-            return "No serving size is known for this product, so there is no amount to start from. Type how much you ate."
+            if asking { return "No serving size is known for this product. Asking the AI for the usual one…" }
+            return "No serving size is known for this product, so there is no amount to start from. Type how much you ate, "
+                + "or give the serving size from the package."
         }
         guard sv.guess else { return nil }
         let printed = p.servingGuess?.servingText ?? ""
         // The guess's own words, or when it has none, its weight and unit.
         let what = printed.isEmpty ? "\(JS.string(sv.grams)) \(Serving.unitWord(p))" : printed
-        return "This serving size is the AI's guess, not what is printed: \(what). Check it against the package."
+        return "This serving size is the AI's guess, not what is printed: \(what). Check it against the package, or give the real one."
     }
+
+    /// Under the serving line, whenever there is one: opens "Fix the numbers" (`ProductEditForm`).
+    public static let typeTheServing = "Type the serving size"
+    /// Under the card, for a product with a barcode: opens "Fix the numbers" too.
+    public static let theseNumbersAreWrong = "These numbers are wrong"
 
     /// `addToDayText()`: "Add it to today", "Add it to yesterday", or "Add it to " and the day as Today
     /// names it (`dayName`, the page's `dayLabel`: "Mon, Dec 7").

@@ -1400,3 +1400,63 @@ private func text(_ x: Double?) -> String { x.map { JS.string($0) } ?? "null" }
         0xA3B4A839, 0xF980952C, 0x7FB8C2C5, 0xCF25A276, 0x4381DB61, 0xDED2D439, 0x231B49E5, 0x0151F293, 0x25D20893, 0xFFE8C22B,
     ])
 }
+
+@Test func twoThousandFormsOpenAndSaveAsThePagesDo() {
+    let servingGs: [Double?] = [nil, 0, 2.125, 28.3, 30, 34, 40, 240, 355, 5000]
+    let guesses: [ServingGuess?] = [nil, ServingGuess(servingG: 40, servingText: "1 bar (40 g)"), ServingGuess(servingG: 35, servingText: "")]
+    let kcals: [Double] = [480, 0, 33.3, 120, 899.95, 900, 900.4, 900.5, 950]
+    let macros: [[Double]] = [[5, 70, 20], [0.05, 0.15, 0.25], [12.345, 67.89, 1.005], [100, 0, 0], [22, 22, 50], [0, 100.01, 0], [0, 0, 101]]
+    let whose: [(source: String, mine: Bool)] = [("off", false), ("usda", false), ("label", true), ("label", false), ("edit", true)]
+    // What is typed over a field, or nil to keep what the form opened with.
+    let names: [String?] = [nil, nil, "  Oats  ", "   ", "Granola bar", "Ünïcödé 🥜"]
+    let brands: [String?] = [nil, nil, "", "  Acme  "]
+    let units: [String?] = [nil, nil, "g", "ml"]
+    let kcalsTyped: [String?] = [
+        nil, nil, nil, nil, nil, "0", "-0", "0.5", ".5", "12.345", "100", "899.95", "900", "1e2", "1.0", "007", "900.4", "900.5", "950", "1e3",
+    ]
+    let macrosTyped: [String?] = [nil, nil, nil, nil, nil, "0", "-0", "0.5", ".5", "12.345", "100", "1e2", "1.0", "007", "99.99", "100.01", "101"]
+    let servings: [String?] = [nil, nil, "", "0", "-0", "30", "0.5", "5000", "5001", "1e2"]
+    let printed: [String?] = [nil, nil, "", "  2 tbsp  "]
+    let typedFields: [WritableKeyPath<ProductEditForm, String>] = [\.name, \.brand, \.kcal, \.protein, \.carbs, \.fat, \.servingG, \.servingText, \.unit]
+    func fields(_ f: ProductEditForm) -> String {
+        [f.name, f.brand, f.kcal, f.protein, f.carbs, f.fat, f.servingG, f.servingText, f.unit].joined(separator: "/")
+    }
+    // What Save does: the body sent, or the page's words instead. Every number typed here is one Safari
+    // passes, so nothing stops before the page's own check.
+    func saved(_ p: Product, _ f: ProductEditForm) -> String {
+        switch f.check(for: p) {
+        case .send(let b):
+            return [
+                b.name, b.brand, JS.string(b.kcal100g), JS.string(b.protein100g), JS.string(b.carbs100g), JS.string(b.fat100g),
+                b.servingG.map { JS.string($0) } ?? "null", b.servingText, b.unit, b.source,
+            ].joined(separator: "/")
+        case .refused(let words, .none):
+            return "refused \(words)"
+        case let stopped:
+            return "stopped before the page's check: \(stopped)"
+        }
+    }
+    var rnd = Seeded(213)
+    var lines: [String] = []
+    for _ in 0..<2000 {
+        let servingG = rnd.pick(servingGs)
+        let servingText = fuzzText(&rnd)
+        let unit = rnd.next() < 0.3 ? "ml" : "g"
+        let guess = rnd.pick(guesses)
+        let kcal = rnd.pick(kcals)
+        let m = rnd.pick(macros)
+        let owner = rnd.pick(whose)
+        var p = product(servingG: servingG, servingText: servingText, unit: unit, kcal: kcal, protein: m[0], carbs: m[1], fat: m[2], guess: guess)
+        p.barcode = "0051500255162"
+        p.source = owner.source
+        p.mine = owner.mine
+        let opened = ProductEditForm(p)
+        var changed = opened
+        let changes = [names, brands, kcalsTyped, macrosTyped, macrosTyped, macrosTyped, servings, printed, units].map { rnd.pick($0) }
+        for (path, typed) in zip(typedFields, changes) {
+            if let typed { changed[keyPath: path] = typed }
+        }
+        lines.append([fields(opened), saved(p, opened), saved(p, changed)].joined(separator: " | "))
+    }
+    expectDigests("edits", lines, blockSize: 500, [0xEABB58FB, 0x89006922, 0xF51B87C9, 0x79822CAB])
+}

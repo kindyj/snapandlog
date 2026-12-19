@@ -80,7 +80,7 @@ function derive(password, salt, { ln, r, p }, length) {
 
 // Hashing runs on libuv's pool of 4 threads, which the server's file reads share. One hash runs
 // at a time and 8 more wait their turn; past that a sign-in is refused as busy, so a burst
-// queues instead of taking the core, and the queue cannot grow without bound.
+// queues instead of taking the CPU, and the queue cannot grow without bound.
 //
 // Sized on 2026-12-02 (issue #161) for a MEASURED 983 ms per hash on the live host as it was
 // then, a B1 with ONE core shared with two other apps: two hashes at once cannot overlap on one

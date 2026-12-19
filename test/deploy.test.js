@@ -176,6 +176,14 @@ test("a fetch that fails for want of a name, a route or a trusted certificate is
   for (const code of ["ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "ENETDOWN", "CERT_HAS_EXPIRED", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "DEPTH_ZERO_SELF_SIGNED_CERT", "ERR_TLS_CERT_ALTNAME_INVALID"]) {
     assert.equal(isLocalFetchFault(failed(code, "x")), true, code);
   }
+  // A server that refuses the handshake, or answers without TLS, is not this machine's doing.
+  for (const code of ["ERR_SSL_WRONG_VERSION_NUMBER", "ERR_SSL_SSL/TLS_ALERT_HANDSHAKE_FAILURE", "ERR_TLS_HANDSHAKE_TIMEOUT"]) assert.equal(isLocalFetchFault(failed(code, "x")), false, code);
+  // A host with several addresses: every one must have failed this machine's way.
+  const several = (...codes) => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new AggregateError(codes.map((c) => Object.assign(new Error(c), { code: c })), "x"), { code: codes[0] }) });
+  assert.equal(isLocalFetchFault(several("ENETUNREACH", "ENETUNREACH")), true);
+  assert.equal(isLocalFetchFault(several("ENETUNREACH", "ETIMEDOUT")), false);
+  assert.equal(isLocalFetchFault(several("ENETUNREACH", "ECONNRESET")), false);
+  assert.equal(fetchErrorText(failed("CERT_HAS_EXPIRED", "line one\n  at path/to/file.cc:1\nline three")), "fetch failed (CERT_HAS_EXPIRED: line one)");
   for (const code of ["ECONNRESET", "ECONNREFUSED", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT"]) assert.equal(isLocalFetchFault(failed(code, "x")), false, code);
   assert.equal(isLocalFetchFault(new DOMException("The operation was aborted due to timeout", "TimeoutError")), false);
   assert.equal(isLocalFetchFault(new Error("boom")), false);

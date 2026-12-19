@@ -228,7 +228,7 @@ export async function deploy(argv, io) {
     if (now - lastSaidAt < T.heartbeat) return;
     const parts = [];
     if (Number.isFinite(kudu.troubleSince)) {
-      parts.push(`Kudu has not answered properly since ${utc(kudu.troubleSince)} (${kudu.trouble})${Number.isFinite(kudu.okAt) ? `; its last good answer was at ${utc(kudu.okAt)}` : ""}.`);
+      parts.push(`${kudu.local ? "This machine has not reached Kudu" : "Kudu has not answered properly"} since ${utc(kudu.troubleSince)} (${kudu.trouble})${Number.isFinite(kudu.okAt) ? `; its last good answer was at ${utc(kudu.okAt)}` : ""}.`);
     }
     const oldest = [...asking].sort((a, b) => a.at - b.at)[0];
     if (oldest && now - oldest.at >= 15_000) parts.push(`Waiting ${Math.round((now - oldest.at) / 1000)} s for ${where(oldest.url)} to answer.`);
@@ -390,7 +390,7 @@ export async function deploy(argv, io) {
       } catch (e) {
         if (audience === KUDU_AUDIENCE) {
           const local = isLocalFetchFault(e);
-          kuduFailed(local ? `this machine could not reach it: ${fetchErrorText(e)}` : `no answer: ${fetchErrorText(e)}`);
+          kuduFailed(local ? fetchErrorText(e) : `no answer: ${fetchErrorText(e)}`, local);
           throw new KuduNotAnswering(fetchErrorText(e), { url, ms: io.now() - asked.at, cause: e, local });
         }
         throw e;
@@ -408,9 +408,10 @@ export async function deploy(argv, io) {
       await res.body?.cancel();
     }
   }
-  function kuduFailed(how) {
+  function kuduFailed(how, local = false) {
     if (!Number.isFinite(kudu.troubleSince)) kudu.troubleSince = io.now();
     kudu.trouble = how;
+    kudu.local = local;
   }
   async function json(url) {
     const askedAt = io.now();
@@ -680,13 +681,20 @@ export async function deploy(argv, io) {
     let taken = false;
     let text = null;
     let toldAt = io.now();
+    // Why the latest look at Kudu's listing could not be read, null when it could. A wait that ends
+    // with the latest look failing because Kudu gave no answer, or a 5xx, says that (a copy of the
+    // file's bytes goes through Kudu too), not that the app did not answer.
+    let lastLook = null;
     while (text === null) {
       await io.sleep(5000);
       const waited = io.now() - askedAt;
       let names = null;
       try {
         names = new Set((await json(vfs(folder))).map((e) => e.name));
-      } catch {} // Kudu not answering: looked at again, within the limits below
+        lastLook = null;
+      } catch (e) {
+        lastLook = e; // Kudu not answering: looked at again, within the limits below
+      }
       if (names?.has(`${id}.json`)) {
         request = null; // the app has answered: nothing of the request is left to remove
         const res = await call(vfs(`${folder}${id}.json`));
@@ -713,8 +721,10 @@ export async function deploy(argv, io) {
           await (await call(vfs(`${folder}${id}.request`), { method: "DELETE", headers: { "if-match": "*" } })).body?.cancel();
         } catch {}
         request = null;
+        if (lastLook instanceof KuduNotAnswering) throw lastLook;
         throw new Refused(`The running app did not take the backup request in ${Math.round(T.requestPickup / 60_000)} minutes, so no copy was made. It may be down, or busy with another backup. ${BYTE_COPY_ADVICE}`);
       }
+      if (waited > T.backupWait && lastLook instanceof KuduNotAnswering) throw lastLook;
       if (waited > T.backupWait) throw new Refused(`The app took the backup request but gave no answer in ${Math.round(T.backupWait / 60_000)} minutes. Look at its log (Backup FAILED). ${BYTE_COPY_ADVICE}`);
     }
     const answer = readBackupAnswer(text, askedAt, T);
@@ -770,10 +780,13 @@ export async function deploy(argv, io) {
         const before = await json(vfs("data/"));
         const listed = before.find((e) => e.name === "calories.db");
         if (!listed) throw new Refused("There is no data/calories.db on the host.");
+        const readAt = io.now();
         const res = await call(vfs("data/calories.db"), { timeoutMs: 15 * 60_000 });
         if (!res.ok) {
           await res.body?.cancel();
-          throw new Refused(`Kudu answered ${res.status} when asked for the database.`);
+          const text = `Kudu answered ${res.status} when asked for the database.`;
+          if (res.status >= 500) throw new KuduNotAnswering(text, { url: vfs("data/calories.db"), status: res.status, ms: io.now() - readAt });
+          throw new Refused(text);
         }
         await download(res);
         const after = await json(vfs("data/"));

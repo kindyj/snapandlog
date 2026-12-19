@@ -237,21 +237,30 @@ function fetchCode(e) {
 }
 
 // A fetch that fails with one of these never got as far as Kudu: this machine has no name for the
-// address, no route to it, or does not trust the certificate it was shown.
+// address, no route to it, or does not trust the certificate it was shown. Other TLS failures
+// (a refused handshake, an answer that is not TLS) are the server's doing and are not listed.
 const LOCAL_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "EAI_FAIL", "ENETUNREACH", "ENETDOWN"]);
-const TLS_CODES = /^(ERR_TLS_|ERR_SSL_|ERR_OSSL_|CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_(VERIFY|GET)_)/;
+const CERT_CODES = /^(CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_(VERIFY|GET)_|ERR_TLS_CERT_)/;
+const localCode = (code) => LOCAL_CODES.has(code) || CERT_CODES.test(code);
 
-/** Whether a failed fetch points at this machine (network, DNS, TLS) rather than at the server it asked. */
+/**
+ * Whether a failed fetch points at this machine (DNS, no route, a certificate it does not trust)
+ * rather than at the server it asked. A host with several addresses fails with an AggregateError
+ * whose own code is the first address's: then every address must have failed that way, or a
+ * timeout or reset on another one would be blamed on this machine.
+ */
 export function isLocalFetchFault(e) {
-  const code = fetchCode(e);
-  return LOCAL_CODES.has(code) || TLS_CODES.test(code);
+  const sub = e?.cause?.errors;
+  if (Array.isArray(sub) && sub.length) return sub.every((x) => localCode(typeof x?.code === "string" ? x.code : ""));
+  return localCode(fetchCode(e));
 }
 
 /** What a failed fetch says: "fetch failed" alone says nothing, so the reason in its cause is added. */
 export function fetchErrorText(e) {
   const code = fetchCode(e);
   if (!code) return e.message;
-  return isLocalFetchFault(e) ? `${e.message} (${code}: ${e.cause.message})` : `${e.message}: ${code}`;
+  // A cause's message can run over several lines (OpenSSL's does): one line is printed.
+  return isLocalFetchFault(e) ? `${e.message} (${code}: ${String(e.cause.message).split(/\r?\n/)[0].trim()})` : `${e.message}: ${code}`;
 }
 
 /**

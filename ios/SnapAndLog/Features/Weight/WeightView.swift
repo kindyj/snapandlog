@@ -18,6 +18,8 @@ struct WeightView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The tab shown: selecting this one starts the screen again.
     @Binding private var tab: AppTab
+    /// The lead card's "Set a goal weight": Settings, at the goal weight (`openGoalWeight`).
+    private let setGoalWeight: () -> Void
     /// The phone's date when the screen last looked.
     @State private var today = Days.localDay(Date())
     /// The server's answer; nil until the first comes.
@@ -62,8 +64,9 @@ struct WeightView: View {
 
     private static let top = "weight-top"
 
-    init(tab: Binding<AppTab>) {
+    init(tab: Binding<AppTab>, setGoalWeight: @escaping () -> Void) {
         _tab = tab
+        self.setGoalWeight = setGoalWeight
     }
 
     var body: some View {
@@ -75,7 +78,7 @@ struct WeightView: View {
                     logRow
                     if let answer {
                         if let road = answer.road, let summary = answer.summary {
-                            RoadLeadCard(lead: RoadLead(road: road, summary: summary), onWebsite: onWebsite)
+                            RoadLeadCard(lead: RoadLead(road: road, summary: summary), setGoalWeight: setGoalWeight)
                         }
                         if editing {
                             RoadEditorView(
@@ -147,13 +150,6 @@ struct WeightView: View {
             default: break
             }
         }
-    }
-
-    /// The account can sign in on the website, where a goal weight is set until the app's Settings has
-    /// it: one with a password or Google. One made with Sign in with Apple alone cannot.
-    private var onWebsite: Bool {
-        guard let user = model.user else { return false }
-        return user.hasPassword || user.google != nil
     }
 
     // MARK: The top row

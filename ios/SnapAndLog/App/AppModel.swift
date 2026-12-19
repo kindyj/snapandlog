@@ -150,8 +150,9 @@ final class AppModel {
     }
 
     /// Keeps the account as a route that changed it answered (`{ user }`), as `state.user = (await
-    /// api(...)).user` does in public/app.js: POST /api/me/consent, and PUT /api/me/name from Settings
-    /// (#336). Only while that account is the one signed in.
+    /// api(...)).user` does in public/app.js: POST /api/me/consent, PUT /api/me/name from Settings
+    /// (#336), and the goal card's PUT /api/me, PUT /api/plan and DELETE /api/plan. Only while that
+    /// account is the one signed in.
     func update(_ fresh: User) {
         guard phase == .signedIn, user?.id == fresh.id else { return }
         user = fresh

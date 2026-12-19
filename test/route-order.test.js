@@ -4,7 +4,7 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import express from "express";
-import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
+import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader, fakeServingGuesser } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { fakeApple } from "../server/apple.js";
 import { openDb } from "../server/db.js";
@@ -28,6 +28,16 @@ import { fakeGoogle, fakeGoogleApp } from "../server/google.js";
 //     routes are interleaved with other areas' today, so moving an area into a module of its own
 //     regroups them. A test below shows their order cannot change an answer: no two of them take
 //     the same method on a path that both match.
+// Those two cannot tell which switch adds which layers: a block put under the wrong one, such as
+// Apple's sign-in routes under `if (apple || googleApp)`, is there with every part on and gone with
+// none, as it should be. So each switch that changes the stack is also built alone, the rest off
+// (ALONE), and compared in the same three parts with "nothing" changed as the fixture's "alone" list
+// for that switch says: the layers it adds or takes away, each hunk headed by the place it goes (the
+// signed-in routes' hunk names none, as they are compared as a set). Built alone, Google in the app
+// would show Apple's routes, and the test fails. A test checks that these changes, together, are
+// what "everything" adds to "nothing", so a switch that changes the stack cannot be in "everything"
+// and not in ALONE; and another builds the options that change no layer (QUIET), all on, and finds
+// the stack of "nothing".
 // A route is written as its methods, its path and the names in its chain of handlers; a middleware
 // as its mount path and its function's name. Every anonymous function has the name "<anonymous>"
 // and every express.json() reader "jsonParser", so each middleware, each handler in a route's chain
@@ -35,6 +45,19 @@ import { fakeGoogle, fakeGoogleApp } from "../server/google.js";
 // where it was, in an app of its own, on each of a fixed list of requests (PROBES), and what it did
 // is written after its name. Its position is pinned by the order; this tells apart two that swapped
 // places, and survives the code being moved, as its source text or line number would not.
+//
+// What this cannot see: the code inside a route's last handler. That handler is never run here (it
+// would do its work), so only its name is pinned, and every route's own handler here is an arrow
+// function named "<anonymous>". So a function that wraps the last handler, and any call made inside
+// it, are invisible to these tests, and a move that dropped one would pass them. The wrapper is
+// twoAtATime(...), which holds a visitor to two requests at once on the routes that hash a password
+// or ask DNS: POST /api/register, /api/login, /api/password/reset and /api/me/email/resend, PUT and
+// DELETE /api/me/email, PUT /api/me/name and DELETE /api/me. The calls are such as refuseWhenFull(),
+// checkThrottle() and checkHashRoom(). For those the check is the moved-code diff of the pull request,
+//   git diff --color-moved=zebra --color-moved-ws=allow-indentation-change
+// in which a line moved unchanged is drawn in a move's colours and a changed one as a plain - and +;
+// and, for twoAtATime, each wrapped route's test of a third request at once (auth.test.js,
+// email.test.js, mail-domain.test.js and account-rename.test.js).
 //
 // To regenerate the fixture, after a change that is meant to alter the stack (a route added or
 // taken away, a middleware changed):
@@ -60,6 +83,36 @@ const CONFIGS = {
     mail: { send: async () => {} }, checkMailDomain: async () => true, secureCookies: true,
   },
   nothing: {},
+};
+
+// The switches that change the stack as this test reads it, each built alone: secureCookies adds
+// Strict-Transport-Security to what the first layer sets, and the other three add routes. They are
+// every option createApp reads where it builds the stack: the `if`s in its own body are on these, on
+// openSignup (which only starts the free AI program) and on a minAppVersion it cannot read (which
+// throws), and no layer is added under a `?:` or an `&&`.
+const ALONE = ["secureCookies", "google", "apple", "googleApp"];
+
+// Every other option that turns something on, all on at once. Each is read only by a handler, a
+// timer, a helper made at start, or (openSignup) the start of the free AI program, never to decide
+// which layers there are, and a test below finds their stack exactly the one with none on. Of the
+// options in "everything", publicUrl, mail and checkMailDomain are here. createApp's other options
+// are values (limits, the clock, familyCode, which build() always gives), or where public/ is
+// (publicRoot). There is no admin switch: index.js writes ADMIN_USER_IDS to the database, and the
+// admin routes are always there, each asking the account's role. ORIGIN_SECRET without
+// ORIGIN_CHECK=report is left out, as above; with it, the check refuses nothing.
+const QUIET = {
+  publicUrl: CONFIGS.everything.publicUrl, mail: CONFIGS.everything.mail, checkMailDomain: CONFIGS.everything.checkMailDomain,
+  openSignup: true, frontEndFromDisk: true, originSecrets: ["x".repeat(32)], originReport: true,
+  photoStore: { put: async () => {}, get: async () => null, remove: async () => {} },
+  compareAnalyzers: [{ model: "a-model-to-compare", analyze: fakeAnalyzer }], guessServing: fakeServingGuesser,
+  deletionRecords: { kick() {} }, backupWarning: () => "a warning", commit: "0123abc",
+};
+
+/** The configurations built, by the name each stack is kept under. */
+const BUILT = {
+  ...CONFIGS,
+  ...Object.fromEntries(ALONE.map((name) => [`only ${name}`, { [name]: CONFIGS.everything[name] }])),
+  quiet: QUIET,
 };
 
 function build(options) {
@@ -105,11 +158,35 @@ function readStack(app) {
     }
     for (const entry of chain) {
       if (typeof entry?.handle !== "function" || typeof entry.name !== "string") throw broken(`a handler of route layer ${i} has no handle or name`);
+      if (entry.method !== undefined && !methods[entry.method]) {
+        throw broken(`a handler of route layer ${i} (${paths.join(" ")}) is for ${JSON.stringify(entry.method)}, which the route does not list`);
+      }
     }
+    // Each handler is for the one method it was added with (entry.method), or for every method
+    // when it has none (route.all()). app.all() adds its handlers once for each method Node knows,
+    // so its route lists them all. A request runs the handlers for its method, in order. A route
+    // is written as one chain, the same for each of its methods, and as ALL when it takes them all.
+    const own = Object.keys(methods).filter((m) => methods[m] && m !== "_all");
+    const runs = (m) => chain.filter((entry) => entry.method === undefined || entry.method === m);
+    const chains = [...own.map(runs), ...(methods._all ? [runs(undefined)] : [])];
+    if (!chains.length) throw broken(`route layer ${i} (${paths.join(" ")}) takes no method`);
+    const same = (a, b) => a.length === b.length && a.every((entry, k) => entry.handle === b[k].handle);
+    if (!chains.every((c) => same(c, chains[0]))) {
+      const by = own.map((m, k) => `${m.toUpperCase()}: ${chains[k].map((e) => e.name).join(", ")}`).join("; ");
+      throw new Error(
+        `Route layer ${i} (${paths.join(" ")}) runs different handlers for different methods (${by}${methods._all ? "; and others" : ""}), ` +
+          "as app.route(path).get(a).post(b) makes. This test reads a route as one chain of handlers: give each method " +
+          "a route of its own (app.get(path, a), app.post(path, b)), or teach readStack in test/route-order.test.js to read it.",
+      );
+    }
+    const every = Boolean(methods._all) || http.METHODS.every((m) => own.includes(m.toLowerCase()));
+    const upper = own.map((m) => m.toUpperCase());
     return {
       kind: "route", paths, matches,
-      methods: Object.keys(methods).filter((m) => methods[m]).map((m) => (m === "_all" ? "ALL" : m.toUpperCase())),
-      chain: chain.map((entry) => ({ name: entry.name, fn: entry.handle })),
+      methods: every ? ["ALL"] : upper,
+      // As listRoutes() names them, for the check below: HEAD goes without saying beside GET.
+      listed: upper.filter((m) => !(m === "HEAD" && upper.includes("GET"))),
+      chain: chains[0].map((entry) => ({ name: entry.name, fn: entry.handle })),
     };
   });
   // listRoutes() (router 2.3.0 and later) lists every route, one entry per path, in order, and
@@ -119,7 +196,7 @@ function readStack(app) {
   if (!Array.isArray(listed)) throw broken("app.router.listRoutes() is missing");
   const ours = layers
     .filter((l) => l.kind === "route" || l.router)
-    .flatMap((l) => l.paths.map((p) => `${p} ${l.router ? "router" : l.methods.filter((m) => m !== "ALL").join(",")}`));
+    .flatMap((l) => l.paths.map((p) => `${p} ${l.router ? "router" : l.listed.join(",")}`));
   const theirs = listed.map(
     (r) => `${r.path} ${r.router ? "router" : (r.methods ?? []).filter((m) => m !== "*" && !(m === "HEAD" && r.methods.includes("GET"))).join(",")}`,
   );
@@ -243,8 +320,8 @@ function middle(kinds) {
 }
 const kindOf = (line) => line.split(" ")[0];
 
-/** The lines that differ, "-" for one only in `want` and "+" for one only in `got`, with two around each; "" when none do. */
-function lineDiff(want, got) {
+/** `want` turned into `got` with the fewest lines taken away and added: [" ", line] kept, ["-", line] or ["+", line]. */
+function edits(want, got) {
   const n = want.length;
   const m = got.length;
   const common = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
@@ -258,17 +335,23 @@ function lineDiff(want, got) {
   let j = 0;
   while (i < n || j < m) {
     if (i < n && j < m && want[i] === got[j]) {
-      out.push(`    ${want[i]}`);
+      out.push([" ", want[i]]);
       i++;
       j++;
     } else if (i < n && (j === m || common[i + 1][j] >= common[i][j + 1])) {
-      out.push(`  - ${want[i]}`);
+      out.push(["-", want[i]]);
       i++;
     } else {
-      out.push(`  + ${got[j]}`);
+      out.push(["+", got[j]]);
       j++;
     }
   }
+  return out;
+}
+
+/** The lines that differ, "-" for one only in `want` and "+" for one only in `got`, with two around each; "" when none do. */
+function lineDiff(want, got) {
+  const out = edits(want, got).map(([op, line]) => `  ${op} ${line}`);
   const changed = out.flatMap((l, k) => (l.startsWith("    ") ? [] : [k]));
   if (!changed.length) return "";
   const shown = [];
@@ -279,15 +362,115 @@ function lineDiff(want, got) {
   return shown.join("\n");
 }
 
-/** Both configurations' stacks, read once, and the fixture (written first under UPDATE_ROUTE_ORDER=1). */
+/** The lines of `a` that are not in `b`, a line there twice counted twice. */
+function without(a, b) {
+  const left = [...b];
+  return a.filter((line) => {
+    const k = left.indexOf(line);
+    if (k === -1) return true;
+    left.splice(k, 1);
+    return false;
+  });
+}
+
+// The fixture's "alone" lists: a switch's stack as changes to "nothing". In the two ordered parts,
+// each hunk is headed by the layer of "nothing" it follows, and holds the layers it takes away
+// ("- ") and adds ("+ ") there, in order. The signed-in routes, compared as a set, have one hunk of
+// their own, headed by SIGNED_IN, with no place.
+const SIGNED_IN = "@@ among the signed-in routes, compared as a set";
+const AFTER = /^@@ (?:at the start|after layer (\d+) of "nothing": (.*))$/;
+
+/** `got` written as changes to `base` (the "nothing" list), in the form above. */
+function changesFrom(base, got) {
+  const [bs, be] = middle(base.map(kindOf));
+  const [gs, ge] = middle(got.map(kindOf));
+  const out = [];
+  const ordered = (b, g, offset) => {
+    let at = offset;
+    let open = false;
+    for (const [op, line] of edits(b, g)) {
+      if (op === " ") {
+        at++;
+        open = false;
+        continue;
+      }
+      if (!open) out.push(at === 0 ? "@@ at the start" : `@@ after layer ${at} of "nothing": ${base[at - 1]}`);
+      open = true;
+      out.push(`${op} ${line}`);
+      if (op === "-") at++;
+    }
+  };
+  ordered(base.slice(0, bs), got.slice(0, gs), 0);
+  const removed = without(base.slice(bs, be), got.slice(gs, ge)).sort();
+  const added = without(got.slice(gs, ge), base.slice(bs, be)).sort();
+  if (removed.length || added.length) out.push(SIGNED_IN, ...removed.map((l) => `- ${l}`), ...added.map((l) => `+ ${l}`));
+  ordered(base.slice(be), got.slice(ge), be);
+  return out;
+}
+
+/** `base` (the "nothing" list) with `changes` (changesFrom's form) made to it. Throws, saying where, if they do not fit it. */
+function applyChanges(base, changes, name) {
+  const unfit = (why) =>
+    new Error(`test/route-order.json's "alone" list for ${name} does not fit its "nothing" list: ${why}. ${UPDATE} writes both again.`);
+  const [bs, be] = middle(base.map(kindOf));
+  const signedIn = base.slice(bs, be);
+  const out = [];
+  let at = 0; // the next layer of base to copy
+  let hunk = null;
+  // Copies base up to layer n, putting in the signed-in routes, as changed, on the way past them.
+  const copyTo = (n) => {
+    if (at <= bs && n >= be) {
+      out.push(...base.slice(at, bs), ...signedIn);
+      at = be;
+    }
+    out.push(...base.slice(at, n));
+    at = n;
+  };
+  for (const entry of changes) {
+    const header = AFTER.exec(entry);
+    if (entry === SIGNED_IN) {
+      if (at > bs) throw unfit(`"${entry}" comes after a hunk past the signed-in routes`);
+      hunk = "set";
+    } else if (header) {
+      const n = Number(header[1] ?? 0);
+      if (n > base.length || (n && base[n - 1] !== header[2])) throw unfit(`"nothing" has no layer ${n} that is ${header[2]}`);
+      if (n < at || (n > bs && n < be)) throw unfit(`"${entry}" is out of order, or among the signed-in routes`);
+      copyTo(n);
+      hunk = "ordered";
+    } else if (entry.startsWith("+ ") && hunk) {
+      (hunk === "set" ? signedIn : out).push(entry.slice(2));
+    } else if (entry.startsWith("- ") && hunk === "ordered") {
+      if (base[at] !== entry.slice(2) || (at >= bs && at < be)) throw unfit(`"${entry}" is not layer ${at + 1} of "nothing", ${base[at]}`);
+      at++;
+    } else if (entry.startsWith("- ") && hunk === "set") {
+      const k = signedIn.indexOf(entry.slice(2));
+      if (k === -1) throw unfit(`"${entry}" is not one of the signed-in routes of "nothing"`);
+      signedIn.splice(k, 1);
+    } else {
+      throw unfit(`"${entry}" is not a hunk's heading, or a layer added or taken away under one`);
+    }
+  }
+  copyTo(base.length);
+  return out;
+}
+
+/** Every configuration's stack, read once, and the fixture (written first under UPDATE_ROUTE_ORDER=1). */
 let loading;
 const load = () =>
   (loading ??= (async () => {
     const stacks = {};
     const prober = await makeProber();
     try {
-      for (const [name, options] of Object.entries(CONFIGS)) {
-        const layers = readStack(build(options));
+      for (const [name, options] of Object.entries(BUILT)) {
+        const { log } = console;
+        console.log = () => {}; // with openSignup, createApp says the free AI program has started
+        let app;
+        try {
+          app = build(options);
+        } finally {
+          console.log = log;
+        }
+        const layers = readStack(app);
         stacks[name] = { layers, lines: await linesOf(layers, prober) };
       }
     } finally {
@@ -296,42 +479,88 @@ const load = () =>
     if (process.env.UPDATE_ROUTE_ORDER === "1") {
       const written = {
         about: "Every layer of the app's router stack, in order, as test/route-order.test.js reads it. Written by that test; read its header before changing this.",
-        ...Object.fromEntries(Object.entries(stacks).map(([name, s]) => [name, s.lines])),
+        ...Object.fromEntries(Object.keys(CONFIGS).map((name) => [name, stacks[name].lines])),
+        alone: Object.fromEntries(ALONE.map((name) => [name, changesFrom(stacks.nothing.lines, stacks[`only ${name}`].lines)])),
       };
       fs.writeFileSync(FIXTURE, `${JSON.stringify(written, null, 2)}\n`);
     }
     return { stacks, fixture: JSON.parse(fs.readFileSync(FIXTURE, "utf8")) };
   })());
 
+/** Compares two stacks in the three parts the header describes, and fails with the lines that differ in each. */
+function compareStacks(want, got, { said, then }) {
+  const [ws, we] = middle(want.map(kindOf));
+  const [gs, ge] = middle(got.map(kindOf));
+  const parts = [
+    ["From the first layer through the last middleware before the signed-in routes, in order", want.slice(0, ws), got.slice(0, gs)],
+    ["The signed-in routes, compared as a set (sorted here)", want.slice(ws, we).sort(), got.slice(gs, ge).sort()],
+    ["After the last route, in order", want.slice(we), got.slice(ge)],
+  ];
+  const problems = parts.flatMap(([what, w, g]) => {
+    const diff = lineDiff(w, g);
+    return diff ? [`${what}:\n${diff}`] : [];
+  });
+  if (problems.length) assert.fail([said, ...problems, then].join("\n\n"));
+}
+
 for (const name of Object.keys(CONFIGS)) {
   test(`the router stack with ${name === "everything" ? "every optional part on" : "no optional part"} is the one in test/route-order.json`, async () => {
     const { stacks, fixture } = await load();
     const want = fixture[name];
     assert.ok(Array.isArray(want) && want.length, `test/route-order.json has no "${name}" list; ${UPDATE} writes it`);
-    const got = stacks[name].lines;
-    const [ws, we] = middle(want.map(kindOf));
-    const [gs, ge] = middle(got.map(kindOf));
-    const parts = [
-      ["From the first layer through the last middleware before the signed-in routes, in order", want.slice(0, ws), got.slice(0, gs)],
-      ["The signed-in routes, compared as a set (sorted here)", want.slice(ws, we).sort(), got.slice(gs, ge).sort()],
-      ["After the last route, in order", want.slice(we), got.slice(ge)],
-    ];
-    const problems = parts.flatMap(([what, w, g]) => {
-      const diff = lineDiff(w, g);
-      return diff ? [`${what}:\n${diff}`] : [];
+    compareStacks(want, stacks[name].lines, {
+      said: `The app's router stack ("${name}") is not the one in test/route-order.json. A line marked - is in the fixture and was not found; one marked + was found and is not in it.`,
+      then:
+        "If this change only moves code, the move changed what runs or its order: put it back. " +
+        `If the change is meant to alter the stack, regenerate the fixture (${UPDATE}) and say in the pull request why each line changed.`,
     });
-    if (problems.length) {
-      assert.fail(
-        [
-          `The app's router stack ("${name}") is not the one in test/route-order.json. A line marked - is in the fixture and was not found; one marked + was found and is not in it.`,
-          ...problems,
-          "If this change only moves code, the move changed what runs or its order: put it back. " +
-            `If the change is meant to alter the stack, regenerate the fixture (${UPDATE}) and say in the pull request why each line changed.`,
-        ].join("\n\n"),
-      );
-    }
   });
 }
+
+for (const name of ALONE) {
+  test(`the router stack with only ${name} on is "nothing" with the changes test/route-order.json lists for ${name}`, async () => {
+    const { stacks, fixture } = await load();
+    const changes = fixture.alone?.[name];
+    assert.ok(Array.isArray(changes) && changes.length, `test/route-order.json has no "alone" list for ${name}; ${UPDATE} writes it`);
+    compareStacks(applyChanges(fixture.nothing, changes, name), stacks[`only ${name}`].lines, {
+      said:
+        `The app's router stack with only ${name} on is not "nothing" with the changes test/route-order.json lists for ${name} ("alone"). ` +
+        "A line marked - was expected and not found; one marked + was found and not expected.",
+      then:
+        `A layer marked + here that another switch adds, or one marked - that ${name} adds, is in a block under the wrong switch: ` +
+        "if this change only moves code, put the block back under its own. " +
+        `If the change is meant to alter which switch adds what, regenerate the fixture (${UPDATE}) and say in the pull request why each line changed.`,
+    });
+  });
+}
+
+test("what the switches add alone is, together, what \"everything\" adds to \"nothing\"", async () => {
+  const { fixture } = await load();
+  const sorted = Object.keys(CONFIGS.everything).filter((option) => !ALONE.includes(option) && !(option in QUIET));
+  assert.deepEqual(sorted, [], "each option in \"everything\" goes in ALONE if it changes the stack, or in QUIET if it does not");
+  const changed = (lines) => lines.filter((l) => !l.startsWith("@@ ")).sort();
+  const fromEach = changed(ALONE.flatMap((name) => fixture.alone?.[name] ?? []));
+  const inEverything = changed([
+    ...without(fixture.nothing, fixture.everything).map((l) => `- ${l}`),
+    ...without(fixture.everything, fixture.nothing).map((l) => `+ ${l}`),
+  ]);
+  assert.deepEqual(
+    inEverything, fromEach,
+    "test/route-order.json's \"everything\" differs from its \"nothing\" by other layers than its \"alone\" lists add and take away together. " +
+      "A block under two switches at once (google && apple) shows here, as does a switch that changes the stack put in \"everything\" " +
+      `and not in ALONE: add it to ALONE, and regenerate the fixture (${UPDATE}).`,
+  );
+});
+
+test("the options that change no layer, all on at once, leave the stack exactly as it is with none", async () => {
+  const { stacks } = await load();
+  const diff = lineDiff(stacks.nothing.lines, stacks.quiet.lines);
+  assert.equal(
+    diff, "",
+    `With ${Object.keys(QUIET).join(", ")} on, the stack is not the one with none on (- with none, + with them):\n${diff}\n` +
+      "An option that adds, takes away or changes a layer goes in ALONE, so that the layers it adds are pinned to it.",
+  );
+});
 
 /** Whether a request exists that both routes take: a method in common, and a path both match. */
 function clash(a, b) {
@@ -381,6 +610,39 @@ test("no two routes a signed-in person reaches take the same request, so their o
         "and the comparison of the signed-in routes as a set in this file no longer holds for them.",
     );
   }
+});
+
+// The app has neither today, so they are tried on scratch apps: a route that app.all() adds, and
+// one that runs a different chain for each method, which readStack cannot write as one line and
+// says so, naming the route, rather than blame the router's internals.
+test("readStack reads an app.all() route as one that takes every method, and names a route it cannot read", () => {
+  const own = (req, res) => res.end();
+  const first = (req, res, next) => next();
+  const scratch = express();
+  scratch.use(first);
+  scratch.all("/every", function guard(req, res, next) {
+    next();
+  }, own);
+  scratch.get("/every", own);
+  const [use, every, one] = readStack(scratch);
+  assert.deepEqual([use.kind, use.name], ["use", "first"]);
+  assert.deepEqual([every.methods, every.paths, every.chain.map((e) => e.name)], [["ALL"], ["/every"], ["guard", "own"]]);
+  assert.deepEqual([one.methods, one.paths, one.chain.map((e) => e.name)], [["GET"], ["/every"], ["own"]]);
+  // It takes every request to its path, so the GET route there is never reached: a clash.
+  assert.equal(clash(every, one), "GET,HEAD /every: /every and /every");
+
+  const split = express();
+  split.use(first);
+  split.route("/split").get(function show(req, res) {
+    res.end();
+  }).post(function save(req, res) {
+    res.end();
+  });
+  assert.throws(() => readStack(split), (err) => {
+    assert.match(err.message, /^Route layer 1 \(\/split\) runs different handlers for different methods \(GET: show; POST: save\)/);
+    assert.doesNotMatch(err.message, /internals/);
+    return true;
+  });
 });
 
 // ---------- OPTIONS ----------

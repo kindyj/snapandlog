@@ -2,8 +2,10 @@
 // and the card on the website's Settings that sends it.
 
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { fakeApple, fakeAppleToken } from "../server/apple.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
@@ -277,6 +279,48 @@ test("the cap shuts nobody out of signing in or signing up, on that network or a
     await withApple("kim", "Kim");
     assert.equal((await person()("POST", "/api/login", { name: "Bob", password: PASSWORD })).status, 200);
     assert.deepEqual(names(), ["Bob", "Pat", "Ann", "Kim"]);
+  }));
+
+// ---------- two at once per visitor, as for sign-in ----------
+
+const TOO_MANY = "Too many sign-ins or sign-ups at once from your network. Wait a moment and try again.";
+
+/**
+ * Sends `send()` three times at once with every password hash held: two get places, one hashing and
+ * one waiting its turn, and the third is refused at once. Then the hashes run, and the three answers
+ * are returned. As auth.test.js does for sign-in.
+ */
+async function threeAtOnce(send) {
+  const original = crypto.scrypt;
+  const held = [];
+  crypto.scrypt = (...args) => void held.push(() => original(...args));
+  const release = () => {
+    crypto.scrypt = original;
+    for (const run of held.splice(0)) run();
+  };
+  try {
+    const done = [];
+    const three = [1, 2, 3].map(() => send().then((r) => (done.push(r), r)));
+    for (let i = 0; i < 1000 && !done.length; i++) await wait(5);
+    assert.equal(done.length, 1, "one of the three is answered while the hashes are held");
+    assert.deepEqual([done[0].status, done[0].body.error], [429, TOO_MANY]);
+    assert.equal(held.length, 1, "one is hashing, and the other waits its turn");
+    release();
+    return await Promise.all(three);
+  } finally {
+    release();
+  }
+}
+
+test("a third rename at once from one visitor is refused before its password is checked, and takes none of the day's renames", () =>
+  site(async ({ withPassword, names }) => {
+    const ann = await withPassword("Ann");
+    const three = await threeAtOnce(() => ann("PUT", "/api/me/name", { name: "Annie", password: PASSWORD }));
+    assert.deepEqual(three.map((r) => r.status).sort(), [200, 200, 429]);
+    assert.deepEqual(names(), ["Annie"]);
+    // The places came back, and the third of the day's renames is still there.
+    assert.equal((await ann("PUT", "/api/me/name", { name: "Anne", password: PASSWORD })).status, 200);
+    assert.deepEqual(names(), ["Anne"]);
   }));
 
 // ---------- the card on the website's Settings ----------

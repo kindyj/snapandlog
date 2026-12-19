@@ -5,6 +5,7 @@
 // The email tick never fires by itself here (mailTickMs is a day): a test runs it with flush().
 
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import { test } from "node:test";
@@ -351,6 +352,73 @@ test("two resets sent at once with one link: exactly one wins", async (t) => {
   const lost = a.status === 200 ? "second new password" : "first new password";
   assert.equal((await env.browser()("POST", "/api/login", { name: "Ann", password: won })).status, 200);
   assert.equal((await env.browser()("POST", "/api/login", { name: "Ann", password: lost })).status, 401);
+});
+
+// ---------- two at once per visitor, as for sign-in ----------
+//
+// The routes here that hash a password, or check one, hold a visitor to two requests under way at
+// once, as sign-in does (auth.test.js), so one visitor cannot keep the hash queue full.
+
+const TOO_MANY = "Too many sign-ins or sign-ups at once from your network. Wait a moment and try again.";
+
+/**
+ * Sends `send()` three times at once with every password hash held: two get places, one hashing and
+ * one waiting its turn, and the third is refused at once. Then the hashes run, and the three answers
+ * are returned. Every request here comes from one visitor.
+ */
+async function threeAtOnce(send) {
+  const original = crypto.scrypt;
+  const held = [];
+  crypto.scrypt = (...args) => void held.push(() => original(...args));
+  const release = () => {
+    crypto.scrypt = original;
+    for (const run of held.splice(0)) run();
+  };
+  try {
+    const done = [];
+    const three = [1, 2, 3].map(() => send().then((r) => (done.push(r), r)));
+    for (let i = 0; i < 1000 && !done.length; i++) await wait(5);
+    assert.equal(done.length, 1, "one of the three is answered while the hashes are held");
+    assert.deepEqual([done[0].status, done[0].body.error], [429, TOO_MANY]);
+    assert.equal(held.length, 1, "one is hashing, and the other waits its turn");
+    release();
+    return await Promise.all(three);
+  } finally {
+    release();
+  }
+}
+
+test("a third reset at once from one visitor is refused before its password is hashed", async (t) => {
+  const env = await start(t);
+  await env.signUp("Ann", "ann@example.com");
+  await env.confirm("ann@example.com");
+  await env.forgot("ann@example.com");
+  await env.flush();
+  const token = env.mail.token("ann@example.com", "reset");
+  const three = await threeAtOnce(() => env.reset(token, "a brand new password"));
+  // Of the two that went on, the first used the link up.
+  assert.deepEqual(three.map((r) => r.status).sort(), [200, 400, 429]);
+  // The places came back: the next is answered, not refused, and the new password works.
+  assert.deepEqual([(await env.reset(token)).status, (await env.reset(token)).body.error], [400, DEAD_LINK]);
+  assert.equal((await env.browser()("POST", "/api/login", { name: "Ann", password: "a brand new password" })).status, 200);
+});
+
+test("a third change of address at once from one visitor is refused before its password is checked", async (t) => {
+  const env = await start(t, { limits: { mailAccountPerDay: 10 } });
+  const ann = await env.signUp("Ann");
+  const three = await threeAtOnce(() => ann("PUT", "/api/me/email", { email: "ann@example.com", password: PASSWORD }));
+  assert.deepEqual(three.map((r) => r.status).sort(), [200, 200, 429]);
+  assert.deepEqual((await ann("GET", "/api/me")).body.user.email, { address: "ann@example.com", confirmed: false });
+  assert.equal((await ann("PUT", "/api/me/email", { email: "ann@example.org", password: PASSWORD })).status, 200, "the places came back");
+});
+
+test("a third removal of the address at once from one visitor is refused before its password is checked", async (t) => {
+  const env = await start(t);
+  const ann = await env.signUp("Ann", "ann@example.com");
+  const three = await threeAtOnce(() => ann("DELETE", "/api/me/email", { password: PASSWORD }));
+  assert.deepEqual(three.map((r) => r.status).sort(), [200, 200, 429]);
+  assert.equal((await ann("GET", "/api/me")).body.user.email, null);
+  assert.equal((await ann("DELETE", "/api/me/email", { password: PASSWORD })).status, 200, "the places came back");
 });
 
 test("a confirming link is no reset link, and a reset link is no confirming link", async (t) => {

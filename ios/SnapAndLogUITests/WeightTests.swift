@@ -448,8 +448,9 @@ final class WeightTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["Your 7-day average"].exists)
         XCTAssertTrue(app.staticTexts["Down 2.8 lb from 201 lb in 38 days."].exists)
         XCTAssertTrue(setGoal.exists, "nothing says where a goal weight is set")
-        // The account (Fixtures/today-signed-in) has a password, so it can sign in on the website.
-        XCTAssertTrue(setGoal.label.contains("on the website"), "a password account is not sent to the website: \(setGoal.label)")
+        // A button into Settings, for every account (GoalTests.testSetAGoalWeightOpensSettingsAtIt).
+        XCTAssertEqual(setGoal.label, "Set a goal weight")
+        XCTAssertTrue(app.buttons["road-set-goal-weight"].exists, "Set a goal weight is not a button")
         XCTAssertFalse(bar.exists, "a bar with no goal weight")
         XCTAssertEqual(app.buttons["road-passed"].label, "✓ Where you started")
         XCTAssertTrue(app.staticTexts["Next Pants size 36"].exists)
@@ -505,25 +506,6 @@ final class WeightTests: ScreenshotTestCase {
 
         // One request for each selection of the tab: selecting it again once asked twice.
         XCTAssertEqual(server.requests("GET", "/api/weights").count, 5)
-    }
-
-    /// An account made with Sign in with Apple alone cannot sign in on the website, so with no goal weight
-    /// it is not sent there to set one.
-    @MainActor
-    func testNoGoalWeightOnAnAppleOnlyAccount() throws {
-        let server = try startServer(answers, "today-signed-in")
-        let today = TodayTests.day(0)
-        server.answer("GET", "/api/me", try .fixture("me-apple.json", scenario: "apple-answers"))
-        server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: "today-answers"))
-        server.answer("GET", "/api/weights", try .fixture("weights-road-no-goal.json", scenario: answers))
-        let app = try openWeight(server)
-
-        let said = app.staticTexts["The app cannot set a goal weight yet."].waitForExistence(timeout: 10)
-        snap("weight-road-apple-only")
-        XCTAssertTrue(said, "an Apple-only account is not told the app cannot set a goal weight")
-        XCTAssertEqual(app.staticTexts["road-big"].label, "198.2 lb")
-        let website = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "on the website")).firstMatch
-        XCTAssertFalse(website.exists, "an account that cannot sign in on the website is sent there")
     }
 
     /// The road's Edit, then the special dates: "Add a date" offers the next holidays, which only fill the

@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"product":{"barcode":"0212345019955","name":"Deli turkey","brand":"","kcal_100g":100,"protein_100g":20,"carbs_100g":2,"fat_100g":1,"serving_g":56,"serving_text":"2 oz (56g)","unit":"g","source":"label","mine":true,"store_barcode":"weighed"}}
+}

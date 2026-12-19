@@ -45,7 +45,7 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["Take or choose a photo"].waitForExistence(timeout: 5) || app.buttons["photo-pick"].label.hasPrefix("Take or choose a photo"), "Remove did not take the photo away")
         XCTAssertFalse(app.images["log-photo"].exists)
 
-        // Barcode and Numbers, in a row if they fit and one under the other if not.
+        // Barcode, Label and Numbers, in a row if they fit and one under the other if not.
         reach(app.buttons["Numbers: enter the numbers myself"], app)
         pause(1)
         snap("log-routes-larger-text")
@@ -92,8 +92,8 @@ final class LogTests: ScreenshotTestCase {
                 chooseUnit("oz (ounces)", app)
                 XCTAssertTrue(says(unit, "oz (ounces)"), "the unit did not go back to ounces: \(unit.label), \(String(describing: unit.value))")
             }
-            // Barcode and Numbers, in a row at AccessibilityL. At the largest size they are not looked at
-            // here: the page cannot yet be scrolled far enough to show them above the foot bar.
+            // Barcode, Label and Numbers at AccessibilityL. At the largest size they are not looked at here:
+            // the page cannot yet be scrolled far enough to show them above the foot bar.
             if size == "AccessibilityL" {
                 nudgeTo(app.buttons["Numbers: enter the numbers myself"], app)
                 pause(1)
@@ -128,7 +128,7 @@ final class LogTests: ScreenshotTestCase {
     }
 
     /// The empty screen: the part of the day from the clock, the photo target, the words and the weight,
-    /// Numbers, and what is left. With nothing entered, Estimate sends nothing. Back is Today, loaded again.
+    /// Barcode, Label and Numbers, and what is left. With nothing entered, Estimate sends nothing. Back is Today, loaded again.
     @MainActor
     func testTheEmptyLogScreen() throws {
         let server = try startServer(answers)
@@ -146,12 +146,16 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(app.navigationBars["Log a food"].exists)
         XCTAssertTrue(app.staticTexts["3 of 3 free AI uses left this month."].exists, "what is left is not said")
         XCTAssertTrue(app.buttons["photo-pick"].exists)
-        // Barcode and Numbers side by side, in the page's order.
+        // Barcode, Label and Numbers side by side, in the page's order.
         let barcode = app.buttons["Barcode: scan a packaged food"]
+        let label = app.buttons["Label: read a Nutrition Facts label from a photo"]
         let numbers = app.buttons["Numbers: enter the numbers myself"]
+        XCTAssertTrue(label.exists)
         XCTAssertTrue(numbers.exists)
+        XCTAssertEqual(barcode.frame.midY, label.frame.midY, accuracy: 1, "Barcode and Label are not in a row")
         XCTAssertEqual(barcode.frame.midY, numbers.frame.midY, accuracy: 1, "Barcode and Numbers are not in a row")
-        XCTAssertLessThan(barcode.frame.maxX, numbers.frame.minX, "Barcode is not before Numbers")
+        XCTAssertLessThan(barcode.frame.maxX, label.frame.minX, "Barcode is not before Label")
+        XCTAssertLessThan(label.frame.maxX, numbers.frame.minX, "Label is not before Numbers")
         XCTAssertEqual(parts.values.filter { app.buttons[$0].isSelected }.count, 1, "not one part of the day is pressed")
         XCTAssertFalse(app.staticTexts["saving-to-day"].exists, "a meal logged on today names its day")
 

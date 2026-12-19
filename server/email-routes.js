@@ -11,7 +11,7 @@
 // three were, among the signed-in routes; the 2 kb reader (tinyBody) is made in server/app.js. These
 // stay in server/app.js: the email tick, which looks each ask up and sends its email ("The email
 // tick" in server/app.js), with its timer, app.locals.stopMail and mailFlush; the asks for email and
-// their counts, which sign-up and account deletion use too; the reading of a link's token
+// their counts, which sign-up uses and account deletion clears; the reading of a link's token
 // (findMailToken), beside the making of one, which the tick does; the sign-in throttle;
 // confirmWithPassword, which changing the account's name uses too; and TAKEN_ADDRESS, which the error
 // handler uses too. The routes take what they use of these through ctx. server/mail.js is still the

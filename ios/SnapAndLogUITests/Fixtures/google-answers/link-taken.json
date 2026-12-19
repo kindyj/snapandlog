@@ -1,0 +1,4 @@
+{
+  "status": 409,
+  "body": {"error":"That Google account already opens a different account here, so it was not linked."}
+}

@@ -30,6 +30,12 @@ public struct User: Decodable, Equatable, Sendable {
     public let google: Google?
     /// The linked Apple account (issue #51), or nil, as it is from a server from before Sign in with Apple.
     public let apple: Apple?
+    /// Whether Google can be unlinked now: a Google account is linked and another way in works on this
+    /// server (`can_unlink_google`, `hasWayInBesidesGoogle` in server/app.js). Settings shows Unlink only
+    /// then, so it never offers what the server refuses (#351).
+    public var canUnlinkGoogle: Bool { canUnlinkGoogleSent ?? false }
+    /// As sent; nil from a server from before it said, which never offered Unlink in the app.
+    private let canUnlinkGoogleSent: Bool?
     /// The address the person gave for resetting the password (issue #5), or nil.
     public let email: Email?
     /// The newest of the person's consents to the collection of their health data (issue #260), or nil.
@@ -89,6 +95,7 @@ public struct User: Decodable, Equatable, Sendable {
         case shirtSize = "shirt_size"
         case shirtWeightLb = "shirt_weight_lb"
         case hasPassword = "has_password"
+        case canUnlinkGoogleSent = "can_unlink_google"
         case healthConsent = "health_consent"
         case needsConsent = "needs_consent"
         case aiNeedsEmail = "ai_needs_email"
@@ -153,8 +160,9 @@ public struct UserAnswer: Decodable, Equatable, Sendable {
 }
 
 /// The answer to signing in or up from the app (issue #281): POST /api/login and POST /api/register in
-/// server/account-routes.js, and from Sign in with Apple, POST /api/apple/signin and POST /api/apple/signup
-/// (#51) in server/provider-routes.js.
+/// server/account-routes.js, from Sign in with Apple, POST /api/apple/signin and POST /api/apple/signup
+/// (#51), and from Sign in with Google, POST /api/google/signin and POST /api/google/signup (#351), in
+/// server/provider-routes.js.
 /// The client reads it and keeps the token itself (`APIClient.signIn`); no screen sees it.
 public struct SignedIn: Decodable, Equatable, Sendable {
     public let user: User

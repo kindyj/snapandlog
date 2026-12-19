@@ -653,6 +653,134 @@ private func sentBody(_ request: URLRequest) -> String? {
     #expect(await server.sent.map { $0.url?.path } == ["/api/apple/signup", "/api/apple/signup"])
 }
 
+// ---- Sign in with Google in the app, linking and deleting with it (#351)
+
+@Test func aKnownGoogleAccountSignsInAndItsTokenIsKeptAsAPasswordSignInsIs() async throws {
+    let server = FakeServer([.status(200, ServerAnswers.googleSignedIn), .status(200, ServerAnswers.meGoogleOnly)])
+    let store = MemoryTokenStore()
+    let api = await client(server, store)
+
+    let result = try await api.signInWithGoogle(GoogleTokenBody(idToken: "fake:pat:\(ServerAnswers.googleNonceClaim)", nonce: "n.1"))
+    guard case .signedIn(let user) = result else {
+        Issue.record("not signed in: \(result)")
+        return
+    }
+    #expect(user.name == "Pat Google")
+    #expect(await api.isSignedIn)
+    #expect(store.token == ServerAnswers.token)
+    _ = try await api.me()
+
+    let sent = await server.sent
+    #expect(sent.map { $0.url?.path } == ["/api/google/signin", "/api/me"])
+    #expect(sent[0].httpMethod == "POST")
+    #expect(sentBody(sent[0]) == #"{"id_token":"fake:pat:\#(ServerAnswers.googleNonceClaim)","nonce":"n.1"}"#)
+    #expect(sent.map(bearer) == [nil, "Bearer \(ServerAnswers.token)"])
+}
+
+@Test func aGoogleAccountNobodyHasGivesTheSignUpAndKeepsNothing() async throws {
+    let server = FakeServer([.status(200, ServerAnswers.googleNeedsSignUp)])
+    let store = MemoryTokenStore()
+    let api = await client(server, store)
+
+    let result = try await api.signInWithGoogle(GoogleTokenBody(idToken: "t", nonce: "n"))
+    #expect(result == .needsSignUp(GoogleSignUpPending(
+        signupToken: "fWclnYnky4JGqH6jzIWGAddZmuOEAq6nzv7kBOOk0Ck", email: "pat@example.com", name: "Pat", expiresIn: 900
+    )))
+    #expect(await !api.isSignedIn)
+    #expect(store.saves == 0)
+}
+
+@Test func aGoogleSignInTheServerCouldNotCheckKeepsNothingAndEndsNothing() async throws {
+    let server = FakeServer([.status(401, ServerAnswers.googleFailed)])
+    let store = MemoryTokenStore(ServerAnswers.token)
+    let events = Events()
+    let api = await client(server, store, events: events)
+
+    let error = await #expect(throws: APIError.self) { try await api.signInWithGoogle(GoogleTokenBody(idToken: "t", nonce: "n")) }
+    #expect(error?.kind == .googleFailed)
+    // The session held before is still held.
+    #expect(await api.isSignedIn)
+    #expect(store.token == ServerAnswers.token)
+    #expect(await events.seen.isEmpty)
+}
+
+@Test func aGoogleSignUpKeepsItsTokenAndARefusalKeepsNothing() async throws {
+    let server = FakeServer([.status(410, ServerAnswers.googleSignUpExpired), .status(201, ServerAnswers.googleSignUpMade)])
+    let store = MemoryTokenStore()
+    let api = await client(server, store)
+    let form = GoogleSignUpBody(signupToken: "tok", name: "Pat Google", adult: true, healthConsent: true, consentVersion: "2026-12-06", familyCode: "pancakes")
+
+    let late = await #expect(throws: APIError.self) { try await api.signUpWithGoogle(form) }
+    #expect(late?.status == 410)
+    #expect(store.saves == 0)
+    let user = try await api.signUpWithGoogle(form)
+    #expect(user.google?.email == "pat@example.com")
+    #expect(store.token == ServerAnswers.token)
+    let sent = await server.sent
+    #expect(sent.map { $0.url?.path } == ["/api/google/signup", "/api/google/signup"])
+    #expect(sentBody(sent[1]) ==
+        #"{"adult":true,"consent_version":"2026-12-06","familyCode":"pancakes","health_consent":true,"name":"Pat Google","signup_token":"tok"}"#)
+}
+
+/// Linking from Settings: a Google sign-in the server could not check is said, and the session goes on;
+/// "Please sign in." still ends it, as for any request.
+@Test func aRefusedLinkEndsNothingUnlessTheSessionIsOver() async throws {
+    let server = FakeServer([
+        .status(200, ServerAnswers.linkNonce),
+        .status(401, ServerAnswers.googleFailed),
+        .status(409, ServerAnswers.linkTaken),
+        .status(200, ServerAnswers.linkedPassword),
+        .status(200, ServerAnswers.unlinkedPassword),
+        .status(401, ServerAnswers.pleaseSignIn),
+    ])
+    let store = MemoryTokenStore(ServerAnswers.token)
+    let events = Events()
+    let api = await client(server, store, events: events)
+    let link = try APIRequest.post("/api/me/google", json: GoogleTokenBody(idToken: "t", nonce: "n"))
+
+    _ = try await api.send(.post("/api/me/google/nonce"), as: GoogleNonce.self)
+    for kind in [APIError.Kind.googleFailed, .conflict] {
+        let error = await #expect(throws: APIError.self) { try await api.send(link, as: UserAnswer.self) }
+        #expect(error?.kind == kind)
+        #expect(await api.isSignedIn)
+    }
+    #expect(try await api.send(link, as: UserAnswer.self).user.canUnlinkGoogle)
+    #expect(try await api.send(.delete("/api/me/google"), as: UserAnswer.self).user.google == nil)
+    #expect(await events.seen.isEmpty)
+
+    let over = await #expect(throws: APIError.self) { try await api.send(link, as: UserAnswer.self) }
+    #expect(over?.kind == .notSignedIn)
+    #expect(await !api.isSignedIn)
+    #expect(await events.seen == [.sessionEnded])
+    #expect(await server.sent.map(bearer).allSatisfy { $0 == "Bearer \(ServerAnswers.token)" })
+}
+
+@Test func aRefusedGoogleDeletionEndsNothingAndADoneOneLetsGoOfTheToken() async throws {
+    let server = FakeServer([
+        .status(401, ServerAnswers.googleFailed),
+        .status(403, ServerAnswers.googleDeleteWrongAccount),
+        .status(200, ServerAnswers.deleted),
+    ])
+    let store = MemoryTokenStore(ServerAnswers.token)
+    let events = Events()
+    let api = await client(server, store, events: events)
+    let google = try APIRequest.post("/api/me/delete/google", json: GoogleTokenBody(idToken: "t", nonce: "n"))
+
+    for kind in [APIError.Kind.googleFailed, .refused] {
+        let error = await #expect(throws: APIError.self) { try await api.deleteAccount(google) }
+        #expect(error?.kind == kind)
+        #expect(await api.isSignedIn)
+        #expect(store.token == ServerAnswers.token)
+    }
+    try await api.deleteAccount(google)
+    #expect(await !api.isSignedIn)
+    #expect(store.token == nil)
+    #expect(await events.seen.isEmpty)
+    let sent = await server.sent
+    #expect(sent.map { $0.url?.path } == ["/api/me/delete/google", "/api/me/delete/google", "/api/me/delete/google"])
+    #expect(sentBody(sent[2]) == #"{"id_token":"t","nonce":"n"}"#)
+}
+
 // ---- making an account with a password, and "Forgot password?" (#31, A1)
 
 @Test func aPasswordSignUpKeepsItsTokenAsASignInDoesAndARefusalKeepsNothing() async throws {

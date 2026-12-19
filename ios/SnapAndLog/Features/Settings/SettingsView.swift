@@ -2,7 +2,7 @@ import SnapLogCore
 import SwiftUI
 
 /// Settings: who is signed in, the daily calorie goal (`GoalCard`), changing the account's name
-/// (`RenameCard`), signing out, deleting the account (`DeleteAccountCard`), the policies, the
+/// (`RenameCard`), Signing in (`SigningInCard`), signing out, deleting the account (`DeleteAccountCard`), the policies, the
 /// acknowledgements and the GS1 licence (`LicencesView`, from the button above the version), and the
 /// app's version. The rest of the website's Settings (`viewSettings` in public/app.js) comes in later
 /// units of #31. It sends nothing when it appears.
@@ -50,6 +50,7 @@ struct SettingsView: View {
                         GoalCard(user: user, atGoalWeight: goalAtWeight, busy: $busy, focus: $goalFocus, scroller: scroller)
                             .id(goalStarts)
                         RenameCard(user: user, busy: $busy)
+                        SigningInCard(user: user, busy: $busy)
                     }
                     // Signs out at once, whatever the network (`AppModel.signOut`).
                     WideButton("Sign out") {

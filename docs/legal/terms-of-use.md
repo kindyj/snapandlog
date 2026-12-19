@@ -1,6 +1,6 @@
 # Snap and Log terms of use
 
-Effective date: December 8, 2026
+Effective date: December 19, 2026
 
 ## Who you are agreeing with
 
@@ -72,7 +72,7 @@ The app can change, pause or stop. I do not promise it will always be available,
 
 ## Ending
 
-You can stop using the app and delete your account at any time, in Settings on the website, or in Settings in the iPhone app for an account with a password or one that signs in only with Apple. I may suspend or delete an account that breaks these terms or puts the app or other people at risk. When I can, I will tell you first and give you a chance to download your data.
+You can stop using the app and delete your account at any time, in Settings on the website or in the iPhone app. I may suspend or delete an account that breaks these terms or puts the app or other people at risk. When I can, I will tell you first and give you a chance to download your data.
 
 ## No warranty
 

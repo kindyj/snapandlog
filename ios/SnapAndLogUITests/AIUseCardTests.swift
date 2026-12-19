@@ -31,6 +31,7 @@ final class AIUseCardTests: ScreenshotTestCase {
         reach(estimates, app)
         let note = app.staticTexts["ai-use-note"]
         reach(note, app)
+        showTheCardsTitle(app)
         pause(1)
         snap("settings-ai-use-seat")
         XCTAssertTrue(app.staticTexts["AI estimates this month"].exists)
@@ -60,6 +61,7 @@ final class AIUseCardTests: ScreenshotTestCase {
         let fresh = waitFor { estimates.exists && estimates.label == "4 estimates, about $0.05 ($0.013 each on average)" }
         let unpriced = app.staticTexts["1 of them used a model with no known price and are not in the total."]
         reach(unpriced, app)
+        showTheCardsTitle(app)
         snap("settings-ai-use-unpriced")
         XCTAssertTrue(fresh, "the new answer is not shown: \(estimates.label)")
         XCTAssertFalse(busy.exists, "the failure is still said")
@@ -72,5 +74,20 @@ final class AIUseCardTests: ScreenshotTestCase {
             "something else was sent: \(asked)"
         )
         XCTAssertTrue(server.requests("GET", "/api/usage").allSatisfy { $0.header("Authorization") == "Bearer \(token)" })
+    }
+
+    // MARK: Helpers
+
+    /// Drags the page down a little at a time, slowly, until the card's title is clear of the strip over the
+    /// clock, so the picture shows the whole card: `reach` can leave its first lines under the strip.
+    @MainActor
+    private func showTheCardsTitle(_ app: XCUIApplication) {
+        let title = app.staticTexts["AI estimates this month"]
+        for _ in 0..<4 where title.frame.minY < 70 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(
+                forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                withVelocity: .slow, thenHoldForDuration: 0.2
+            )
+        }
     }
 }

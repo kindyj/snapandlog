@@ -26,7 +26,6 @@ struct FeedbackCard: View {
             Text(FeedbackForm.label)
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
             // `<textarea rows="4" maxlength="2000">`: four lines high, growing with what is typed.
             TextField(FeedbackForm.fieldName, text: $form.text, prompt: Text(FeedbackForm.placeholder), axis: .vertical)
                 .lineLimit(4...)

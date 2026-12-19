@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"label":{"is_label":false,"name":"","brand":"","serving_text":"","serving_amount":0,"serving_unit":"g","calories":0,"protein_g":0,"carbs_g":0,"fat_g":0,"notes":"The photo shows the front of a box, not its Nutrition Facts label."},"per_100":null}
+}

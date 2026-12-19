@@ -1,8 +1,11 @@
-/// "How much you ate": the amount card of `viewProduct` in public/app.js, with its words, as A7b and C4 of
-/// #31 build it. The arithmetic is `Serving`'s; this is what the card says and what "Add it" sends.
-///
-/// What C3 of #31 brings is left out: "Photograph the label" beside "Type the serving size".
+/// "How much you ate": the amount card of `viewProduct` in public/app.js, with its words, as A7b, C4 and C3
+/// of #31 build it. The arithmetic is `Serving`'s; this is what the card says and what "Add it" sends.
 public enum ProductAmount {
+    /// The screen's title: a scanned product's, or a food from a label with no barcode's.
+    public static func title(_ p: Product) -> String {
+        p.barcode == nil ? "Food from a label" : "Scanned food"
+    }
+
     /// The amount field's name.
     public static let amountLabel = "How much you ate"
     /// The unit list's name.
@@ -34,8 +37,12 @@ public enum ProductAmount {
 
     /// Under the serving line, whenever there is one: opens "Fix the numbers" (`ProductEditForm`).
     public static let typeTheServing = "Type the serving size"
+    /// Beside it, for a product with a barcode: opens the label screen for it (`LabelScreen.Why.noServing`).
+    public static let photographTheLabel = "Photograph the label"
     /// Under the card, for a product with a barcode: opens "Fix the numbers" too.
     public static let theseNumbersAreWrong = "These numbers are wrong"
+    /// Under the card instead, for a food from a label with no barcode: back to the label's form, as it was.
+    public static let checkTheNumbersAgain = "Check the numbers again"
 
     /// `addToDayText()`: "Add it to today", "Add it to yesterday", or "Add it to " and the day as Today
     /// names it (`dayName`, the page's `dayLabel`: "Mon, Dec 7").

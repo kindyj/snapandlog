@@ -1,9 +1,16 @@
 name: iOS
-# The iPhone app (issue #280): generate the Xcode project from ios/project.yml, build it, run the UI
-# tests in the iPhone simulator, and keep the screenshots they take as an artifact, each named as the
-# test named it. A macOS minute costs about ten Linux minutes, so this runs only when ios/ or this file
-# changes, or by hand, and a pull request can run only its own test classes.
-# docs/ios.md has the commands, how to fetch the screenshots, and what a run costs.
+# The iPhone app (issue #280): generate the Xcode project from ios/project.yml, build it once, run its
+# tests in the iPhone simulator split across parallel jobs, and keep the screenshots the UI tests take as
+# one artifact, each named as the test named it. A pull request can run only its own test classes. On a
+# public repository the standard macOS runner costs nothing, but each job waits minutes for its
+# simulator, and an account runs at most five macOS jobs at once, so this runs only when ios/ or this
+# file changes, or by hand. docs/ios.md has the commands, how to fetch the screenshots, and the timings.
+#
+#   plan (Linux): reads which tests to run and splits them into at most SHARDS_MAX shards
+#   warm (macOS): keeps a simulator's data folder, booted and settled, in the cache, when it is not there
+#   build (macOS): builds the app and its tests once, and hands the build products on
+#   test (macOS, one job per shard): runs its shard's tests in a simulator of its own
+#   simulator (Linux): one result for the whole run, the named-test check, and the screenshots
 on:
   push:
     branches: [main]
@@ -29,18 +36,249 @@ permissions:
 defaults:
   run:
     shell: bash
+env:
+  # Xcode 26.6 is the image's default; naming it keeps a later default from changing the build.
+  XCODE_APP: /Applications/Xcode_26.6.app
+  # The simulator the tests run on.
+  SIMULATOR: iPhone 17
 jobs:
-  simulator:
+  plan:
+    name: Choose the tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      named: ${{ steps.plan.outputs.named }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Choose the tests and split them into shards
+        # A pull request names its classes in a line of its description, "ios-tests: TodayTests" (several
+        # are separated by spaces, and Class/method names one test); by hand, the "tests" input. Without
+        # either, and on main, every test runs. The text comes in through env, never pasted into the
+        # script.
+        #
+        # The UI test methods are found by reading ios/SnapAndLogUITests: each "func test...()" belongs to
+        # the class or extension declared above it in its file. They are dealt out in turn to the shards,
+        # one shard for every TESTS_PER_SHARD tests or part of that, and at most SHARDS_MAX shards, so a
+        # class's slow tests are spread out. When every test runs, the last shard runs everything the others do not
+        # (-skip-testing), so a test this reading misses still runs there, with the unit tests
+        # (SnapAndLogTests). When tests are named, each shard runs only its own (-only-testing), and the
+        # first shard runs the unit tests too, since a filter leaves out every target it does not name.
+        # xcodebuild cannot run "a class except some of its methods": -only-testing takes precedence over
+        # -skip-testing (man xcodebuild).
+        id: plan
+        env:
+          DISPATCH_TESTS: ${{ inputs.tests }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          SHARDS_MAX: 4
+          TESTS_PER_SHARD: 3
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) wanted="$DISPATCH_TESTS" ;;
+            pull_request) wanted=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -n 's/^ios-tests:[[:space:]]*//p' | head -n 1) ;;
+            *) wanted="" ;;
+          esac
+          found=$(find ios/SnapAndLogUITests -name '*.swift' | LC_ALL=C sort | xargs awk '
+            FNR == 1 { type = "" }
+            /^[[:space:]]*([A-Za-z@]+[[:space:]]+)*(class|extension)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*/ {
+              match($0, /(class|extension)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*/)
+              word = substr($0, RSTART, RLENGTH)
+              sub(/^(class|extension)[[:space:]]+/, "", word)
+              if (word != "func" && word != "var" && word != "let") type = word
+            }
+            /^[[:space:]]*(@[A-Za-z]+[[:space:]]+)*((public|internal|open|override|final)[[:space:]]+)*func[[:space:]]+test[A-Za-z0-9_]*[[:space:]]*\([[:space:]]*\)/ {
+              match($0, /func[[:space:]]+test[A-Za-z0-9_]*/)
+              method = substr($0, RSTART, RLENGTH)
+              sub(/^func[[:space:]]+/, "", method)
+              if (type != "") print FILENAME "\t" type "/" method
+            }')
+          methods=$(printf '%s\n' "$found" | cut -f2)
+          echo "UI test methods found: $(printf '%s\n' "$methods" | grep -c . || true)"
+          # The guard on that reading: each file's count of "func test...(" outside comments, in any form,
+          # against the reading's. A method written in a form it does not read (an attribute such as
+          # nonisolated on the same line, say) would not run when its class is named, so a difference
+          # fails a run that names tests; when every test runs, the last shard runs it anyway.
+          loose=$(find ios/SnapAndLogUITests -name '*.swift' | LC_ALL=C sort | xargs awk '
+            { sub(/\/\/.*/, "") } /(^|[^A-Za-z0-9_])func[[:space:]]+test[A-Za-z0-9_]*[[:space:]]*\(/ { print FILENAME }' | uniq -c)
+          strict=$(printf '%s\n' "$found" | cut -f1 | grep . | uniq -c || true)
+          if [ "$loose" != "$strict" ]; then
+            echo "Test methods in each file, by a looser search:"; printf '%s\n' "$loose"
+            echo "Test methods in each file, as read:"; printf '%s\n' "$strict"
+            message="A file in ios/SnapAndLogUITests has a test method the reading of test methods does not find (the two counts above differ); change the method's form or the reading"
+            if [ -n "$wanted" ]; then echo "::error::$message"; exit 1; fi
+            echo "::warning::$message; the last shard still runs it"
+          fi
+          units=""
+          named=""
+          set -f # split $wanted on spaces, but expand no "*" in it against the files here
+          for name in $wanted; do
+            if ! [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)?$ ]]; then
+              echo "::error::ios-tests: \"$name\" is not a test class or Class/method"
+              exit 1
+            fi
+            class="${name%%/*}"
+            if ! grep -rEq --include='*.swift' "class[[:space:]]+$class([^A-Za-z0-9_]|$)" ios/SnapAndLogUITests; then
+              echo "::error::ios-tests: there is no class $class in ios/SnapAndLogUITests"
+              exit 1
+            fi
+            if [ "$name" = "$class" ]; then
+              # A class is run as its methods, so they can be spread out; one with none found is run whole.
+              found=$(printf '%s\n' "$methods" | grep -E "^$class/" || true)
+              units="$units ${found:-$class}"
+            else
+              units="$units $name"
+            fi
+            named="$named $name"
+          done
+          if [ -n "$wanted" ]; then
+            mode=named
+          else
+            mode=all
+            units="$methods"
+          fi
+          # Each test once: a method also named with its class runs with the class.
+          printf '%s\n' $units | awk 'NF && !seen[$0]++' > "$RUNNER_TEMP/units"
+          awk -F/ 'NF == 1 { whole[$1] = 1 } { line[NR] = $0; cls[NR] = $1; n = NR }
+            END { for (i = 1; i <= n; i++) if (!(index(line[i], "/") && whole[cls[i]])) print line[i] }' \
+            "$RUNNER_TEMP/units" > "$RUNNER_TEMP/units.kept"
+          count=$(grep -c . "$RUNNER_TEMP/units.kept" || true)
+          shards=$(( (count + TESTS_PER_SHARD - 1) / TESTS_PER_SHARD ))
+          [ "$shards" -gt "$SHARDS_MAX" ] && shards=$SHARDS_MAX
+          [ "$shards" -lt 1 ] && shards=1
+          matrix=$(jq -cRn --argjson shards "$shards" --arg mode "$mode" '
+            [inputs | select(length > 0)] as $units
+            | [range(0; $shards) | . as $s
+                | {shard: ($s + 1), of: $shards,
+                   tests: [$units | to_entries[] | select(.key % $shards == $s) | .value]}]
+            | ([.[0:-1][].tests[]]) as $elsewhere
+            | map(
+                if $mode == "all" and .shard == $shards then
+                  .only = [] | .skip = ($elsewhere | map("SnapAndLogUITests/" + .))
+                else
+                  .only = ((.tests | map("SnapAndLogUITests/" + .))
+                    + (if $mode == "named" and .shard == 1 then ["SnapAndLogTests"] else [] end))
+                  | .skip = []
+                end)
+            | {include: map({shard, of, tests: (.tests | join(" ")), only: (.only | join(" ")), skip: (.skip | join(" "))})}
+          ' "$RUNNER_TEMP/units.kept")
+          echo "Running: ${wanted:-every test}, in $shards shard(s)"
+          printf '%s\n' "$matrix" | jq -r '.include[] | "Shard \(.shard) of \(.of): \(.tests)\(if .skip != "" then " (and every test the other shards do not run, with the unit tests)" else "" end)"'
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "named=$named" >> "$GITHUB_OUTPUT"
+
+  warm:
+    # A simulator's first boot keeps the runner busy for minutes after it says it has booted: it migrates
+    # its data, then renders widgets and wallpapers and indexes, with a load average of several hundred on
+    # three cores, and the UI tests that run meanwhile crawl or time out in XCTest itself. This job boots
+    # one simulator, twice, waits for each boot to settle, and keeps its data folder in the Actions cache;
+    # each shard copies the folder into its own new simulator, so its boot is not a first one. The key
+    # names the runtime's build, the device type and CoreSimulator's version, so an image that changes one
+    # of them warms a new folder. Most runs find the folder there and end in seconds; one that makes it
+    # takes about half an hour, and the shards wait for it, since every run whose shards booted cold had
+    # tests fail on those timeouts. It waits for plan, so a refused name starts no macOS job. A run by hand
+    # on a branch other than main skips it: on a miss it would spend half an hour of a macOS runner making
+    # a folder only that branch could read. Its shards still read main's folder.
+    name: Warm the simulator
+    needs: plan
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
     runs-on: macos-26
-    timeout-minutes: 20
+    # Two boots of at most SETTLE_MAX_S each, the boots themselves (up to 4 minutes for a first one), the
+    # tar and the save: about 50 minutes at worst. Making the folder took 27 minutes on 2026-12-18.
+    timeout-minutes: 60
     env:
-      # Xcode 26.6 is the image's default; naming it keeps a later default from changing the build.
-      XCODE_APP: /Applications/Xcode_26.6.app
+      SETTLED_LOAD: 25
+      SETTLE_MAX_S: 1200
+    steps:
+      - &choose-simulator
+        name: Choose the simulator
+        id: simulator
+        # The device named in SIMULATOR on the newest iOS runtime no newer than the selected Xcode's SDK.
+        run: |
+          sudo xcode-select --switch "$XCODE_APP"
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          runtimes=$(xcrun simctl list -j runtimes available)
+          runtime=$(printf '%s' "$runtimes" | jq -r --arg sdk "$sdk" '
+            def v: split(".") | map(tonumber);
+            [.runtimes[] | select(.identifier | startswith("com.apple.CoreSimulator.SimRuntime.iOS-"))
+              | select((.version | v | .[0:2]) <= ($sdk | v | .[0:2]))]
+            | sort_by(.version | v) | last | .identifier // empty')
+          build=$(printf '%s' "$runtimes" | jq -r --arg id "$runtime" '.runtimes[] | select(.identifier == $id) | .buildversion')
+          type=$(xcrun simctl list -j devicetypes | jq -r --arg name "$SIMULATOR" '
+            .devicetypes[] | select(.name == $name) | .identifier' | head -n 1)
+          if [ -z "$runtime" ] || [ -z "$type" ]; then
+            echo "::error::No iOS runtime for SDK $sdk, or no device type named $SIMULATOR"
+            xcrun simctl list runtimes
+            exit 1
+          fi
+          if ! coresim=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" \
+            /Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/Info.plist); then
+            echo "::warning::CoreSimulator's version could not be read; the cache key leaves it out"
+            coresim=unknown
+          fi
+          echo "SDK $sdk; $SIMULATOR ($type) on $runtime ($build); CoreSimulator $coresim"
+          {
+            echo "runtime=$runtime"
+            echo "type=$type"
+            echo "key=ios-simulator-2-$type-$runtime-$build-coresimulator-$coresim"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: ${{ runner.temp }}/simulator-data.tar
+          key: ${{ steps.simulator.outputs.key }}
+          lookup-only: true
+      - name: Boot a new simulator twice, letting it settle each time
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        env:
+          RUNTIME: ${{ steps.simulator.outputs.runtime }}
+          TYPE: ${{ steps.simulator.outputs.type }}
+        # The first boot migrates the simulator's data and sets up its apps. The second starts the work
+        # held back until then: copied after one boot only, the folder set mediaanalysisd going at two
+        # cores for three minutes at the start of every shard. Each boot waits until the one-minute load
+        # average is under SETTLED_LOAD four readings in a row, 15 s apart. A boot that has not settled
+        # SETTLE_MAX_S after it began fails the job, and nothing is saved: a folder kept mid-burst would
+        # carry the burst into every shard until the key changes. The next run tries again.
+        run: |
+          udid=$(xcrun simctl create "$SIMULATOR" "$TYPE" "$RUNTIME")
+          settle() {
+            start=$(date +%s)
+            xcrun simctl bootstatus "$udid" -b > /dev/null
+            echo "Boot $1: booted in $(( $(date +%s) - start )) s"
+            calm=0
+            while [ "$(( $(date +%s) - start ))" -lt "$SETTLE_MAX_S" ] && [ "$calm" -lt 4 ]; do
+              sleep 15
+              load=$(sysctl -n vm.loadavg | awk '{ print $2 }')
+              echo "$(( $(date +%s) - start )) s: load $load; busiest: $(ps -Ao pcpu=,comm= -r | awk 'NR <= 3' | sed -E 's|^ *([0-9.]+) +(.*/)?([^/]*)$|\3 \1|' | paste -sd ',' -)"
+              if awk -v l="$load" -v max="$SETTLED_LOAD" 'BEGIN { exit !(l < max) }'; then calm=$((calm + 1)); else calm=0; fi
+            done
+            xcrun simctl shutdown "$udid"
+            if [ "$calm" -lt 4 ]; then
+              echo "::error::Boot $1 had not settled after $SETTLE_MAX_S s (load average under $SETTLED_LOAD four readings in a row); the folder is not kept"
+              exit 1
+            fi
+          }
+          settle 1
+          settle 2
+          tar -cf "$RUNNER_TEMP/simulator-data.tar" -C "$HOME/Library/Developer/CoreSimulator/Devices/$udid" data
+          ls -l "$RUNNER_TEMP/simulator-data.tar"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: ${{ runner.temp }}/simulator-data.tar
+          key: ${{ steps.simulator.outputs.key }}
+
+  build:
+    name: Build
+    needs: plan
+    runs-on: macos-26
+    timeout-minutes: 10
+    env:
       XCODEGEN_VERSION: 2.49.0
       # sha256 of xcodegen.zip from the release page, the same as GitHub's published digest.
       XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
-      # arm64: each simulator also matches as x86_64 (Rosetta), and xcodebuild warns and takes the first.
-      DESTINATION: platform=iOS Simulator,arch=arm64,name=iPhone 17,OS=latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,101 +299,133 @@ jobs:
       - name: Generate the Xcode project
         working-directory: ios
         run: xcodegen generate
-      - name: Choose the tests
-        # A pull request names its classes in a line of its description, "ios-tests: TodayTests" (several
-        # are separated by spaces); by hand, the "tests" input. Without either, and on main, every test
-        # runs. With either, the unit tests (SnapAndLogTests, under a second) run as well, since a filter
-        # leaves out every target it does not name. The text comes in through env, never pasted into the
-        # script.
-        id: filter
-        env:
-          DISPATCH_TESTS: ${{ inputs.tests }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: |
-          case "$GITHUB_EVENT_NAME" in
-            workflow_dispatch) wanted="$DISPATCH_TESTS" ;;
-            pull_request) wanted=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -n 's/^ios-tests:[[:space:]]*//p' | head -n 1) ;;
-            *) wanted="" ;;
-          esac
-          only=""
-          named=""
-          set -f # split $wanted on spaces, but expand no "*" in it against the files here
-          for name in $wanted; do
-            if ! [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)?$ ]]; then
-              echo "::error::ios-tests: \"$name\" is not a test class or Class/method"
-              exit 1
-            fi
-            class="${name%%/*}"
-            if ! grep -rEq --include='*.swift' "class[[:space:]]+$class([^A-Za-z0-9_]|$)" ios/SnapAndLogUITests; then
-              echo "::error::ios-tests: there is no class $class in ios/SnapAndLogUITests"
-              exit 1
-            fi
-            only="$only -only-testing:SnapAndLogUITests/$name"
-            named="$named $name"
-          done
-          if [ -n "$only" ]; then
-            only="-only-testing:SnapAndLogTests$only"
-          fi
-          echo "Running: ${wanted:-every test}"
-          echo "only=$only" >> "$GITHUB_OUTPUT"
-          echo "named=$named" >> "$GITHUB_OUTPUT"
-      - name: Build the app and its UI test
+      - name: Build the app and its tests
         working-directory: ios
+        # For any simulator, so the build needs no simulator device: an image sometimes comes with none
+        # (actions/runner-images#12948). That destination names no architecture, so Debug builds x86_64
+        # as well (the app came out "x86_64 arm64"); ARCHS=arm64 builds only what the arm64 runners run.
         run: |
           xcodebuild build-for-testing -project SnapAndLog.xcodeproj -scheme SnapAndLog \
-            -destination "$DESTINATION" -derivedDataPath "$RUNNER_TEMP/DerivedData"
-      - name: Run the UI test in the simulator
+            -destination "generic/platform=iOS Simulator" ARCHS=arm64 \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData"
+      - name: Pack the build products
+        # Build/Products holds the app, the test runner, both test bundles and the .xctestrun file that
+        # test-without-building reads. The .xctestrun names each bundle by a path relative to its own
+        # folder (__TESTROOT__), so the folder can move. It goes as one tar: an artifact keeps no file
+        # permissions (actions/upload-artifact's README), and an app's executable needs its own.
+        run: |
+          cd "$RUNNER_TEMP/DerivedData/Build"
+          ls -l Products Products/*
+          lipo -archs Products/Debug-iphonesimulator/SnapAndLog.app/SnapAndLog
+          for f in Products/*.xctestrun; do plutil -p "$f"; done
+          tar -cf "$RUNNER_TEMP/ios-build-products.tar" Products
+          du -sh Products "$RUNNER_TEMP/ios-build-products.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-build-products
+          path: ${{ runner.temp }}/ios-build-products.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    name: Tests ${{ matrix.shard }} of ${{ matrix.of }}
+    # After warm, so a run that has to make the folder uses it; whatever warm's result, though: skipped
+    # (a run by hand off main) or failed, the shards still run, booting cold if no folder is in the cache.
+    needs: [plan, build, warm]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result == 'success' }}
+    runs-on: macos-26
+    # A shard took 12 to 21 minutes on 2026-12-18 (docs/ios.md, "Time limits"), and the same shard's time
+    # varied by half from run to run; the steps' own limits below stop a hung boot or test sooner.
+    timeout-minutes: 35
+    strategy:
+      # Every shard runs to its end, so one failure does not hide another.
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      ONLY: ${{ matrix.only }}
+      SKIP: ${{ matrix.skip }}
+      # What the shard keeps for the last job, in a folder named for the shard ("ios-shard-<n>" below).
+      SHARD_NAME: ios-shard-${{ matrix.shard }}
+    steps:
+      - *choose-simulator
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/simulator-data.tar
+          key: ${{ steps.simulator.outputs.key }}
+      - name: Start the simulator
+        # A new simulator of its own, never one the image made: an image sometimes comes with none
+        # (actions/runner-images#12948). With the warmed data folder from the cache ("Warm the simulator"
+        # above), its boot is not a first one. It boots in the background while the build products come
+        # down.
+        env:
+          RUNTIME: ${{ steps.simulator.outputs.runtime }}
+          TYPE: ${{ steps.simulator.outputs.type }}
+          WARM: ${{ needs.warm.result }}
+        run: |
+          uptime
+          udid=$(xcrun simctl create "$SIMULATOR" "$TYPE" "$RUNTIME")
+          if [ -f "$RUNNER_TEMP/simulator-data.tar" ]; then
+            tar -xf "$RUNNER_TEMP/simulator-data.tar" -C "$HOME/Library/Developer/CoreSimulator/Devices/$udid"
+            echo "$udid starts from the warmed data folder"
+          else
+            echo "::warning::No warmed data folder in the cache (Warm the simulator: $WARM), so this simulator boots for the first time. Its first boot keeps the runner busy for 10 to 15 minutes, and early tests may fail on XCTest's own timeouts (\"Failed to get screenshot\", kAXErrorIPCTimeout): see \"What used the processor\" at the end of this job, and docs/ios.md."
+          fi
+          echo "SIMULATOR_ID=$udid" >> "$GITHUB_ENV"
+          date +%s > "$RUNNER_TEMP/boot-started"
+          # "Wait for the simulator" waits for boot.status, which holds bootstatus's exit status.
+          nohup bash -c 'xcrun simctl bootstatus "$1" -b > "$2/boot.log" 2>&1; echo $? > "$2/boot.status"' \
+            boot "$udid" "$RUNNER_TEMP" > /dev/null 2>&1 &
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-build-products
+          path: ${{ runner.temp }}
+      - name: Unpack the build products
+        run: |
+          mkdir -p "$RUNNER_TEMP/DerivedData/Build"
+          tar -xf "$RUNNER_TEMP/ios-build-products.tar" -C "$RUNNER_TEMP/DerivedData/Build"
+          set -- "$RUNNER_TEMP"/DerivedData/Build/Products/*.xctestrun
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "::error::Expected one .xctestrun in the build products, found: $*"
+            exit 1
+          fi
+          echo "XCTESTRUN=$1" >> "$GITHUB_ENV"
+      - name: Wait for the simulator
+        timeout-minutes: 10
+        run: |
+          until [ -s "$RUNNER_TEMP/boot.status" ]; do sleep 2; done
+          cat "$RUNNER_TEMP/boot.log"
+          echo "Booted $(( $(date +%s) - $(cat "$RUNNER_TEMP/boot-started") )) s after it was started"
+          uptime
+          exit "$(cat "$RUNNER_TEMP/boot.status")"
+      - name: Run the tests in the simulator
         id: test
-        working-directory: ios
-        env:
-          ONLY: ${{ steps.filter.outputs.only }}
+        timeout-minutes: 25
         run: |
-          # $ONLY is unquoted on purpose: one -only-testing: argument per word. The filter step allowed
-          # only names of letters, digits, "_" and one "/".
-          xcodebuild test-without-building -project SnapAndLog.xcodeproj -scheme SnapAndLog \
-            -destination "$DESTINATION" -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            -resultBundlePath "$RUNNER_TEMP/SnapAndLog.xcresult" $ONLY
-      - name: Check each named test ran
-        # xcodebuild runs nothing, and passes, for an -only-testing: name that matches no test, such as a
-        # class outside the UI test target or a method misspelt. So each name on the ios-tests: line must
-        # have run at least one test, passed or failed; skipped does not count. The result bundle's test
-        # tree is read with `xcresulttool get test-results tests` (Xcode 16 and later): each test is a
-        # node of nodeType "Test Case" under its class's "Test Suite", with nodeIdentifier
-        # "Class/method()" and a result. The help and the tree are printed for when that changes.
-        if: ${{ !cancelled() && steps.filter.outputs.named != '' && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
-        env:
-          NAMED: ${{ steps.filter.outputs.named }}
+          args=()
+          set -f # the plan allowed only names of letters, digits, "_" and "/"
+          for id in $ONLY; do args+=("-only-testing:$id"); done
+          for id in $SKIP; do args+=("-skip-testing:$id"); done
+          echo "Arguments: ${args[*]:-none, every test}"
+          xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
+            -destination "platform=iOS Simulator,arch=arm64,id=$SIMULATOR_ID" \
+            -resultBundlePath "$RUNNER_TEMP/SnapAndLog.xcresult" ${args[@]+"${args[@]}"}
+      - name: List the tests that ran
+        # The result bundle's test tree, read with `xcresulttool get test-results tests` (Xcode 16 and
+        # later): each test is a node of nodeType "Test Case" under its class's "Test Suite", with
+        # nodeIdentifier "Class/method()" and a result. The last job reads it for "Check each named test
+        # ran". The help and each test are printed for when that changes.
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         run: |
-          tree="$RUNNER_TEMP/tests.json"
+          mkdir -p "$RUNNER_TEMP/shard/$SHARD_NAME"
           xcrun xcresulttool get test-results tests --help
-          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/SnapAndLog.xcresult" > "$tree"
-          jq -c '.. | objects | select(.nodeType == "Test Case") | {nodeIdentifier, name, result}' "$tree"
-          missing=0
-          set -f
-          for name in $NAMED; do
-            class="${name%%/*}"
-            method=""
-            [ "$name" != "$class" ] && method="${name#*/}"
-            ran=$(jq --arg class "$class" --arg method "$method" '
-              def wanted: $method == "" or .name == $method or (.name // "" | startswith($method + "("));
-              [ (.. | objects | select(.nodeType == "Test Suite" and .name == $class)
-                  | .. | objects | select(.nodeType == "Test Case" and wanted)),
-                (.. | objects | select(.nodeType == "Test Case"
-                  and (.nodeIdentifier // "" | startswith($class + "/" + $method)))) ]
-              | map(select(.result != null and .result != "Skipped")) | unique | length' "$tree")
-            echo "$name: $ran test(s) ran"
-            if [ "$ran" -eq 0 ]; then
-              echo "::error::ios-tests: $name ran no test"
-              missing=1
-            fi
-          done
-          exit "$missing"
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/SnapAndLog.xcresult" > "$RUNNER_TEMP/shard/$SHARD_NAME/tests.json"
+          jq -c '.. | objects | select(.nodeType == "Test Case") | {nodeIdentifier, result, duration}' "$RUNNER_TEMP/shard/$SHARD_NAME/tests.json"
       - name: Take the screenshots out of the result bundle
         # Also when a test failed: its screenshot then shows what was on screen instead.
         if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         run: |
           out="$RUNNER_TEMP/attachments"
-          shots="$RUNNER_TEMP/screenshot"
+          shots="$RUNNER_TEMP/shard/$SHARD_NAME/screenshot"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/SnapAndLog.xcresult" --output-path "$out"
           mkdir -p "$shots"
           if [ -f "$out/manifest.json" ]; then
@@ -184,16 +454,130 @@ jobs:
             file "$f"
             sips -g pixelWidth -g pixelHeight "$f"
           done
+      - name: What used the processor
+        # The processes that used the most processor time in this job, the simulator's marked "sim:",
+        # with the load average. A first boot, or a daemon in the simulator, can take two of the three
+        # cores for minutes and slow every test; this says which.
+        if: ${{ always() }}
+        run: |
+          uptime
+          ps -Ao time=,comm= | awk '{
+              t = $1; sub(/^ *[^ ]+ +/, ""); n = split(t, p, ":"); s = 0
+              for (i = 1; i <= n; i++) s = s * 60 + p[i]
+              sim = ($0 ~ /RuntimeRoot/) ? "sim:" : ""; sub(/.*\//, "")
+              printf "%8.0f s  %s%s\n", s, sim, $0
+            }' | sort -rn | awk 'NR <= 15'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # The shard's screenshots and its list of tests, for the last job, inside a folder named for the
+        # shard. A shard of tests that launch no app (HarnessTests) has no screenshot.
         if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        with:
+          name: ios-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() && steps.test.outcome == 'failure' }}
+        with:
+          name: ios-xcresult-${{ matrix.shard }}
+          path: ${{ runner.temp }}/SnapAndLog.xcresult/
+          retention-days: 7
+
+  simulator:
+    # One result for the run, under the job name the single job had: it fails unless the plan, the build
+    # and every shard succeeded, so a shard that failed, timed out or never ran turns it red.
+    name: simulator
+    needs: [plan, build, test]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        # Each shard's artifact holds one folder named for the shard, so merged they make
+        # shards/ios-shard-<n>/ however many there are. Unmerged, download-artifact puts several artifacts
+        # each in a folder of its name, but a lone one straight into the path, so a run of one shard
+        # found no screenshot.
+        if: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}
+        with:
+          pattern: ios-shard-*
+          path: ${{ runner.temp }}/shards
+          merge-multiple: true
+      - name: Put the screenshots together
+        # Into one folder, as ios-screenshot. A name is unique across the run; one kept twice gets "-2".
+        if: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}
+        run: |
+          shots="$RUNNER_TEMP/screenshot"
+          mkdir -p "$shots"
+          for f in "$RUNNER_TEMP"/shards/ios-shard-*/screenshot/*.png; do
+            [ -e "$f" ] || continue
+            name=$(basename "$f" .png)
+            target="$shots/$name.png"
+            n=2
+            while [ -e "$target" ]; do
+              target="$shots/$name-$n.png"
+              n=$((n + 1))
+            done
+            if [ "$target" != "$shots/$name.png" ]; then
+              echo "::warning::Two screenshots are named $name; this one is kept as $(basename "$target")"
+            fi
+            cp "$f" "$target"
+          done
+          echo "$(ls "$shots" | wc -l) screenshots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}
         with:
           name: ios-screenshot
           path: ${{ runner.temp }}/screenshot/
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ failure() && steps.test.outcome == 'failure' }}
-        with:
-          name: ios-xcresult
-          path: ${{ runner.temp }}/SnapAndLog.xcresult/
-          retention-days: 7
+      - name: How long each test took
+        if: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}
+        run: |
+          for f in "$RUNNER_TEMP"/shards/ios-shard-*/tests.json; do
+            [ -e "$f" ] || continue
+            shard=$(basename "$(dirname "$f")")
+            jq -r --arg shard "$shard" '.. | objects | select(.nodeType == "Test Case")
+              | [$shard, .nodeIdentifier, .result, (.duration // "")] | @tsv' "$f"
+          done
+      - name: Check each named test ran
+        # xcodebuild runs nothing, and passes, for an -only-testing: name that matches no test, such as a
+        # class outside the UI test target or a method misspelt. So each name on the ios-tests: line must
+        # have run at least one test, passed or failed, in some shard; skipped does not count.
+        if: ${{ needs.plan.outputs.named != '' && (needs.test.result == 'success' || needs.test.result == 'failure') }}
+        env:
+          NAMED: ${{ needs.plan.outputs.named }}
+        run: |
+          tree="$RUNNER_TEMP/tests.json"
+          jq -s . "$RUNNER_TEMP"/shards/ios-shard-*/tests.json > "$tree"
+          missing=0
+          set -f
+          for name in $NAMED; do
+            class="${name%%/*}"
+            method=""
+            [ "$name" != "$class" ] && method="${name#*/}"
+            ran=$(jq --arg class "$class" --arg method "$method" '
+              def wanted: $method == "" or .name == $method or (.name // "" | startswith($method + "("));
+              [ (.. | objects | select(.nodeType == "Test Suite" and .name == $class)
+                  | .. | objects | select(.nodeType == "Test Case" and wanted)),
+                (.. | objects | select(.nodeType == "Test Case"
+                  and (.nodeIdentifier // "" | startswith($class + "/" + $method)))) ]
+              | map(select(.result != null and .result != "Skipped")) | unique | length' "$tree")
+            echo "$name: $ran test(s) ran"
+            if [ "$ran" -eq 0 ]; then
+              echo "::error::ios-tests: $name ran no test"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: The result
+        if: ${{ always() }}
+        env:
+          PLAN: ${{ needs.plan.result }}
+          BUILD: ${{ needs.build.result }}
+          TESTS: ${{ needs.test.result }}
+        run: |
+          echo "Choose the tests: $PLAN; build: $BUILD; tests: $TESTS"
+          if [ "$PLAN" != success ] || [ "$BUILD" != success ] || [ "$TESTS" != success ]; then
+            echo "::error::The iOS run did not succeed: choose the tests $PLAN, build $BUILD, tests $TESTS"
+            exit 1
+          fi

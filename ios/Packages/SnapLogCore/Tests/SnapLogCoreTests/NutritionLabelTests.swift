@@ -147,7 +147,7 @@ private func notKnown(_ code: String, _ status: Int, _ body: String) throws -> B
 
 // ---- the form
 
-@Test func theFormsWordsAreThePages() {
+@Test func theLabelFormsWordsAreThePages() {
     #expect([
         LabelForm.title, LabelForm.checkLine, LabelForm.nameLabel, LabelForm.namePlaceholder, LabelForm.brandLabel, LabelForm.printedLabel,
         LabelForm.printedPlaceholder, LabelForm.amountLabel, LabelForm.unitLabel, LabelForm.units[0].label, LabelForm.units[1].label,
@@ -156,8 +156,8 @@ private func notKnown(_ code: String, _ status: Int, _ body: String) throws -> B
     ] == LabelPage.formWords)
     #expect(LabelForm.units.map(\.value) == ["g", "ml"])
     let blank = LabelForm()
-    #expect([blank.name, blank.brand, blank.servingText, blank.servingAmount, blank.calories, blank.protein, blank.carbs, blank.fat, blank.notes]
-        .allSatisfy(\.isEmpty))
+    let fields = [blank.name, blank.brand, blank.servingText, blank.servingAmount, blank.calories, blank.protein, blank.carbs, blank.fat, blank.notes]
+    #expect(fields == Array(repeating: "", count: 9))
     #expect(blank.servingUnit == "g")
 }
 

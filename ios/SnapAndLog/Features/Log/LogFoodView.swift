@@ -20,7 +20,7 @@ import UIKit
 ///   day, or this screen left open overnight), the screen says which day (`SavingToDay`).
 ///
 /// Barcode opens "Scan a barcode" over this screen, for this day and the part of the day pressed here
-/// (`BarcodeView`). Not here yet: Label and Again (the page's other ways without the AI).
+/// (`BarcodeView`), and Again "Log a meal again" (`AgainListView`). Not here yet: Label.
 struct LogFoodView: View {
     /// The day the meal goes on: the one Today showed.
     let day: String
@@ -28,6 +28,8 @@ struct LogFoodView: View {
     let openEditor: (MealDraft) -> Void
     /// Opens "Scan a barcode" over this screen, for this part of the day.
     let openBarcode: (String?) -> Void
+    /// Opens "Log a meal again" over this screen, for this part of the day.
+    let openAgain: (String?) -> Void
 
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -54,11 +56,15 @@ struct LogFoodView: View {
 
     /// `slot` is the part of the day pressed on the way in ("+ Add" on a part), or nil for the one the
     /// clock says (`beginEntry` in public/app.js).
-    init(day: String, slot: String?, openEditor: @escaping (MealDraft) -> Void, openBarcode: @escaping (String?) -> Void) {
+    init(
+        day: String, slot: String?, openEditor: @escaping (MealDraft) -> Void, openBarcode: @escaping (String?) -> Void,
+        openAgain: @escaping (String?) -> Void
+    ) {
         self.day = day
         _slot = State(initialValue: slot ?? Slots.slotForTime(Date()))
         self.openEditor = openEditor
         self.openBarcode = openBarcode
+        self.openAgain = openAgain
     }
 
     private var offer: LogFood.AI {
@@ -300,10 +306,17 @@ struct LogFoodView: View {
         }
     }
 
-    /// The ways to log without the AI: Barcode, then Numbers (the page also has Label and Again).
+    /// The ways to log without the AI: Barcode, Again, then Numbers (the page also has Label).
     @ViewBuilder private var routes: some View {
         WideButton("Barcode") { barcode() }
             .accessibilityLabel("Barcode: scan a packaged food")
+        // "Again": the list of past meals over this screen, which keeps its photo and words for Back.
+        WideButton(Again.againButton) {
+            guard busy == nil else { return }
+            focus = nil
+            openAgain(slot)
+        }
+        .accessibilityLabel(Again.againLabel)
         WideButton("Numbers") { numbers() }
             .accessibilityLabel("Numbers: enter the numbers myself")
     }

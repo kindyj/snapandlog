@@ -45,7 +45,7 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["Take or choose a photo"].waitForExistence(timeout: 5) || app.buttons["photo-pick"].label.hasPrefix("Take or choose a photo"), "Remove did not take the photo away")
         XCTAssertFalse(app.images["log-photo"].exists)
 
-        // Barcode and Numbers, in a row if they fit and one under the other if not.
+        // Barcode, Again and Numbers, in a row if they fit and one under the other if not.
         reach(app.buttons["Numbers: enter the numbers myself"], app)
         pause(1)
         snap("log-routes-larger-text")
@@ -383,8 +383,7 @@ final class LogTests: ScreenshotTestCase {
         snap("log-ai-locked")
         XCTAssertTrue(locked, "the locked notice was not shown")
         XCTAssertTrue(app.staticTexts["The AI is not on for this account yet"].exists)
-        // Only what the app can do: it has no logging a past meal again yet.
-        XCTAssertTrue(app.staticTexts["Meanwhile you can log by barcode or by typing the numbers."].exists)
+        XCTAssertTrue(app.staticTexts["Meanwhile you can log by barcode, by typing the numbers, or by logging a past meal again."].exists)
         XCTAssertFalse(app.buttons["Estimate with AI"].exists)
         XCTAssertFalse(app.buttons["photo-pick"].exists)
         XCTAssertTrue(app.buttons["Numbers: enter the numbers myself"].exists)
@@ -412,7 +411,7 @@ final class LogTests: ScreenshotTestCase {
         let comeBack = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You have used all 10 of today's AI uses. More come on "))
         XCTAssertTrue(comeBack.firstMatch.exists, "when the uses come back is not said")
         XCTAssertFalse(comeBack.firstMatch.label.contains("{date}"), comeBack.firstMatch.label)
-        XCTAssertTrue(app.staticTexts["Meanwhile you can log by barcode or by typing the numbers."].exists)
+        XCTAssertTrue(app.staticTexts["Meanwhile you can log by barcode, by typing the numbers, or by logging a past meal again."].exists)
         XCTAssertFalse(app.buttons["Estimate with AI"].exists)
         let pressed = try XCTUnwrap(parts.first { app.buttons[$0.value].isSelected }?.key, "no part of the day is pressed")
 

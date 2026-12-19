@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"product":{"barcode":"0051500255162","name":"Creamy Peanut Butter","brand":"Jif","kcal_100g":600,"protein_100g":22,"carbs_100g":22,"fat_100g":50,"serving_g":30,"serving_text":"2 tbsp (32 g)","unit":"g","source":"edit","origin":"off","mine":true}}
+}

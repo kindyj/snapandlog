@@ -48,13 +48,15 @@ private func failure(_ status: Int, _ body: String) -> APIError {
     var invisible = FeedbackForm()
     invisible.text = "\u{200B}"
     #expect(invisible.send() == FeedbackBody(message: "\u{200B}"))
-    #expect(try failure(400, ServerAnswers.feedbackBlank).message == "Write a message first.")
+    #expect(failure(400, ServerAnswers.feedbackBlank).message == "Write a message first.")
 }
 
 @Test func aMessageIsSentAsTypedAndOnceTakenTheFieldEmptiesWithTheThanks() throws {
     var form = FeedbackForm()
     form.text = "  The barcode button is hard to find.\n"
-    let body = try #require(form.send())
+    // Called first: #require would make the call on an immutable copy of the form.
+    let sent = form.send()
+    let body = try #require(sent)
     #expect(try json(body) == #"{"message":"  The barcode button is hard to find.\n"}"#, "not as typed")
     #expect(form.error == nil)
     form.wasSent()

@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "body": {"error":"That is not an email address. Fix it, or leave it out."}
+}

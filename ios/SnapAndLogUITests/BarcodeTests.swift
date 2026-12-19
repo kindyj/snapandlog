@@ -196,7 +196,8 @@ final class BarcodeTests: ScreenshotTestCase {
         ])
     }
 
-    /// The amount screen. A product with no serving starts empty, in grams, and says so. Peanut butter
+    /// The amount screen. A product with no serving starts empty, in grams, and says so once the AI, asked
+    /// for one, has none (ProductExtrasTests has a guess). Peanut butter
     /// starts at one serving; the field selects what it holds when tapped, so "2" replaces it; a change of
     /// unit converts the amount; emptied, Add sends nothing and puts the cursor in the field; a refusal is
     /// said in the card; added, Today comes back and loads the day again. Each step's words and numbers,
@@ -210,18 +211,21 @@ final class BarcodeTests: ScreenshotTestCase {
             "POST", "/api/meals",
             try .fixture("meal-day-full.json", scenario: answers), try .fixture("POST api_meals.json", scenario: answers)
         )
+        server.answer(
+            "POST", "/api/foods/barcode/0044000001247/serving-guess", try .fixture("guess-none.json", scenario: "product-answers")
+        )
         let app = launchApp(server, token: token)
 
         openTheScanScreen(app)
         lookUp("0044000001247", app)
         let oats = app.navigationBars["Scanned food"].waitForExistence(timeout: 10)
+        let line = app.staticTexts["amount-serving"]
+        let noServing = "No serving size is known for this product, so there is no amount to start from. Type how much you ate, or give the serving size from the package."
+        let said = waitFor { line.exists && line.label == noServing }
         pause(1)
         snap("barcode-amount-no-serving")
         XCTAssertTrue(oats, "the product with no serving was not shown")
-        XCTAssertEqual(
-            app.staticTexts["amount-serving"].label,
-            "No serving size is known for this product, so there is no amount to start from. Type how much you ate."
-        )
+        XCTAssertTrue(said, "not said: \(noServing)")
         XCTAssertEqual(app.staticTexts["amount-kcal"].label, "Enter how much you ate.")
         XCTAssertTrue(unitShown("Grams", app), "a product with no serving did not start in grams")
         backToTheLogScreen(from: "Scanned food", app)
@@ -292,8 +296,8 @@ final class BarcodeTests: ScreenshotTestCase {
         }
         XCTAssertEqual(sent(server), [
             "GET /api/me 200", "GET /api/days/\(today) 200",
-            "GET /api/foods/barcode/0044000001247 200", "GET /api/foods/barcode/051500255162 200",
-            "POST /api/meals 429", "POST /api/meals 201", "GET /api/days/\(today) 200",
+            "GET /api/foods/barcode/0044000001247 200", "POST /api/foods/barcode/0044000001247/serving-guess 200",
+            "GET /api/foods/barcode/051500255162 200", "POST /api/meals 429", "POST /api/meals 201", "GET /api/days/\(today) 200",
         ])
     }
 

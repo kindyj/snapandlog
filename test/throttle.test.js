@@ -7,6 +7,7 @@ import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
 import { makeOriginCheck } from "../server/origin.js";
 import { bareAddress, clientAddress, createThrottle } from "../server/throttle.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -29,9 +30,7 @@ async function site(run) {
     db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null,
     readLabel: fakeLabelReader, familyCode: "pancakes", secureCookies: true, now: () => time, signupsPerDay: 1000, signupsPerVisitor: 1000,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   const send = async (url, body, { peer, visitor, forwardedFirst } = {}) => {
     const headers = { "Content-Type": "application/json" };
     if (peer) headers["X-Forwarded-For"] = forwardedFirst ? `${forwardedFirst}, ${peer}` : peer;

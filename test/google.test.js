@@ -7,6 +7,7 @@ import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { sha } from "../server/auth.js";
 import { deleteAccountRows, openDb, setAdmins } from "../server/db.js";
 import { GoogleError, fakeGoogle, makeGoogle, pkceChallenge } from "../server/google.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -97,9 +98,7 @@ async function ownApp(options, run) {
     db: own, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", google, publicUrl: "https://app.example", signupsPerDay: 1000, signupsPerVisitor: 1000, ...options,
   });
-  const s = await new Promise((resolve) => {
-    const x = app.listen(0, "127.0.0.1", () => resolve(x));
-  });
+  const s = await listenOn(app);
   const realBase = base;
   base = `http://127.0.0.1:${s.address().port}`;
   const quiet = console.error;
@@ -361,9 +360,7 @@ test("on an https site every sign-in cookie is Secure, HttpOnly and SameSite=Lax
     db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null,
     readLabel: fakeLabelReader, familyCode: "pancakes", google: fakeGoogle, publicUrl: "https://app.example", secureCookies: true,
   });
-  const secure = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const secure = await listenOn(app);
   try {
     const at = `http://127.0.0.1:${secure.address().port}`;
     const start = await fetch(`${at}/auth/google`, { redirect: "manual" });
@@ -412,9 +409,7 @@ test("with no Google client there is no Google sign-in", async () => {
     db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null,
     readLabel: fakeLabelReader, familyCode: "pancakes",
   });
-  const plain = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const plain = await listenOn(app);
   try {
     const at = `http://127.0.0.1:${plain.address().port}`;
     assert.deepEqual(await (await fetch(`${at}/api/config`)).json(), { google: false, google_app: false, apple: false, mail: false, signup: "invite", consent: HEALTH_CONSENT });
@@ -567,9 +562,7 @@ test("a Google sign-up is counted where deleting the account does not take it ba
     db: own, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", google, publicUrl: "https://app.example", signupsPerDay: 1, signupsPerVisitor: 5,
   });
-  const s = await new Promise((resolve) => {
-    const x = app.listen(0, "127.0.0.1", () => resolve(x));
-  });
+  const s = await listenOn(app);
   const realBase = base;
   base = `http://127.0.0.1:${s.address().port}`;
   try {
@@ -594,9 +587,7 @@ test("with no PUBLIC_URL, a deletion starts only from the address the request ca
     db: own, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", google: fakeGoogle,
   });
-  const s = await new Promise((resolve) => {
-    const x = app.listen(0, "127.0.0.1", () => resolve(x));
-  });
+  const s = await listenOn(app);
   try {
     const at = `http://127.0.0.1:${s.address().port}`;
     // A signed-in account with only Google, made straight in the database.
@@ -861,9 +852,7 @@ test("the second half of a Google sign-up is capped too, by the day and by the v
       db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null,
       readLabel: fakeLabelReader, familyCode: "pancakes", google, publicUrl: "https://app.example", ...options,
     });
-    const s = await new Promise((resolve) => {
-      const x = own.listen(0, "127.0.0.1", () => resolve(x));
-    });
+    const s = await listenOn(own);
     base = `http://127.0.0.1:${s.address().port}`;
     try {
       await run();

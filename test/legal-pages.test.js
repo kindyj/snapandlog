@@ -10,6 +10,7 @@ import { LEGAL_PAGES, inline, legalPage, markdownToHtml, placeholdersIn } from "
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
+import { listenOn } from "./serve.js";
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -106,9 +107,7 @@ test("the pages are served at their addresses, under a policy for a stylesheet a
   const app = createApp({
     db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     for (const entry of LEGAL_PAGES) {

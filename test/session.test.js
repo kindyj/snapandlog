@@ -7,6 +7,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { sha } from "../server/auth.js";
 import { openDb } from "../server/db.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -20,9 +21,7 @@ async function site(secure, run, limits = {}) {
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", secureCookies: secure, signupsPerDay: 1000, signupsPerVisitor: 1000, limits,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   let made = 0;
   /** One request, with exactly the cookies given. Answers the status, the body and every Set-Cookie line. */

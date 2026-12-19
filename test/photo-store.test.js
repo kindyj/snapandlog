@@ -12,6 +12,7 @@ import { PHOTO_TOTALS, openDb, photoTag } from "../server/db.js";
 import { makePhotoClearer } from "../server/photo-clear.js";
 import { makePhotoMover } from "../server/photo-move.js";
 import { CHECK_NAME, PHOTO_NAME, RENEW_MOST_MS, checkPhotoStore, makePhotoCleaner, makePhotoStore, newPhotoName, parseList } from "../server/photos.js";
+import { listenOn } from "./serve.js";
 
 // Meal photos kept in Azure Blob Storage (issue #138): the store (server/photos.js), its clean-up,
 // and every path a photo takes through the app, each with the photo in the database (no store, as
@@ -169,9 +170,7 @@ async function site({ store = true, limits = {}, db = openDb(":memory:"), cleane
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => clock, limits,
     photoStore, photoCleaner: { pauseMs: 0, ...cleaner },
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   async function person(name) {
     const reg = await fetch(`${base}/api/register`, {

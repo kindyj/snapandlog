@@ -105,12 +105,13 @@ struct LogFoodView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 4)
             // The page's `.routes` row, in its order: one row where the four fit, else two by two (not
-            // three and one), as the page puts them on a phone, else one under the other.
+            // three and one), as the page puts them on a phone, else one under the other. Fitting means
+            // every word on one line at an equal width (`EqualWidthRow`).
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { barcodeRoute; labelRoute; againRoute; numbersRoute }
+                EqualWidthRow { barcodeRoute; labelRoute; againRoute; numbersRoute }
                 VStack(spacing: 12) {
-                    HStack(spacing: 8) { barcodeRoute; labelRoute }
-                    HStack(spacing: 8) { againRoute; numbersRoute }
+                    EqualWidthRow { barcodeRoute; labelRoute }
+                    EqualWidthRow { againRoute; numbersRoute }
                 }
                 VStack(spacing: 12) { barcodeRoute; labelRoute; againRoute; numbersRoute }
             }

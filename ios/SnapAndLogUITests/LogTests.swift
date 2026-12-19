@@ -51,14 +51,10 @@ final class LogTests: ScreenshotTestCase {
         reach(numbers, app)
         pause(1)
         snap("log-routes-larger-text")
-        let barcode = app.buttons["Barcode: scan a packaged food"]
-        let label = app.buttons["Label: read a Nutrition Facts label from a photo"]
-        let again = app.buttons["Again: log a past meal again"]
-        XCTAssertEqual(barcode.frame.midY, label.frame.midY, accuracy: 1, "Barcode and Label are not in a row")
-        XCTAssertEqual(again.frame.midY, numbers.frame.midY, accuracy: 1, "Again and Numbers are not in a row")
-        XCTAssertLessThan(barcode.frame.maxY, again.frame.minY, "Again and Numbers are not under Barcode and Label")
-        XCTAssertLessThan(barcode.frame.maxX, label.frame.minX, "Barcode is not before Label")
-        XCTAssertLessThan(again.frame.maxX, numbers.frame.minX, "Again is not before Numbers")
+        twoByTwo(
+            app.buttons["Barcode: scan a packaged food"], app.buttons["Label: read a Nutrition Facts label from a photo"],
+            app.buttons["Again: log a past meal again"], numbers
+        )
     }
 
     /// The weight row at the accessibility sizes (#365): the field and the unit menu stack, and the box
@@ -113,6 +109,21 @@ final class LogTests: ScreenshotTestCase {
         }
     }
 
+    /// The Log screen's four ways two by two: Barcode and Label in a row, over Again and Numbers in a row, of
+    /// one width each, so every word has its line ("Numbers" was broken over two in a row of four).
+    @MainActor
+    private func twoByTwo(_ barcode: XCUIElement, _ label: XCUIElement, _ again: XCUIElement, _ numbers: XCUIElement) {
+        XCTAssertEqual(barcode.frame.midY, label.frame.midY, accuracy: 1, "Barcode and Label are not in a row")
+        XCTAssertEqual(again.frame.midY, numbers.frame.midY, accuracy: 1, "Again and Numbers are not in a row")
+        XCTAssertLessThan(barcode.frame.maxY, again.frame.minY, "Again and Numbers are not under Barcode and Label")
+        XCTAssertLessThan(barcode.frame.maxX, label.frame.minX, "Barcode is not before Label")
+        XCTAssertLessThan(again.frame.maxX, numbers.frame.minX, "Again is not before Numbers")
+        XCTAssertEqual(barcode.frame.minX, again.frame.minX, accuracy: 1, "Barcode and Again do not line up")
+        for button in [label, again, numbers] {
+            XCTAssertEqual(button.frame.width, barcode.frame.width, accuracy: 1, "\(button.label) is not as wide as Barcode")
+        }
+    }
+
     /// Scrolls in small slow drags until `element` can be tapped, clear of the bar at the foot, or the page
     /// stops moving (its end: the element then stays where it is). At the largest text size the page's
     /// window is short, and `reach`'s full swipes jump over the element and back.
@@ -156,7 +167,8 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(app.navigationBars["Log a food"].exists)
         XCTAssertTrue(app.staticTexts["3 of 3 free AI uses left this month."].exists, "what is left is not said")
         XCTAssertTrue(app.buttons["photo-pick"].exists)
-        // Barcode, Label, Again and Numbers side by side, in the page's order.
+        // Barcode, Label, Again and Numbers, in the page's order. On this phone the four do not fit one
+        // row with every word on one line, so two by two, as the page puts them on a phone.
         let barcode = app.buttons["Barcode: scan a packaged food"]
         let label = app.buttons["Label: read a Nutrition Facts label from a photo"]
         let again = app.buttons["Again: log a past meal again"]
@@ -164,12 +176,7 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(label.exists)
         XCTAssertTrue(again.exists)
         XCTAssertTrue(numbers.exists)
-        XCTAssertEqual(barcode.frame.midY, label.frame.midY, accuracy: 1, "Barcode and Label are not in a row")
-        XCTAssertEqual(barcode.frame.midY, again.frame.midY, accuracy: 1, "Barcode and Again are not in a row")
-        XCTAssertEqual(barcode.frame.midY, numbers.frame.midY, accuracy: 1, "Barcode and Numbers are not in a row")
-        XCTAssertLessThan(barcode.frame.maxX, label.frame.minX, "Barcode is not before Label")
-        XCTAssertLessThan(label.frame.maxX, again.frame.minX, "Label is not before Again")
-        XCTAssertLessThan(again.frame.maxX, numbers.frame.minX, "Again is not before Numbers")
+        twoByTwo(barcode, label, again, numbers)
         XCTAssertEqual(parts.values.filter { app.buttons[$0].isSelected }.count, 1, "not one part of the day is pressed")
         XCTAssertFalse(app.staticTexts["saving-to-day"].exists, "a meal logged on today names its day")
 

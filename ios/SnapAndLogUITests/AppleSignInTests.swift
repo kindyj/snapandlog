@@ -37,7 +37,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         XCTAssertTrue(apple.isHittable, "the Apple button cannot be reached without scrolling")
         XCTAssertLessThanOrEqual(apple.frame.maxY, app.windows.firstMatch.frame.maxY)
         checkTheSize(apple, app)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "No account yet? Continue with Apple")).firstMatch.exists)
+        XCTAssertTrue(app.buttons["Create a new account"].exists, "there is no way to make an account with a password")
         XCTAssertNil(server.requests("GET", "/api/config").first?.header("Authorization"), "the config was asked for with a token")
 
         // Apple's sheet fails.
@@ -223,7 +223,8 @@ final class AppleSignInTests: ScreenshotTestCase {
         XCTAssertTrue(server.requests.filter { $0.path != "/api/days/\(today)" }.allSatisfy { $0.header("Authorization") == nil })
     }
 
-    /// A server without Sign in with Apple: no button, and the words of before.
+    /// A server without Sign in with Apple: no button, and still a way to make an account with a password.
+    /// No email either, so no "Forgot password?".
     @MainActor
     func testWithAppleOffThereIsNoButton() throws {
         let server = try startServer(answers)
@@ -236,7 +237,8 @@ final class AppleSignInTests: ScreenshotTestCase {
         snap("apple-off")
         XCTAssertFalse(app.buttons["apple-sign-in"].exists, "the Apple button shows with Apple off")
         XCTAssertFalse(app.staticTexts["or"].exists)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "No account yet? Create one at")).firstMatch.exists)
+        XCTAssertTrue(app.buttons["Create a new account"].exists, "there is no way to make an account with a password")
+        XCTAssertFalse(app.buttons["Forgot password?"].exists, "Forgot password? shows on a server that sends no email")
         XCTAssertEqual(sent(server), ["GET /api/config 200"])
     }
 

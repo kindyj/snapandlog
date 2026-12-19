@@ -1,0 +1,4 @@
+{
+  "status": 429,
+  "body": {"error":"A lot of emails have been asked for from your network in the last hour. Try again in an hour."}
+}

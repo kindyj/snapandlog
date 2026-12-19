@@ -37,7 +37,8 @@ struct TodayView: View {
     /// The server's answer for `day`; nil while it loads.
     @State private var answer: DayAnswer?
     @State private var error: String?
-    /// What Today says after a save (`state.notice`): the photos taken off to make room.
+    /// What Today says after a save (`state.notice`): the photos taken off to make room; or after a
+    /// sign-up with an email address, where its link went (`AppModel.startNotice`).
     @State private var notice: String?
     /// The screens over Today: none, the Log screen (and "Scan a barcode" over it), or the editor.
     @State private var path: [Route] = []
@@ -122,6 +123,10 @@ struct TodayView: View {
             }
         }
         .task(id: day) { await load() }
+        // After a sign-up with an email address: where its link went, as the page says it on Today.
+        .onAppear {
+            if let said = model.takeStartNotice() { notice = said }
+        }
         // Back from the Log screen or the editor, saved, deleted or not: the day again, as the page's
         // `go("today")` loads it.
         .onChange(of: path) { before, now in

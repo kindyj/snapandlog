@@ -2,37 +2,53 @@ import AuthenticationServices
 import SnapLogCore
 import SwiftUI
 
-/// Signing in: with a name and password, the sign-in half of `viewAuth` in public/app.js, with its
-/// words; and, when the server has it on (`/api/config`'s `apple`), with Apple (issue #51), which also
-/// makes an account: an Apple account nobody here has goes on to "Finish signing up"
-/// (`AppleSignUpView`). Creating an account with a password, Google and "Forgot password?" are on the
-/// website only (#31).
+/// Signing in and making an account: `viewAuth` in public/app.js, its sign-in and "Create a new account"
+/// halves, with their words, and its "Forgot password?" (`ForgotPasswordView`), #31 A1. A name and a
+/// password sign in. Making an account asks a name and a password of 8 or more characters, an optional
+/// email address while the server can send email, the invite code unless sign-up is open, and the two
+/// boxes, the consent in the server's own words and version (`/api/config`), never words kept in the
+/// app. When the server has it on (`/api/config`'s `apple`), Apple signs in too, and makes an account: an
+/// Apple account nobody here has goes on to "Finish signing up" (`AppleSignUpView`). Google is on the
+/// website only: its button goes beside Apple's (`providers`).
 ///
-/// What a failure says is the server's own message: "Wrong name or password.", the throttle's 429 with
-/// its wait ("Too many wrong tries for that name. Wait 4 seconds and try again.", "Too many tries. Wait
-/// 15 minutes."), the busy 503, an Apple sign-in it could not check, or "No connection to the server.".
-/// Closing Apple's sheet says nothing.
+/// What is typed is kept from one half to the other, as the page keeps it in `state`. What a failure
+/// says is the server's own message: "Wrong name or password.", the throttle's 429 with its wait ("Too
+/// many wrong tries for that name. Wait 4 seconds and try again.", "Too many tries. Wait 15 minutes."),
+/// the busy 503, a refusal of the sign-up ("That name is taken.", "That invite code is not right."), an
+/// Apple sign-in it could not check, or "No connection to the server.". What Safari says before the
+/// page sends anything (a password too short, an address that is not one) is said in its words
+/// (`PasswordSignUpForm.hold`). Closing Apple's sheet says nothing.
 struct SignInView: View {
+    /// Which of the page's `state.authMode` is shown.
+    private nonisolated enum Mode: Equatable {
+        case signIn, create, forgot
+    }
+
     @Environment(AppModel.self) private var model
     @Environment(\.authorizationController) private var authorizationController
     @Environment(\.scenePhase) private var scenePhase
-    @State private var name = ""
-    @State private var password = ""
+    @State private var mode = Mode.signIn
+    /// The name, the password, the address and the invite code as typed.
+    @State private var form = PasswordSignUpForm()
+    /// The two boxes and the consent shown beside them, from /api/config, kept from one half to the other
+    /// as the page keeps `state.authBoxes`.
+    @State private var boxes: ConsentForm?
     @State private var error: String?
     /// A failure of Sign in with Apple, said under its button.
     @State private var appleError: String?
     /// What the busy screen says, while something is under way.
     @State private var busy: String?
-    /// /api/config, once it has come: whether Apple's button shows, and what sign-up asks.
+    /// /api/config, once it has come: whether Apple's button shows, and what making an account asks.
     @State private var config: Config?
+    /// Why /api/config could not be had, shown only where it is needed: making an account.
+    @State private var configError: String?
     @State private var loadingConfig = false
     /// The sign-up an Apple sign-in began, while "Finish signing up" is shown.
     @State private var signUp: AppleSignUpPending?
     /// The given name Apple handed over, kept for a sign-up started again: Apple hands it over at the
     /// first authorization only.
     @State private var givenName: String?
-    @FocusState private var nameFocused: Bool
-    @FocusState private var passwordFocused: Bool
+    @FocusState private var focus: PasswordSignUpForm.Field?
 
     var body: some View {
         Group {
@@ -42,8 +58,10 @@ struct SignInView: View {
                     self.signUp = nil
                     appleError = message
                 }
+            } else if mode == .forgot {
+                ForgotPasswordView(apple: config?.apple == true) { show(.signIn) }
             } else {
-                signInPage
+                authPage
             }
         }
         .task { await loadConfig() }
@@ -56,7 +74,9 @@ struct SignInView: View {
         }
     }
 
-    private var signInPage: some View {
+    private var creating: Bool { mode == .create }
+
+    private var authPage: some View {
         Page {
             ScreenTitle("Snap and Log")
             if let goodbye = model.goodbye {
@@ -67,50 +87,19 @@ struct SignInView: View {
                 }
             }
             Card {
-                LabelledField(label: "Name") {
-                    // The content types are what Password AutoFill reads, as the page's autocomplete
-                    // attributes are for a browser.
-                    TextField("Name", text: $name, prompt: Text(""))
-                        // What VoiceOver says, the visible label above being hidden from it.
-                        .accessibilityLabel("Name")
-                        .textContentType(.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.next)
-                        .focused($nameFocused)
-                        .onSubmit { passwordFocused = true }
-                }
-                LabelledField(label: "Password") {
-                    SecureField("Password", text: $password, prompt: Text(""))
-                        .accessibilityLabel("Password")
-                        .textContentType(.password)
-                        .submitLabel(.go)
-                        .focused($passwordFocused)
-                        .onSubmit { signIn() }
-                }
-                if let shown = error ?? model.signInNote {
-                    ErrorLine(shown)
-                }
-                // Never disabled, as on the page: a dimmed button's words cannot be read.
-                PrimaryButton("Sign in") { signIn() }
-            }
-            if config?.apple == true {
-                Text("or")
-                    .font(.callout)
-                    .foregroundStyle(Theme.muted)
-                    .frame(maxWidth: .infinity)
-                AppleButton { continueWithApple() }
-                if let appleError {
-                    ErrorLine(appleError)
+                if creating, config == nil {
+                    configMissing
+                } else {
+                    fields
                 }
             }
-            Text(noAccountYet)
-                .font(.callout)
-                .foregroundStyle(Theme.muted)
-                .frame(maxWidth: .infinity)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            LegalLinks()
+            providers
+            LinkButton(creating ? "I already have an account" : "Create a new account") {
+                show(creating ? .signIn : .create)
+            }
+            if !creating {
+                LegalLinks()
+            }
         }
         .overlay {
             if let busy {
@@ -119,19 +108,168 @@ struct SignInView: View {
         }
     }
 
-    /// A LocalizedStringKey, so its link is read as Markdown.
-    private var noAccountYet: LocalizedStringKey {
-        config?.apple == true
-            ? "No account yet? Continue with Apple to make one here, or create one at [snapandlog.com](https://snapandlog.com)."
-            : "No account yet? Create one at [snapandlog.com](https://snapandlog.com), then sign in here."
+    @ViewBuilder private var fields: some View {
+        LabelledField(label: "Name") {
+            // The content types are what Password AutoFill reads, as the page's autocomplete attributes
+            // are for a browser.
+            TextField("Name", text: $form.name, prompt: Text(""))
+                // What VoiceOver says, the visible label above being hidden from it.
+                .accessibilityLabel("Name")
+                .textContentType(.username)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.next)
+                .focused($focus, equals: .name)
+                .onSubmit { focus = .password }
+        }
+        LabelledField(label: passwordLabel) {
+            SecureField("Password", text: $form.password, prompt: Text(""))
+                .accessibilityLabel(passwordLabel)
+                .textContentType(creating ? UITextContentType.newPassword : .password)
+                .submitLabel(creating ? .next : .go)
+                .focused($focus, equals: .password)
+                .onSubmit {
+                    if creating { focus = afterPassword } else { signIn() }
+                }
+        }
+        if creating, let config, let boxes {
+            signUpFields(config, boxes)
+        }
+        if let shown = error ?? model.signInNote {
+            ErrorLine(shown)
+        }
+        // Never disabled, as on the page: a dimmed button's words cannot be read.
+        PrimaryButton(creating ? "Create account" : "Sign in") {
+            if creating { create() } else { signIn() }
+        }
+        if !creating, config?.mail == true {
+            LinkButton("Forgot password?") { show(.forgot) }
+        }
+    }
+
+    private var passwordLabel: String { creating ? "Password (8 or more characters)" : "Password" }
+
+    /// What making an account asks beyond a name and password, in the page's order.
+    @ViewBuilder private func signUpFields(_ config: Config, _ boxes: ConsentForm) -> some View {
+        if PasswordSignUpForm.asksForTheEmail(config) {
+            LabelledField(label: "Email address (optional)") {
+                TextField("Email address (optional)", text: email, prompt: Text(""))
+                    .accessibilityLabel("Email address (optional)")
+                    .accessibilityIdentifier("signup-email")
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(PasswordSignUpForm.asksForTheCode(config) ? .next : .done)
+                    .focused($focus, equals: .email)
+                    .onSubmit { focus = PasswordSignUpForm.asksForTheCode(config) ? .code : nil }
+            }
+            Text(verbatim: PasswordSignUpForm.emailNote(config))
+                .font(.footnote)
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if PasswordSignUpForm.asksForTheCode(config) {
+            LabelledField(label: "Invite code") {
+                TextField("Invite code", text: $form.code, prompt: Text(""))
+                    .accessibilityLabel("Invite code")
+                    .accessibilityIdentifier("signup-code")
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($focus, equals: .code)
+            }
+        }
+        CheckBox("I am 18 or older.", isOn: adult, id: "signup-adult")
+        CheckBox(boxes.wording.text, isOn: consent, id: "signup-consent")
+        LegalLinks()
+    }
+
+    /// Making an account before /api/config has come: what it asks is not known yet.
+    @ViewBuilder private var configMissing: some View {
+        if let configError {
+            ErrorLine(configError)
+            WideButton("Try again") {
+                Task { await loadConfig() }
+            }
+        } else {
+            ProgressView()
+                .tint(Theme.brand)
+                .frame(maxWidth: .infinity, minHeight: 46)
+        }
+    }
+
+    /// The other ways to sign in and make an account, under the form: Apple's button when the server has
+    /// it on. Google's goes here too, once the app has it.
+    @ViewBuilder private var providers: some View {
+        if config?.apple == true {
+            Text("or")
+                .font(.callout)
+                .foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity)
+            AppleButton { continueWithApple() }
+            if creating, let config {
+                // As the page says under Google's button: what the sign-up after it asks.
+                Text(verbatim: PasswordSignUpForm.appleNote(askingForTheCode: PasswordSignUpForm.asksForTheCode(config)))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+            }
+            if let appleError {
+                ErrorLine(appleError)
+            }
+        }
+    }
+
+    /// The field after the password when making an account, as Return moves through the form.
+    private var afterPassword: PasswordSignUpForm.Field? {
+        guard let config else { return nil }
+        if PasswordSignUpForm.asksForTheEmail(config) { return .email }
+        return PasswordSignUpForm.asksForTheCode(config) ? .code : nil
+    }
+
+    /// The address as typed, kept to the page's `maxlength` (`EmailField.limited`).
+    private var email: Binding<String> {
+        Binding(get: { form.email }, set: { form.email = EmailField.limited($0) })
+    }
+
+    private var adult: Binding<Bool> {
+        Binding(get: { boxes?.adult ?? false }, set: { boxes?.adult = $0 })
+    }
+
+    private var consent: Binding<Bool> {
+        Binding(get: { boxes?.consent ?? false }, set: { boxes?.consent = $0 })
+    }
+
+    /// Signing in, making an account, or "Forgot password": what was said goes, as the page's
+    /// `state.error = ""`, and what was typed stays.
+    private func show(_ next: Mode) {
+        mode = next
+        error = nil
+        appleError = nil
+        model.clearSignInNote()
+        focus = nil
+        if next == .create, config == nil {
+            Task { await loadConfig() }
+        }
     }
 
     private func loadConfig() async {
         guard !loadingConfig else { return }
         loadingConfig = true
-        // A failure shows no Apple button and says nothing: signing in with a password needs no config.
-        if let fresh = try? await model.api.config() {
+        configError = nil
+        do {
+            let fresh = try await model.api.config()
             config = fresh
+            if boxes == nil {
+                boxes = ConsentForm(wording: fresh.consent)
+            }
+        } catch {
+            // Signing in shows no Apple button and says nothing: a password needs no config. Making an
+            // account says it, with "Try again".
+            configError = APIError.message(for: error)
         }
         loadingConfig = false
     }
@@ -140,19 +278,20 @@ struct SignInView: View {
         guard busy == nil else { return }
         // Both fields are `required` on the page: a browser sends nothing and puts the cursor in the
         // first empty one. So does this.
-        if name.isEmpty {
-            nameFocused = true
+        if form.name.isEmpty {
+            focus = .name
             return
         }
-        if password.isEmpty {
-            passwordFocused = true
+        if form.password.isEmpty {
+            focus = .password
             return
         }
         busy = "Signing in…"
         error = nil
         appleError = nil
-        nameFocused = false
-        passwordFocused = false
+        focus = nil
+        let name = form.name
+        let password = form.password
         Task {
             do {
                 try await model.signIn(name: name, password: password)
@@ -163,6 +302,62 @@ struct SignInView: View {
         }
     }
 
+    /// "Create account": POST /api/register, as the page's submit in register mode. Made, the account is
+    /// signed in, and Today says where the address's link went (`AppModel.signUp`).
+    private func create() {
+        guard busy == nil, let config, let boxes else { return }
+        let askCode = PasswordSignUpForm.asksForTheCode(config)
+        let withEmail = PasswordSignUpForm.asksForTheEmail(config)
+        // As Safari holds the page's form back: an empty `required` field puts the cursor in it, and a
+        // password too short or an address that is not one says so in Safari's words.
+        switch form.hold(askingForTheCode: askCode, withEmail: withEmail) {
+        case .empty(let field)?:
+            focus = field
+            return
+        case .say(let words, let field)?:
+            error = words
+            focus = field
+            return
+        case nil:
+            break
+        }
+        busy = "Signing in…"
+        error = nil
+        appleError = nil
+        focus = nil
+        let sent = form.body(boxes: boxes, askingForTheCode: askCode, withEmail: withEmail)
+        Task {
+            do {
+                // Kept going should the person switch apps: tried again, an account already made would
+                // only be refused as a name taken.
+                try await withTimeInTheBackground("Create the account") {
+                    try await model.signUp(sent)
+                }
+            } catch {
+                switch PasswordSignUpRefusal.from(error) {
+                case .show(let message):
+                    self.error = message
+                case .showAndCheckTheWording(let message):
+                    // The server's sentence for a new wording says to reload the page, which the app has
+                    // not got.
+                    let check = await checkTheWording()
+                    self.error = ConsentForm.afterConflict(message, check)
+                case .nothing:
+                    break
+                }
+            }
+            busy = nil
+        }
+    }
+
+    /// After a 409, which may say the consent's wording changed since it was shown: the config again, and
+    /// if the wording is new, its words are shown and its box is unticked, to be read and ticked again.
+    private func checkTheWording() async -> WordingCheck {
+        guard let fresh = try? await model.api.config() else { return .failed }
+        config = fresh
+        return boxes?.show(fresh.consent) == true ? .changed : .unchanged
+    }
+
     /// A nonce from the server, Apple's sheet with its claim, then the sign-in: an account here signs in;
     /// an Apple account nobody has goes on to "Finish signing up".
     private func continueWithApple() {
@@ -170,8 +365,7 @@ struct SignInView: View {
         busy = "Waiting for Apple…"
         error = nil
         appleError = nil
-        nameFocused = false
-        passwordFocused = false
+        focus = nil
         Task {
             do {
                 let nonce = try await model.api.appleNonce()

@@ -1,7 +1,8 @@
 // The helpers server/app.js and its routes share that need nothing of createApp (no app, database,
 // setting or clock): HttpError and parse, the day schemas, the rules for an account's name, a
-// sign-up's ad tag and an email address, the check of a photo's first bytes, the app's version
-// numbers, `many` (a number as a limit's message writes it), the messages for a write the disk
+// sign-up's ad tag and an email address, the check of a photo's first bytes and the photo the estimate
+// and the label read take (ImageDataUrl, with the API's limit on one, MAX_IMAGE_BASE64), the app's
+// version numbers, `many` (a number as a limit's message writes it), the messages for a write the disk
 // refused, and `strictContext`, which makes a name createApp's ctx does not hold throw. Nothing here
 // keeps state either: a module is evaluated once, so every app a process builds would share it.
 // This file imports nothing from server/app.js; server/app.js imports from it, and still exports
@@ -78,6 +79,12 @@ function bytesMatchType(dataUrl) {
   const head = Buffer.from(dataUrl.slice(start, start + 16), "base64");
   return Boolean(signature) && signature.every(([at, hex]) => head.subarray(at, at + hex.length / 2).toString("hex") === hex);
 }
+
+const ImageDataUrl = z
+  .string()
+  .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "That is not a photo.")
+  .refine(bytesMatchType, "That is not a photo.");
+const MAX_IMAGE_BASE64 = 5 * 1024 * 1024; // the API's per-image limit
 
 // The bidi controls: each reorders the text around it, so a name holding one could make the rest of
 // its row, or the next, read backwards (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069).
@@ -210,6 +217,6 @@ function strictContext(values) {
 }
 
 export {
-  BirthDate, Credentials, DISK_FULL, Day, HttpError, LooseDay, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES, appVersion,
-  bytesMatchType, many, parse, strictContext, versionBefore,
+  BirthDate, Credentials, DISK_FULL, Day, HttpError, ImageDataUrl, LooseDay, MAX_IMAGE_BASE64, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES,
+  appVersion, bytesMatchType, many, parse, strictContext, versionBefore,
 };

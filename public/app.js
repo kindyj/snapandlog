@@ -277,10 +277,10 @@ window.addEventListener("pageshow", () => versionWatch.check());
  * was held, an answer to a request sent before this is thrown away when it arrives (`accountEpoch`
  * in `api`). With none held (a page that was never signed in whose start-up check fails), nothing
  * is thrown away here: a request sent from the sign-in screen and still out (such as "Forgot
- * password?") keeps its answer. A sign-in or sign-up waits for the start-up check (`startCheck`),
- * so it is never out while that check fails, and moves the generation in any case
- * (`beginAccount`). A link from an email (`mailLink`) is kept: it names its own account, whoever
- * is signed in.
+ * password?") keeps its answer. A sign-in or creating an account waits for the start-up check
+ * (`startCheck`), so it is never out while that check fails, and either moves the generation in
+ * any case (`beginAccount`). A link from an email (`mailLink`) is kept: it names its own account,
+ * whoever is signed in.
  */
 function forgetAccountData() {
   if (state.user) accountEpoch += 1;
@@ -308,11 +308,11 @@ function beginAccount(user) {
   state.user = user;
 }
 /**
- * Settles when the start-up's `GET /api/me` has been answered or has failed. A sign-in or sign-up
- * waits for it before it sends: that answer may be a 401 that carries the server's removal of a
- * dead cookie (`Set-Cookie: sid=; Max-Age=0`), which the browser applies whenever it lands, so
- * landing after the sign-in's own cookie it would wipe the new session. Already settled when the
- * start-up code has not run (the tests) or is over.
+ * Settles when the start-up's `GET /api/me` has been answered or has failed. A sign-in or creating
+ * an account waits for it before it sends: that answer may be a 401 that carries the server's
+ * removal of a dead cookie (`Set-Cookie: sid=; Max-Age=0`), which the browser applies whenever it
+ * lands, so landing after the sign-in's own cookie it would wipe the new session. Already settled
+ * when the start-up code has not run (the tests) or is over.
  */
 let startCheck = Promise.resolve();
 let accountEpoch = 0; // moves when the page forgets an account it held, and when one signs in or up

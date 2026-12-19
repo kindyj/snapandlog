@@ -332,6 +332,67 @@ test("Lou's day, asked for once the start-up's /api/me said Lou, is thrown away 
   assert.equal(p.state.notice ?? null, null);
 });
 
+
+/** Signs Nia in from the sign-in screen as it is drawn now, answering the sign-in and her day. */
+async function signInNia(p) {
+  Object.assign(p.state, { authName: "Nia", authPassword: "nia's password" });
+  find(p.viewAuth(), (n) => n.tag === "form").attrs.onsubmit({ preventDefault() {} });
+  await settle();
+  const login = p.asked.at(-1);
+  assert.equal(login.url, "/api/login");
+  login.answer(200, { user: NIA });
+  await settled();
+  const day = p.asked.at(-1);
+  assert.equal(day.url, "/api/days/2026-12-06");
+  day.answer(200, NIA_DAY);
+  await settled();
+  assert.equal(p.state.user, NIA);
+}
+
+// Kept as it was before the sign-in began to wait, apart from the two cases (an `/api/me` answer
+// landing after a sign-in) that can no longer happen, which the tests above replace. Here the sign-in
+// is pressed after the start-up check has settled, while Lou's day is still out.
+for (const [held, lands] of [
+  ["Lou's day, asked for once its /api/me said Lou", (p) => p.asked[2].answer(200, { day: "2026-12-06", meals: [{ id: 3, name: "Lou's soup" }] })],
+]) {
+  test(`the start-up check landing after Nia has signed in leaves Nia signed in: ${held} (#272)`, async () => {
+    const p = page({ user: null }); // the page just loaded; the browser holds Lou's session
+    let started = false;
+    p.start().then(() => (started = true));
+    await settle();
+    assert.equal(p.asked[0].url, "/api/config");
+    p.asked[0].answer(200, { google: false });
+    await settled();
+    assert.equal(p.asked[1].url, "/api/me");
+    if (held.startsWith("Lou's day")) {
+      p.asked[1].answer(200, { user: LOU });
+      await settled();
+      assert.equal(p.asked[2].url, "/api/days/2026-12-06");
+    }
+    const sent = p.asked.length;
+    await signInNia(p);
+    lands(p);
+    await settled();
+    assert.equal(p.state.user, NIA, "Nia is still the one signed in");
+    assert.equal(p.state.dayData, NIA_DAY, "with her own day");
+    assert.equal(p.asked.length, sent + 2, "nothing more is asked after Nia's sign-in and her day");
+    assert.equal(p.state.error, "");
+    assert.equal(p.state.notice ?? null, null);
+    assert.equal(started, true, "the start-up is over");
+  });
+}
+
+test("the start-up's config is kept when the generation moves while it is out: it holds nothing of an account", async () => {
+  const p = page(); // Lou is held, so forgetting him moves the generation
+  p.start();
+  await settle();
+  assert.equal(p.asked[0].url, "/api/config");
+  p.forgetAccountData();
+  p.asked[0].answer(200, { google: true, mail: true });
+  await settled();
+  assert.deepEqual(p.state.config, { google: true, mail: true });
+});
+
 for (const [path, url, submit] of [
   ["signing in", "/api/login", (p) => {
     Object.assign(p.state, { authMode: "login", authName: "Nia", authPassword: "nia's password" });

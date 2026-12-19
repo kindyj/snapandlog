@@ -142,6 +142,16 @@ public actor APIClient {
         try await startSession(.post("/api/login", json: SignInBody(name: name, password: password)))
     }
 
+    /// POST /api/register (#31, A1): makes an account with a name and password and keeps its token, as
+    /// `signIn` keeps one. Throws as `signIn`: 400 for a box not ticked, an address that is not one or a
+    /// name that shows as blank, 403 for a wrong invite code, 409 for a name taken or a consent's wording
+    /// changed, 429 when the day's sign-ups are full.
+    public func signUp(_ body: PasswordSignUpBody) async throws -> PasswordSignedUp {
+        let (data, status) = try await sessionAnswer(.post("/api/register", json: body))
+        let answer = try keepSession(data, status: status)
+        return PasswordSignedUp(user: answer.user, emailSent: answer.emailSent)
+    }
+
     /// POST /api/apple/signin (issue #51): an Apple account an account here has is signed in, and its
     /// token kept, exactly as `signIn` keeps one; one nobody has gives the sign-up to finish
     /// (`signUpWithApple`), and keeps nothing. Throws as `signIn`. A 401 here is `appleFailed` (the token
@@ -151,7 +161,7 @@ public actor APIClient {
         if let pending = try? JSONDecoder().decode(AppleSignUpPending.self, from: data) {
             return .needsSignUp(pending)
         }
-        return .signedIn(try keepSession(data, status: status))
+        return .signedIn(try keepSession(data, status: status).user)
     }
 
     /// POST /api/apple/signup: makes the account for an Apple sign-in nobody had, and keeps its token,
@@ -252,7 +262,7 @@ public actor APIClient {
     /// no other answer is read before the client holds the new session.
     private func startSession(_ request: APIRequest) async throws -> User {
         let (data, status) = try await sessionAnswer(request)
-        return try keepSession(data, status: status)
+        return try keepSession(data, status: status).user
     }
 
     /// The body and status of a sign-in's or sign-up's success, sent with the token held. A failure is
@@ -272,8 +282,8 @@ public actor APIClient {
     }
 
     /// Reads `{user, token}` and holds the new session from now on. Called with nothing awaited since the
-    /// answer came (`startSession`, `signInWithApple`).
-    private func keepSession(_ data: Data, status: Int) throws -> User {
+    /// answer came (`startSession`, `signInWithApple`, `signUp`).
+    private func keepSession(_ data: Data, status: Int) throws -> SignedIn {
         guard let answer = try? JSONDecoder().decode(SignedIn.self, from: data) else {
             throw APIError.unreadable(status: status)
         }
@@ -282,7 +292,7 @@ public actor APIClient {
         // A store that refuses the token still leaves this launch signed in; the next launch asks the
         // person to sign in again.
         try? tokens.save(answer.token)
-        return answer.user
+        return answer
     }
 
     /// Forgets the token held. An answer still out for it is thrown away when it comes (`StaleAnswer`).

@@ -68,7 +68,7 @@ The iPhone app is native Swift (SwiftUI), built with no Mac (Josh, 2026-12-06, #
   | `Photo.forAI`, `Photo.thumbnail`, `Photo.pixelSize` | the two `toJpeg` calls in `addPhoto`, and `toJpeg`'s canvas size |
   | `Photo.dataURL` | `canvas.toDataURL("image/jpeg", quality)`'s text |
   | `Photo.thumbURL` | `thumbUrl` |
-  | `Photo.problem(aiPhoto:field:)`, `Photo.problem(thumb:)` | `ImageDataUrl`, `MAX_IMAGE_BASE64` and `Meal.thumb` in `server/app.js`, and `bytesMatchType` in `server/app-helpers.js`, in the server's words |
+  | `Photo.problem(aiPhoto:field:)`, `Photo.problem(thumb:)` | `Meal.thumb` in `server/app.js`, and `ImageDataUrl`, `MAX_IMAGE_BASE64` and `bytesMatchType` in `server/app-helpers.js`, in the server's words |
   | `JS.encodeURIComponent` (in `JavaScriptURIEncode.swift`) | `encodeURIComponent` |
   | `AccountName.limited` | the name field's `maxlength="30"` |
   | `AppleSignUpForm` (`missing`, `body`, `asksForTheCode`) | `viewSignup`'s `required` fields, its body and `askCode`; the name is not required for Apple (#336) |
@@ -83,7 +83,7 @@ The iPhone app is native Swift (SwiftUI), built with no Mac (Josh, 2026-12-06, #
   | `ProductInfo.productName`, `sourceText`, `creditParts`, `creditSource`, `credit`, `per100Problem`, `productProblem` | the same names; `credit` is what `foodCredit` draws |
   | `ProductInfo.per100Line` | the "Per 100 g" line of `viewProduct` and `viewQuestion` |
   | `JS.toFixed` | `Number.prototype.toFixed` |
-  | `Product`, `ServingGuess` | `productOut` and `guessFor` in `server/app.js` |
+  | `Product`, `ServingGuess` | `productOut` and `guessFor` in `server/barcode-routes.js` |
   | `WeightsAnswer`, `WeighIn`, `WeightSummary` | `loadWeights`'s reading of GET /api/weights, and `weightReport` in `server/plan.js` |
   | `WeightsAnswer.waist`, `shirt`, `specialDates`; `WaistPair`, `ShirtPair`, `SpecialDate` | `state.waist`, `state.shirt` and `state.specialDates` from GET /api/weights (`waistProjection` and `shirtProjection` in `server/plan.js`) |
   | `NumberField.check` (`fromVisible`, `isNumber`, `offTheStep`), `NumberField.weight`, `NumberField.waist` | what Safari checks of a required number field before the form's `save` runs, from WebKit's source: `logRow`'s weight and the size forms' weight (`min="20" max="1500" step="0.1"`), and the waist (`min="20" max="100" step="0.5"`) |

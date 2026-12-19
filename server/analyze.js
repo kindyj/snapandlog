@@ -4,7 +4,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 
 // The longest text a reply may put in front of the person. Names and titles are what
-// POST /api/meals and PUT /api/foods/barcode accept (Item, Meal and ProductEdit in app.js);
+// POST /api/meals and PUT /api/foods/barcode accept (Item and Meal in app.js, ProductEdit in barcode-routes.js);
 // the notes are only shown, never saved. The schemas tell the model these limits in words
 // only: the SDK sends a zod .max() as description text, not as a rule the API enforces, and
 // checks it after the reply is paid for. So a reply is cut to fit after it is read (the
@@ -598,7 +598,7 @@ function fitEstimate(e) {
 }
 
 // No food holds more than 900 kcal in 100 g, or more than 100 g of protein, carbs or fat:
-// the limits a product's numbers are saved with (ProductEdit in app.js).
+// the limits a product's numbers are saved with (ProductEdit in barcode-routes.js).
 const KCAL_100_MAX = 900;
 const GRAMS_100_MAX = 100;
 // The largest serving a product is saved with (serving_g in ProductEdit).

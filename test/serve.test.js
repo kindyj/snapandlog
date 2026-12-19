@@ -5,11 +5,14 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import express from "express";
 
-// Issue #27: a test that throws before it closes its server must end its file with the failure
-// shown, and not leave the file's process running. Each case writes a small test file that starts a
-// server through `listenOn` (test/serve.js), fails on purpose, and runs it with `node --test` as a
-// child process under a time limit.
+// kindyj/snapandlog#27: a test that throws before it closes its server must end its file with the
+// failure shown, and not leave the file's process running. The first two tests write small test files
+// to a temp folder, start a server in them through `listenOn` (test/serve.js), and run each with
+// `node --test` as a child process under a time limit: one fails an assertion on purpose, one fails a
+// request and then a second test, and one passes. The last two tests call `listenOn` directly: that it
+// binds 127.0.0.1 only, and that it rejects when listening fails.
 
 const SERVE = new URL("./serve.js", import.meta.url).href;
 const LIMIT_MS = 30_000;
@@ -79,10 +82,24 @@ test("passes with its server open", async () => {
 
 test("listenOn listens on 127.0.0.1 only", async () => {
   const { listenOn } = await import("./serve.js");
-  const server = await listenOn({ listen: (port, host, ready) => http.createServer().listen(0, "127.0.0.1", ready) });
+  const server = await listenOn(http.createServer());
   try {
     assert.equal(server.address().address, "127.0.0.1");
   } finally {
     server.close();
+  }
+});
+
+test("listenOn rejects, and does not resolve with a server that is not listening, when listening fails", async () => {
+  const { listenOn } = await import("./serve.js");
+  const taken = await listenOn(http.createServer());
+  try {
+    // A real Express app, asked for the port that is taken: its listen callback gets the error.
+    const app = express();
+    const port = taken.address().port;
+    const busy = { listen: (_port, _host, ready) => app.listen(port, "127.0.0.1", ready) };
+    await assert.rejects(listenOn(busy), { code: "EADDRINUSE" });
+  } finally {
+    taken.close();
   }
 });

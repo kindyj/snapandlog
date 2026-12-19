@@ -1,7 +1,7 @@
 import { after } from "node:test";
 
 // Starts a test's server and makes sure it is closed when its test file ends, whether the tests
-// passed or failed (issue #27). A listening server keeps the file's process alive, so a test that
+// passed or failed (kindyj/snapandlog#27). A listening server keeps the file's process alive, so a test that
 // threw before its own `close()` left the run waiting for a process that never exited. Tests may
 // still close the server themselves, earlier; closing it again does nothing.
 
@@ -18,10 +18,8 @@ after(() => {
 /** Listens on 127.0.0.1 only, on a port of the system's choosing, and resolves once it is listening. */
 export function listenOn(app) {
   return new Promise((resolve, reject) => {
-    const server = app.listen(0, "127.0.0.1", () => {
-      server.off("error", reject);
-      resolve(server);
-    });
+    // Express passes the listen callback the error when listening fails; a bare http.Server calls it with nothing and emits "error" instead.
+    const server = app.listen(0, "127.0.0.1", (err) => (err ? reject(err) : resolve(server)));
     server.once("error", reject);
     open.add(server);
     server.once("close", () => open.delete(server));

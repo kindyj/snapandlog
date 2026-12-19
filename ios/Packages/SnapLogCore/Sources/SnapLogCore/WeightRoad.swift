@@ -20,6 +20,8 @@ public struct RoadLead: Equatable, Sendable {
     public let lines: [String]
     /// "Set a goal weight" is offered: there is none.
     public let offersGoalWeight: Bool
+    /// The button offered: it opens Settings on the plan, at the goal weight (`openGoalWeight`).
+    public static let setGoalWeight = "Set a goal weight"
 
     public static let unitToGo = " lb to go"
     public static let unit = " lb"

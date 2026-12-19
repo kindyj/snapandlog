@@ -1,7 +1,8 @@
 import XCTest
 
 /// "Scan a barcode" (BarcodeView) and where each answer leads, on the real server's answers kept in
-/// Fixtures/barcode-answers (docs/ios.md, "Scan a barcode" and "How much you ate"). The account and the day
+/// Fixtures/barcode-answers and, for the label saved, Fixtures/label-answers (docs/ios.md, "Scan a barcode",
+/// "Nutrition label" and "How much you ate"). The account and the day
 /// come from Fixtures/log-answers, set in code: an account with no AI uses left, so the Log screen is short
 /// and Barcode is clear of its foot. The simulator has no camera; `SNAPLOG_TEST_SCAN` stands in for it. The
 /// amount screen's expected words and numbers are the page's own (`AmountPage` in the core package's tests).
@@ -99,16 +100,19 @@ final class BarcodeTests: ScreenshotTestCase {
         ])
     }
 
-    /// Each answer that is not a product: a barcode nobody knows, a store's own numbers (one weighed in
-    /// the store, whose "No label?" goes back to the Log screen), a lookup the limit stopped (its words
-    /// without the label), and the question for a store's own number a food database knows, whose No
-    /// leads to the store's own barcode. Numbers there opens the editor in place of every screen over
-    /// Today, so Back from it is Today.
+    /// Each answer that is not a product leads to the label screen, in the page's words: a barcode nobody
+    /// knows, a store's own numbers (one weighed in the store, whose "No label?" goes back to the Log
+    /// screen), a lookup the limit stopped (the server's words, whole, as the screen's error), and the
+    /// question for a store's own number a food database knows, whose No leads to the store's own barcode.
+    /// The account has no AI uses left, so the label screen says so in place of the photos and offers only
+    /// to type the label in (LabelTests has the photos). Typed in for the weighed food, the numbers are kept
+    /// under its barcode and lead to the amount screen at one serving.
     @MainActor
     func testWhereEachAnswerLeads() throws {
         let server = try startServer(answers)
         let today = TodayTests.day(0)
         answerTheAccount(server, today)
+        server.answer("PUT", "/api/foods/barcode/212345019955", try .fixture("save-weighed.json", scenario: "label-answers"))
         let app = launchApp(server, token: token)
 
         openTheScanScreen(app)
@@ -117,9 +121,13 @@ final class BarcodeTests: ScreenshotTestCase {
         pause(1)
         snap("barcode-not-known")
         XCTAssertTrue(notKnown, "a barcode nobody knows did not lead to New product")
-        XCTAssertEqual(app.staticTexts["not-known-opening"].label, "No food database knows barcode 4006381333931.")
-        XCTAssertTrue(app.staticTexts["Reading a nutrition label is not in the app yet. Meanwhile you can log it by typing the numbers."].exists)
-        XCTAssertTrue(app.buttons["Numbers: enter the numbers myself"].exists)
+        XCTAssertTrue(text(app, "No food database knows barcode 4006381333931. Photograph its nutrition label and the AI will read the numbers. You check them, and they are kept for the next time you scan it.").exists)
+        // No AI use left: said in place of the photos (the page's `aiOutNotice`), and the label can still
+        // be typed in.
+        XCTAssertTrue(app.staticTexts["No AI uses left for now"].exists, "the account's AI uses were not said")
+        XCTAssertFalse(app.buttons["Read the label with AI"].exists, "the AI is offered with no use left")
+        XCTAssertFalse(app.buttons["label-pick-label"].exists, "the photos are offered with no use left")
+        XCTAssertTrue(app.buttons["Skip the AI and type the label in myself"].exists)
         XCTAssertFalse(app.buttons["No label? Estimate it from a photo instead"].exists)
         backToTheLogScreen(from: "New product", app)
 
@@ -129,8 +137,11 @@ final class BarcodeTests: ScreenshotTestCase {
         pause(1)
         snap("barcode-weighed")
         XCTAssertTrue(weighed, "a barcode weighed in the store did not lead to the store's own barcode")
-        XCTAssertTrue(app.staticTexts["not-known-opening"].label.hasPrefix("In the US and Canada, a barcode that starts with 2 is printed by the store"))
-        app.buttons["No label? Estimate it from a photo instead"].tap()
+        XCTAssertTrue(starts(app, "In the US and Canada, a barcode that starts with 2 is printed by the store").exists)
+        XCTAssertTrue(text(app, "If the package has a nutrition label, photograph it and the AI will read the numbers, or type them in. They are kept for you alone, under this barcode. A package with another price has another barcode.").exists)
+        let noLabel = app.buttons["No label? Estimate it from a photo instead"]
+        reach(noLabel, app)
+        noLabel.tap()
         XCTAssertTrue(app.navigationBars["Log a food"].waitForExistence(timeout: 10), "No label? did not go back to the Log screen")
 
         openTheScanScreen(app)
@@ -138,7 +149,9 @@ final class BarcodeTests: ScreenshotTestCase {
         XCTAssertTrue(app.navigationBars["The store's own barcode"].waitForExistence(timeout: 10))
         pause(1)
         snap("barcode-store-number")
-        XCTAssertTrue(app.staticTexts["not-known-opening"].label.hasPrefix("No food database knows this barcode. It looks like a store's own number"))
+        XCTAssertTrue(starts(app, "No food database knows this barcode. It looks like a store's own number").exists)
+        let storeSecond = "If the package has a nutrition label, photograph it and the AI will read the numbers, or type them in. They are kept for you alone, for the next time you scan this barcode."
+        XCTAssertTrue(text(app, storeSecond).exists)
         XCTAssertTrue(app.buttons["No label? Estimate it from a photo instead"].exists)
         backToTheLogScreen(from: "The store's own barcode", app)
 
@@ -148,9 +161,8 @@ final class BarcodeTests: ScreenshotTestCase {
         pause(1)
         snap("barcode-not-asked")
         XCTAssertTrue(notAsked)
-        XCTAssertEqual(app.staticTexts["not-known-opening"].label, "Barcode 5901234130097 could not be looked up just now.")
-        // The server's words, without "or photograph the nutrition label instead": the app has no label screen yet.
-        XCTAssertTrue(app.staticTexts["That is a lot of barcodes in a minute. Wait a minute."].exists, "the limit's words were not said, or kept the label")
+        XCTAssertTrue(text(app, "Barcode 5901234130097 could not be looked up just now. Photograph its nutrition label and the AI will read the numbers. You check them, and they are kept for the next time you scan it.").exists)
+        XCTAssertTrue(text(app, "That is a lot of barcodes in a minute. Wait a minute, or photograph the nutrition label instead.").exists, "the limit's words were not said whole")
         XCTAssertTrue(app.buttons["No label? Estimate it from a photo instead"].exists)
         backToTheLogScreen(from: "New product", app)
 
@@ -167,32 +179,65 @@ final class BarcodeTests: ScreenshotTestCase {
         XCTAssertTrue(app.buttons["Yes, that is what I have"].exists)
         XCTAssertTrue(text(app, "Yes keeps these numbers for you alone, for the next time you scan this barcode.").exists)
 
-        // No: the screen for a barcode nobody knows, as a store's own number, with the page's reason.
+        // No: the label screen for the store's own barcode, with the page's reason.
         app.buttons["No, it is something else"].tap()
         let no = app.navigationBars["The store's own barcode"].waitForExistence(timeout: 10)
         pause(1)
         snap("barcode-question-no")
         XCTAssertTrue(no, "No did not lead to the store's own barcode")
-        XCTAssertEqual(
-            app.staticTexts["not-known-opening"].label,
-            "This barcode is a store's own number, and another store can use the same number for a different food. So the food database's answer is for someone else's food."
-        )
+        XCTAssertTrue(text(app, "This barcode is a store's own number, and another store can use the same number for a different food. So the food database's answer is for someone else's food.").exists)
+        XCTAssertTrue(text(app, storeSecond).exists)
         XCTAssertTrue(app.buttons["No label? Estimate it from a photo instead"].exists)
+        backToTheLogScreen(from: "The store's own barcode", app)
 
-        // Numbers: the editor in place of the Log screen and this one, so Back from it is Today.
-        app.buttons["Numbers: enter the numbers myself"].tap()
-        let editor = app.navigationBars["New meal"].waitForExistence(timeout: 10)
+        // The weighed food's label, typed in: kept under its barcode, then the amount screen.
+        openTheScanScreen(app)
+        lookUp("212345019955", app)
+        XCTAssertTrue(app.navigationBars["The store's own barcode"].waitForExistence(timeout: 10))
+        let typeItIn = app.buttons["Skip the AI and type the label in myself"]
+        reach(typeItIn, app)
+        typeItIn.tap()
+        XCTAssertTrue(app.navigationBars["Check the label"].waitForExistence(timeout: 10), "the form did not open")
+        for (id, value) in [
+            ("label-name", "Deli turkey"), ("label-printed", "2 oz (56g)"), ("label-amount", "56"),
+            ("label-kcal", "56"), ("label-protein", "11.2"), ("label-carbs", "1.12"), ("label-fat", "0.56"),
+        ] {
+            let field = app.textFields[id]
+            reach(field, app)
+            field.tap()
+            field.typeText(value)
+            putTheKeyboardAway(app)
+        }
+        let save = app.buttons["Save this product"]
+        reach(save, app)
         pause(1)
-        snap("barcode-numbers-editor")
-        XCTAssertTrue(editor, "Numbers did not open the editor")
-        app.navigationBars["New meal"].buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 10), "Back from the editor was not Today")
+        snap("barcode-label-typed")
+        save.tap()
+        let saved = app.navigationBars["Scanned food"].waitForExistence(timeout: 10)
+        pause(1)
+        snap("barcode-label-saved")
+        XCTAssertTrue(saved, "saved, the amount screen did not open")
+        for line in ["Deli turkey", "Numbers from a label you photographed.", "Barcode 0212345019955"] {
+            XCTAssertTrue(app.staticTexts[line].exists, "not shown: \(line)")
+        }
+        expectStep(app, amount: "1", unit: "Servings", note: "1 serving is 56 g", kcal: "56 kcal", detail: "56 g. Protein 11.2 g, carbs 1.1 g, fat 0.6 g.")
+        backToTheLogScreen(from: "Scanned food", app)
+        app.navigationBars["Log a food"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 10), "Back from the Log screen was not Today")
         XCTAssertTrue(waitFor { server.requests("GET", "/api/days/\(today)").count == 2 }, "back on Today, the day was not loaded again")
+
+        // The page's body for the form as typed (`save` in `viewLabelForm`).
+        let put = try XCTUnwrap(server.requests("PUT", "/api/foods/barcode/212345019955").first)
+        XCTAssertEqual(
+            body(put) as NSDictionary,
+            try json(#"{"brand":"","carbs_100g":2,"fat_100g":1,"kcal_100g":100,"name":"Deli turkey","protein_100g":20,"serving_g":56,"serving_text":"2 oz (56g)","source":"label","unit":"g"}"#)
+        )
         XCTAssertEqual(sent(server), [
             "GET /api/me 200", "GET /api/days/\(today) 200",
             "GET /api/foods/barcode/4006381333931 404", "GET /api/foods/barcode/212345019955 404",
             "GET /api/foods/barcode/2012345001237 404", "GET /api/foods/barcode/5901234130097 429",
-            "GET /api/foods/barcode/00125307 200", "GET /api/days/\(today) 200",
+            "GET /api/foods/barcode/00125307 200", "GET /api/foods/barcode/212345019955 404",
+            "PUT /api/foods/barcode/212345019955 200", "GET /api/days/\(today) 200",
         ])
     }
 
@@ -369,10 +414,10 @@ final class BarcodeTests: ScreenshotTestCase {
         ])
     }
 
-    /// The camera's stand-in: a web link is said under the camera; a typed number the server refuses
-    /// turns the camera off, with "Use the camera again"; started again, a case's barcode is said, and a
-    /// frame with a grocery barcode beside a QR Code holding another product's number looks up the
-    /// grocery barcode.
+    /// The camera's stand-in: a web link is said under the camera, with "Photograph the label" under the
+    /// line; a typed number the server refuses turns the camera off, with "Use the camera again" and the
+    /// offer still there; started again, the offer stays, a case's barcode is said, and a frame with a
+    /// grocery barcode beside a QR Code holding another product's number looks up the grocery barcode.
     @MainActor
     func testTheCamerasCodes() throws {
         let server = try startServer(answers)
@@ -388,8 +433,10 @@ final class BarcodeTests: ScreenshotTestCase {
         openTheScanScreen(app)
 
         let note = app.staticTexts["scan-note"]
-        let linkNote = "That code is a web link, not a product barcode. Look for a barcode with numbers under it."
+        let linkNote = "That code is a web link, not a product barcode. Look for a barcode with numbers under it, or photograph its Nutrition Facts label."
+        let offer = app.buttons["Photograph the label"]
         XCTAssertTrue(waitFor { note.exists && note.label == linkNote }, "the web link was not said")
+        XCTAssertTrue(offer.waitForExistence(timeout: 5), "the label was not offered under the line")
         XCTAssertTrue(app.descendants(matching: .any)["scan-box"].exists, "the camera's box is not shown")
         XCTAssertFalse(app.buttons["Use the camera again"].exists, "the camera is offered again while it is on")
         snap("barcode-camera-link")
@@ -401,11 +448,14 @@ final class BarcodeTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["That barcode number is not right. Check the digits."].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Use the camera again"].waitForExistence(timeout: 5), "the camera cannot be started again")
         XCTAssertFalse(app.descendants(matching: .any)["scan-box"].exists, "the camera's box is shown with the camera off")
+        XCTAssertTrue(offer.exists, "the label's offer went with the camera")
         pause(1)
         snap("barcode-camera-off")
 
+        // Started again, the offer stays, as the page's flag stays until its scan screen opens again.
         app.buttons["Use the camera again"].tap()
         XCTAssertTrue(waitFor { note.exists && note.label == linkNote }, "the camera did not start again")
+        XCTAssertTrue(offer.exists, "the label's offer went when the camera started again")
         XCTAssertFalse(app.staticTexts["That barcode number is not right. Check the digits."].exists, "the refusal stayed")
         let caseNote = "That barcode is for a case or a pack of several, not one item. Scan the barcode on one item instead."
         XCTAssertTrue(waitFor(timeout: 30) { note.exists && note.label == caseNote }, "the case's barcode was not said")
@@ -425,7 +475,9 @@ final class BarcodeTests: ScreenshotTestCase {
     /// The camera stops when the app goes to the background and starts again when it comes back to the
     /// scan screen, as the page does on `visibilitychange`. Back from the home screen, the stand-in's frames
     /// play again from the first, which shows nothing, so the hint comes back before the web link is said
-    /// again. Without a new start the link would stay in view, and said, for half a minute more.
+    /// again. Without a new start the link would stay in view, and said, for half a minute more. Then
+    /// "Photograph the label", under the line, stops the camera and opens the label screen for a food with
+    /// no barcode.
     @MainActor
     func testTheCameraStopsInTheBackground() throws {
         let server = try startServer(answers)
@@ -439,7 +491,7 @@ final class BarcodeTests: ScreenshotTestCase {
 
         let note = app.staticTexts["scan-note"]
         let hint = "Hold the barcode inside the box."
-        let linkNote = "That code is a web link, not a product barcode. Look for a barcode with numbers under it."
+        let linkNote = "That code is a web link, not a product barcode. Look for a barcode with numbers under it, or photograph its Nutrition Facts label."
         XCTAssertTrue(waitFor { note.exists && note.label == hint }, "the camera did not start")
         XCTAssertTrue(waitFor(timeout: 15) { note.exists && note.label == linkNote }, "the web link was not said")
 
@@ -451,6 +503,17 @@ final class BarcodeTests: ScreenshotTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["scan-box"].exists, "the camera's box is not shown")
         XCTAssertFalse(app.buttons["Use the camera again"].exists, "the camera is offered again while it is on")
         XCTAssertTrue(waitFor(timeout: 15) { note.exists && note.label == linkNote }, "the frames did not play again from the first")
+
+        let offer = app.buttons["Photograph the label"]
+        reach(offer, app)
+        offer.tap()
+        let label = app.navigationBars["Nutrition label"].waitForExistence(timeout: 10)
+        pause(1)
+        snap("barcode-camera-label")
+        XCTAssertTrue(label, "Photograph the label did not open the label screen")
+        XCTAssertFalse(app.descendants(matching: .any)["scan-box"].exists, "the camera stayed on")
+        XCTAssertTrue(text(app, "Photograph the Nutrition Facts label and the AI will read the numbers. You check them, then say how much you ate. This food has no barcode, so the numbers are not kept for next time.").exists)
+        backToTheLogScreen(from: "Nutrition label", app)
 
         // The scan screen asked for nothing. Whether Today, under it, asks for its day again on the return
         // is Today's business, so its requests are left out.
@@ -580,5 +643,11 @@ final class BarcodeTests: ScreenshotTestCase {
     @MainActor
     private func text(_ app: XCUIApplication, _ words: String) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label == %@", words)).firstMatch
+    }
+
+    /// A text by the start of its words.
+    @MainActor
+    private func starts(_ app: XCUIApplication, _ words: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
     }
 }

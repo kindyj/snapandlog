@@ -1,0 +1,4 @@
+{
+  "status": 200,
+  "body": {"day":"2026-12-19","calorie_goal":2000,"protein_goal_g":null,"protein_goal_own":false,"plan":null,"meals":[],"storage_full":false}
+}

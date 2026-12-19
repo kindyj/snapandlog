@@ -1,0 +1,4 @@
+{
+  "status": 200,
+  "body": {"needs_signup":true,"signup_token":"fWclnYnky4JGqH6jzIWGAddZmuOEAq6nzv7kBOOk0Ck","email":"pat@example.com","name":"Pat","expires_in":900}
+}

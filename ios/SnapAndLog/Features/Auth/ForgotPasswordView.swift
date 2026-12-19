@@ -12,6 +12,9 @@ struct ForgotPasswordView: View {
     @Environment(AppModel.self) private var model
     /// Sign in with Apple is on (`Config.apple`): the line under the form names it.
     private let apple: Bool
+    /// Sign in with Google is on for the app (`Config.googleApp`): the line under the form says to use it
+    /// here, not on the website.
+    private let google: Bool
     private let back: () -> Void
     @State private var email = ""
     /// The address the link was asked for, once the server has taken the ask.
@@ -20,8 +23,9 @@ struct ForgotPasswordView: View {
     @State private var busy = false
     @FocusState private var focused: Bool
 
-    init(apple: Bool, back: @escaping () -> Void) {
+    init(apple: Bool, google: Bool, back: @escaping () -> Void) {
         self.apple = apple
+        self.google = google
         self.back = back
     }
 
@@ -58,7 +62,7 @@ struct ForgotPasswordView: View {
                     PrimaryButton("Email me a link") { ask() }
                 }
             }
-            Text(verbatim: ForgotPassword.noPassword(apple: apple))
+            Text(verbatim: ForgotPassword.noPassword(apple: apple, google: google))
                 .font(.footnote)
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)

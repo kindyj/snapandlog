@@ -1,6 +1,6 @@
 # Snap and Log privacy policy
 
-Effective date: December 18, 2026
+Effective date: December 19, 2026
 
 ## Who runs Snap and Log
 
@@ -17,7 +17,7 @@ What the app keeps about your health, and your rights over it, is also set out o
 - When I look into a fault, I may use an AI tool made by Anthropic that reads the app's data, under the terms of my own account with Anthropic (see "Me" below).
 - The app runs on Microsoft Azure, and reaches you through Cloudflare.
 - I do not sell your data, and the app shows no ads.
-- You can download your data, and delete your account, from Settings on the website at any time. An account with a password can also be deleted in Settings in the iPhone app. An account that signs in only with Apple works only in the iPhone app: you delete it there, and write to me for a copy of its data. Deleting takes effect at once. Copies of the database still hold your data after that: the backups for up to about 120 days, and the copies on my own computer until newer ones replace them. Your meal photos are kept apart from the database, and can still be recovered for 30 days after they are deleted. Photos saved before 05:42 UTC on 8 December 2026 were kept in the database at first, so the backups made before they were taken out of it hold them too.
+- You can download your data, and delete your account, from Settings on the website at any time. An account can also be deleted in Settings in the iPhone app. An account that signs in only with Apple works only in the iPhone app: you delete it there, and write to me for a copy of its data. Deleting takes effect at once. Copies of the database still hold your data after that: the backups for up to about 120 days, and the copies on my own computer until newer ones replace them. Your meal photos are kept apart from the database, and can still be recovered for 30 days after they are deleted. Photos saved before 05:42 UTC on 8 December 2026 were kept in the database at first, so the backups made before they were taken out of it hold them too.
 
 ## What the app keeps, and why
 
@@ -109,7 +109,7 @@ Cloudflare also adds a small script to the app's page that measures how fast pag
 
 ### Google, only if you sign in with Google
 
-Your browser goes to Google to sign in, and Google sends the app details of your Google account. Those can include more than the app uses, such as the address of your profile picture. The app reads only three: Google's number for the account, your email address, and your first name (or your full name if Google gives no first name). Google learns that you signed in to Snap and Log. It gets none of your meals, weights or photos.
+Your browser goes to Google to sign in; in the iPhone app, Google's own page opens in a window that shares Safari's cookies, so you may already be signed in to Google there. Google then sends the app details of your Google account (in the iPhone app, a signed note of who you are, which the app on your phone passes to its server without reading it). Those can include more than the app uses, such as the address of your profile picture. The app reads only three: Google's number for the account, your email address, and your first name (or your full name if Google gives no first name). Google learns that you signed in to Snap and Log. It gets none of your meals, weights or photos.
 
 ### Apple, only if you sign in with Apple
 
@@ -170,7 +170,7 @@ None of these is used to show you ads or to follow you to other sites. `adTag` o
 
 Your browser also keeps a copy of each meal photo the app shows it, in its cache, for up to a year, so the photo need not be fetched again. The app tells the browser not to keep any of your other data that it sends.
 
-The iPhone app uses no cookies. On your phone it keeps:
+The iPhone app uses no cookies of its own. Signing in with Google there opens Google's page in a window that shares Safari's cookies and website data, so the cookies Google sets there are kept in Safari, as when you sign in to Google in Safari. On your phone the app keeps:
 
 - its sign-in code, in the phone's Keychain, on that phone only: it is not synced to iCloud and does not move to another phone from a backup. Signing out in the app removes it at once and tells the server to end the sign-in; if the phone has no connection then, the server's record of it ends after its 30 days. Deleting the app does not end the sign-in, and may not remove the code from the phone, so sign out before you delete the app;
 - the unit you last chose for weighing food, in the app's own settings, until you delete the app. It stays when another account signs in on that phone, and can go into the phone's backups;
@@ -223,7 +223,7 @@ The app's log records account numbers, never names: for example, which account m
 ## Deleting your data
 
 - **A meal, a weigh-in, a size, a special date or a recent food lookup:** delete it in the app ("Remove" in the list of recent lookups on "Use up what's left"). It is removed from the database at once, and the space it took in the database file is overwritten. A meal's photo is deleted from its own storage soon after, and can be recovered for 30 days (see "Microsoft (Azure)").
-- **Your whole account:** Settings on the website or in the iPhone app, "Delete my account". You confirm with your password, in either. An account with no password that signs in with Google is deleted on the website, where you confirm with Google; one that signs in only with Apple is deleted in the iPhone app, where you confirm by signing in with Apple again. Everything in the account is removed from the database at once, and the space it took in the database file is overwritten: meals and photos, weigh-ins, special dates, goals and plan answers, sizes, saved foods, serving-size guesses, recent food lookups, feedback, records of AI use, the record of any AI uses a day given to you, your email address and the links sent to it, your linked Google or Apple account and sign-ins, and the record of your consents. It cannot be undone. Your meal photos are not in the database file: the app deletes them from their own storage soon after, usually within minutes, and Azure keeps them for 30 days, in which I can recover them (see "Microsoft (Azure)").
+- **Your whole account:** Settings on the website or in the iPhone app, "Delete my account". You confirm with your password, in either. An account with no password confirms by signing in again with its own Google or Apple account instead: on the website with Google (one that signs in only with Apple is deleted in the iPhone app), and in the iPhone app with Apple, or with Google if the account has no Apple account linked. Everything in the account is removed from the database at once, and the space it took in the database file is overwritten: meals and photos, weigh-ins, special dates, goals and plan answers, sizes, saved foods, serving-size guesses, recent food lookups, feedback, records of AI use, the record of any AI uses a day given to you, your email address and the links sent to it, your linked Google or Apple account and sign-ins, and the record of your consents. It cannot be undone. Your meal photos are not in the database file: the app deletes them from their own storage soon after, usually within minutes, and Azure keeps them for 30 days, in which I can recover them (see "Microsoft (Azure)").
 - **Your email address:** Settings lets you remove it, with your password. It is removed from the database at once, and any link sent to it stops working.
 - **Your linked Google account:** Settings lets you unlink it when your account also has a password or a linked Apple account. Google's number for the account and its email address are then removed from the database.
 - **Your linked Apple account:** the app cannot unlink it yet; it goes with your whole account. Stopping Snap and Log's use of your Apple account in Apple's own settings does not remove it from the app; write to me, or delete your account.
@@ -264,7 +264,7 @@ I will put back one of Azure's hourly copies only as a last resort, when no dail
 - **Use the app without the AI:** you can log by barcode, by typing the numbers, or by logging a past meal again. The app sends nothing you type or photograph to Anthropic unless you ask the AI for something. The one request made without your asking is the serving-size guess for a scanned product, described under "Anthropic" above.
 - **Ask me anything else:** write to privacy@snapandlog.com. I answer within 45 days.
 
-The iPhone app can sign you out, and delete your account: an account with a password confirms with it, and an account that signs in only with Apple confirms by signing in with Apple again. To download your data, sign out everywhere, or delete an account that signs in only with Google, use Settings on the website, snapandlog.com. An account that signs in only with Apple cannot be used on the website: write to me for a copy of its data, or to sign it out everywhere.
+The iPhone app can sign you out, link a Google account to yours and unlink it, and delete your account: an account with a password confirms with it, and one with no password by signing in again with Apple, or with Google if it has no Apple account linked. To download your data or sign out everywhere, use Settings on the website, snapandlog.com. An account that signs in only with Apple cannot be used on the website: write to me for a copy of its data, or to sign it out everywhere.
 
 You have these rights wherever you live. The [Consumer Health Data Privacy Policy](/health-data) says how to make a request about your health data, and how to appeal if I turn one down.
 

@@ -6,13 +6,12 @@ import SwiftUI
 /// 7-day average; the goal weight reached: "Goal reached" in their place. With no goal weight, or one
 /// above the start: the average, and under it what there is to say.
 ///
-/// "Set a goal weight" is a button on the page that opens Settings at the goal weight. The app's Settings
-/// has no calorie goal yet (#31's A9), so until then it is a line that sends the person to the website,
-/// or, for an account that cannot sign in there (`onWebsite` false), says the app cannot set one yet.
+/// With no goal weight, "Set a goal weight" (`button.link.tap`) opens Settings on the plan with the cursor
+/// in the goal weight, as on the page.
 struct RoadLeadCard: View {
     let lead: RoadLead
-    /// The account can sign in on the website: it has a password or Google.
-    let onWebsite: Bool
+    /// "Set a goal weight" tapped.
+    let setGoalWeight: () -> Void
     /// `.big`: 52 px.
     @ScaledMetric(relativeTo: .largeTitle) private var bigSize: CGFloat = 52
     /// `.reachedbig`: 40 px.
@@ -44,17 +43,15 @@ struct RoadLeadCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if lead.offersGoalWeight {
-                // Two literals, so the first is read as Markdown and its address is a link.
-                Group {
-                    if onWebsite {
-                        Text("Set a goal weight in Settings on the website, at [snapandlog.com](https://snapandlog.com).")
-                    } else {
-                        Text("The app cannot set a goal weight yet.")
-                    }
+                // `button.link.tap`: the words in the brand colour with no box, at least 44 points tall.
+                Button(action: setGoalWeight) {
+                    Text(RoadLead.setGoalWeight)
+                        .foregroundStyle(Theme.brand)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .foregroundStyle(Theme.ink)
-                .tint(Theme.brand)
-                .fixedSize(horizontal: false, vertical: true)
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("road-set-goal-weight")
             }
         }

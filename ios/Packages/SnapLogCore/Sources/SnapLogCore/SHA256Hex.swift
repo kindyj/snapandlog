@@ -1,8 +1,10 @@
 /// SHA-256 (FIPS 180-4), written out here because the package imports Foundation only and runs on Linux,
-/// where Apple's CryptoKit does not exist. Its one use is the nonce of Sign in with Apple
-/// (`AppleNonce.claim`), which must be what `nonceClaim` in server/apple.js makes of the same text:
-/// `crypto.createHash("sha256").update(text).digest("hex")`, the text's UTF-8 bytes hashed and written in
-/// lower-case hex. SHA256HexTests.swift checks it against FIPS 180-4's examples and against Node.
+/// where Apple's CryptoKit does not exist. It makes the nonce's claim of Sign in with Apple and Google
+/// (`AppleNonce.claim`, `GoogleNonce.claim`), which must be what `nonceClaim` in server/apple.js and
+/// `nonceHash` in server/google.js make of the same text: `crypto.createHash("sha256").update(text).digest("hex")`,
+/// the text's UTF-8 bytes hashed and written in lower-case hex; and Google's PKCE challenge
+/// (`GoogleOAuth.Flow.challenge`), from `digest`. SHA256HexTests.swift checks it against FIPS 180-4's
+/// examples and against Node.
 ///
 /// Not named `SHA256`: that is CryptoKit's name, and the app target imports both (PhotoLoader.swift).
 public enum SHA256Hex {

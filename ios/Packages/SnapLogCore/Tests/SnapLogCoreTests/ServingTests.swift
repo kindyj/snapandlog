@@ -1460,3 +1460,80 @@ private func text(_ x: Double?) -> String { x.map { JS.string($0) } ?? "null" }
     }
     expectDigests("edits", lines, blockSize: 500, [0xEABB58FB, 0x89006922, 0xF51B87C9, 0x79822CAB])
 }
+
+@Test func twoThousandLabelsAreReadAndSavedAsThePageDoes() {
+    let namesRead = ["", "Crunchy granola", "  Oats  ", "Sample peanut butter (fake AI)", String(repeating: "x", count: 120)]
+    let brandsRead = ["", "Hill Farm", " Acme "]
+    let amountsRead: [Double] = [0, 0, 0.5, 2.125, 28.3, 32, 40, 55, 240, 355, 5000]
+    let kcalsRead: [Double] = [0, 190, 260, 0.5, 33.3, 899.95, 1234, 100000]
+    let macrosRead: [[Double]] = [[7, 8, 16], [0, 0, 0], [2.5, 27, 2.5], [50, 50, 50], [0.05, 0.15, 0.25], [10000, 0, 0], [12.345, 67.89, 1.005]]
+    let notes = ["", "The fat line is blurred."]
+    // What is typed over a field, or nil to keep what the form opened with.
+    let names: [String?] = [nil, nil, nil, "", "  Oats  ", "   ", "Granola bar", "Ünïcödé 🥜", String(repeating: "y", count: 120)]
+    let brands: [String?] = [nil, nil, "", "  Acme  "]
+    let printed: [String?] = [nil, nil, "", "  2 tbsp (32g)  "]
+    let amounts: [String?] = [nil, nil, nil, nil, "", "0", "-0", "0.5", "32", "1e2", "5000", "5000.01", "5001", "007", ".5"]
+    let units: [String?] = [nil, nil, "g", "ml"]
+    let kcals: [String?] = [nil, nil, nil, nil, "", "0", "-0", "190", "0.5", "12.345", "1e3", "900", "100000"]
+    let macros: [String?] = [nil, nil, nil, nil, "", "0", "-0", "7", "2.5", "50", "100", "101", "10000"]
+    let typedFields: [WritableKeyPath<LabelForm, String>] = [
+        \.name, \.brand, \.servingText, \.servingAmount, \.servingUnit, \.calories, \.protein, \.carbs, \.fat,
+    ]
+    let fieldNames: [LabelForm.Field: String] = [
+        .name: "name", .servingAmount: "serving_amount", .calories: "calories", .protein: "protein_g", .carbs: "carbs_g", .fat: "fat_g",
+    ]
+    func fields(_ f: LabelForm) -> String {
+        [f.name, f.brand, f.servingText, f.servingAmount, f.servingUnit, f.calories, f.protein, f.carbs, f.fat, f.notes].joined(separator: "/")
+    }
+    func numbers(_ name: String, _ brand: String, _ kcal: Double, _ protein: Double, _ carbs: Double, _ fat: Double, _ servingG: Double?,
+                 _ servingText: String, _ unit: String, _ source: String) -> [String] {
+        [name, brand, JS.string(kcal), JS.string(protein), JS.string(carbs), JS.string(fat), servingG.map { JS.string($0) } ?? "null", servingText, unit, source]
+    }
+    // What the button does: Safari stopping on an empty field, the page's words, the PUT sent, or the food
+    // shown. Every number typed here is one Safari passes, so nothing else stops before the page's check.
+    func saved(_ barcode: String?, _ f: LabelForm) -> String {
+        switch f.check(barcode: barcode) {
+        case .missing(let field):
+            return "safari \(fieldNames[field] ?? "")"
+        case .refused(let words, .none):
+            return "refused \(words)"
+        case .save(let b):
+            let sent = numbers(b.name, b.brand, b.kcal100g, b.protein100g, b.carbs100g, b.fat100g, b.servingG, b.servingText, b.unit, b.source)
+            return "PUT \(ProductEditBody.path(barcode ?? "")) \(sent.joined(separator: "/"))"
+        case .food(let p):
+            let shown = numbers(p.name, p.brand, p.kcal100g, p.protein100g, p.carbs100g, p.fat100g, p.servingG, p.servingText, p.unit, p.source)
+            return "food \((shown + [p.barcode ?? "null", String(p.mine)]).joined(separator: "/"))"
+        case let stopped:
+            return "stopped by Safari's number check: \(stopped)"
+        }
+    }
+    var rnd = Seeded(316)
+    var lines: [String] = []
+    for _ in 0..<2000 {
+        let isLabel = rnd.next() < 0.85
+        let name = rnd.pick(namesRead)
+        let brand = rnd.pick(brandsRead)
+        let servingText = fuzzText(&rnd)
+        let amount = rnd.pick(amountsRead)
+        let unit = rnd.next() < 0.3 ? "ml" : "g"
+        let kcal = rnd.pick(kcalsRead)
+        let m = rnd.pick(macrosRead)
+        let note = rnd.pick(notes)
+        let read = LabelRead(
+            isLabel: isLabel, name: name, brand: brand, servingText: servingText, servingAmount: amount, servingUnit: unit,
+            calories: kcal, proteinG: m[0], carbsG: m[1], fatG: m[2], notes: note
+        )
+        // Refused, the person types the label in from an empty form.
+        let opened = read.refusal == nil ? LabelForm(read) : LabelForm()
+        var changed = opened
+        let changes = [names, brands, printed, amounts, units, kcals, macros, macros, macros].map { rnd.pick($0) }
+        for (path, typed) in zip(typedFields, changes) {
+            if let typed { changed[keyPath: path] = typed }
+        }
+        lines.append([
+            read.refusal.map { "refused \($0)" } ?? fields(opened),
+            saved("4006381333931", opened), saved("4006381333931", changed), saved(nil, opened), saved(nil, changed),
+        ].joined(separator: " | "))
+    }
+    expectDigests("labels", lines, blockSize: 500, [0xE3285A37, 0xDED1AFBB, 0x6C6C6F16, 0x9E0F27A8])
+}

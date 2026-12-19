@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"product":{"barcode":"4006381333931","name":"Crunchy granola","brand":"Hill Farm","kcal_100g":472.7,"protein_100g":10.9,"carbs_100g":69.1,"fat_100g":18.2,"serving_g":55,"serving_text":"2/3 cup (55g)","unit":"g","source":"label","mine":true}}
+}

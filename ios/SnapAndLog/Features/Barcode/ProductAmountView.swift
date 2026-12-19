@@ -1,11 +1,11 @@
 import SnapLogCore
 import SwiftUI
 
-/// "Scanned food": the product's card, then "How much you ate", the amount card of `viewProduct` in
-/// public/app.js with its words (`ProductAmount`). The amount is typed in the unit chosen (servings, the
-/// label's own unit, grams or millilitres, ounces), the calories and macros follow it as it is typed, and
-/// "Add it to today" saves the food to the day as a meal of its own (POST /api/meals), then closes back to
-/// Today, as the page does.
+/// "Scanned food", or for a food from a label with no barcode "Food from a label": the product's card, then
+/// "How much you ate", the amount card of `viewProduct` in public/app.js with its words (`ProductAmount`).
+/// The amount is typed in the unit chosen (servings, the label's own unit, grams or millilitres, ounces),
+/// the calories and macros follow it as it is typed, and "Add it to today" saves the food to the day as a
+/// meal of its own (POST /api/meals), then closes back to Today, as the page does.
 ///
 /// - The field starts at one serving, or empty when no serving is known (`Serving.productStart`). As the
 ///   page's field does, it selects what it holds when it gains the cursor, so typing replaces it.
@@ -20,15 +20,31 @@ import SwiftUI
 /// - "Type the serving size", under the line on a serving not known or guessed, and "These numbers are
 ///   wrong", under the card, open "Fix the numbers" (`ProductEditView`); saved, the screen shows the
 ///   person's own numbers and keeps the amount as `Serving.afterServingChange` says.
-/// - Not here until C3: "Photograph the label" beside "Type the serving size".
+/// - "Photograph the label", beside "Type the serving size" for a product with a barcode, opens the label
+///   screen for it over this one (`LabelSheet`). Back there leaves this screen as it was; saved, the screen
+///   starts again on the person's own numbers at one serving, as the page's `showProduct` starts it, and
+///   the amount typed before is not kept.
+/// - A food from a label with no barcode has "Check the numbers again" under the card instead of "These
+///   numbers are wrong": back to the label's form, as it was (`onCheckAgain`).
 struct ProductAmountView: View {
     let day: String
+    /// The part of the day the food goes in, kept by the scan screen so it outlasts a step to the label's
+    /// form and back, as the page's `state.slot` does.
+    @Binding var slot: String?
     /// What the scan screen's overlay says while the meal is saved; while it shows, neither Back nor a
     /// swipe leaves the screen.
     @Binding var busy: String?
     let focus: FocusState<BarcodeView.Field?>.Binding
     /// Called once the food is added to the day.
     let onAdded: () -> Void
+    /// "Check the numbers again", for a food from a label with no barcode: back to the label's form.
+    let onCheckAgain: (() -> Void)?
+
+    /// What is open over the screen: "Fix the numbers", or the label screen.
+    nonisolated enum Sheet: Identifiable {
+        case edit, label
+        var id: Self { self }
+    }
 
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -40,29 +56,28 @@ struct ProductAmountView: View {
     /// be, as the page asks before it draws the screen.
     @State private var asking: Bool
     @State private var askedForGuess = false
-    @State private var editing = false
+    @State private var sheet: Sheet?
     @State private var amount: Serving.Amount
     /// The field's text as typed. `amount.amount` is the same with a lone comma read as the point.
     @State private var shown: String
     @State private var selection: TextSelection?
-    @State private var slot: String?
     @State private var error: String?
 
-    /// `slot` is the Log screen's part of the day, or nil for the one the clock says (`entrySlot`).
     init(
-        product: Product, day: String, slot: String?, busy: Binding<String?>, focus: FocusState<BarcodeView.Field?>.Binding,
-        onAdded: @escaping () -> Void
+        product: Product, day: String, slot: Binding<String?>, busy: Binding<String?>, focus: FocusState<BarcodeView.Field?>.Binding,
+        onAdded: @escaping () -> Void, onCheckAgain: (() -> Void)? = nil
     ) {
         _product = State(initialValue: product)
         _asking = State(initialValue: Serving.asksForGuess(product))
         self.day = day
+        _slot = slot
         _busy = busy
         self.focus = focus
         self.onAdded = onAdded
+        self.onCheckAgain = onCheckAgain
         let start = Serving.productStart(product)
         _amount = State(initialValue: start)
         _shown = State(initialValue: start.amount)
-        _slot = State(initialValue: slot ?? Slots.slotForTime(Date()))
     }
 
     var body: some View {
@@ -88,8 +103,11 @@ struct ProductAmountView: View {
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("amount-serving")
-                // C3 puts "Photograph the label" beside it, for a product with a barcode.
-                WideButton(ProductAmount.typeTheServing) { openEdit() }
+                // The page's `.row.wraprow`: side by side, one under the other where the row does not fit.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { servingButtons }
+                    VStack(spacing: 12) { servingButtons }
+                }
             }
             caloriesLines
             if let error {
@@ -106,21 +124,43 @@ struct ProductAmountView: View {
                 selection = TextSelection(range: shown.startIndex..<shown.endIndex)
             }
         }
-        .sheet(isPresented: $editing) {
-            // Every product here has a barcode until C3 brings a label's food with none.
+        .sheet(item: $sheet) { which in
+            // Both are for a product with a barcode: a food from a label with none never offers them.
             if let barcode = product.barcode {
-                ProductEditView(product: product, barcode: barcode) { before, saved in
-                    took(saved, before: before)
+                switch which {
+                case .edit:
+                    ProductEditView(product: product, barcode: barcode) { before, saved in
+                        took(saved, before: before)
+                    }
+                    .environment(model)
+                case .label:
+                    LabelSheet(barcode: barcode) { saved in restart(saved) }
+                        .environment(model)
                 }
-                .environment(model)
             }
         }
         .task { await askForGuess() }
-        // C3 shows "Check the numbers again" here for a food with no barcode.
         if product.barcode != nil {
             Button(ProductAmount.theseNumbersAreWrong) { openEdit() }
                 .foregroundStyle(Theme.brand)
                 .frame(minHeight: 44)
+        } else if let onCheckAgain {
+            Button(ProductAmount.checkTheNumbersAgain) {
+                guard busy == nil else { return }
+                focus.wrappedValue = nil
+                onCheckAgain()
+            }
+            .foregroundStyle(Theme.brand)
+            .frame(minHeight: 44)
+        }
+    }
+
+    /// "Type the serving size", and for a product with a barcode "Photograph the label", each taking half
+    /// the row.
+    @ViewBuilder private var servingButtons: some View {
+        WideButton(ProductAmount.typeTheServing) { openEdit() }
+        if product.barcode != nil {
+            WideButton(ProductAmount.photographTheLabel) { openLabel() }
         }
     }
 
@@ -207,7 +247,25 @@ struct ProductAmountView: View {
         guard busy == nil else { return }
         focus.wrappedValue = nil
         error = nil
-        editing = true
+        sheet = .edit
+    }
+
+    /// "Photograph the label": the label screen for this product's barcode, over this screen, which keeps
+    /// the amount for Back. The screen's refusal is cleared, as the page's Back from there clears it.
+    private func openLabel() {
+        guard busy == nil else { return }
+        focus.wrappedValue = nil
+        error = nil
+        sheet = .label
+    }
+
+    /// The label saved: the screen starts again on the person's own numbers (`showProduct`), at one serving,
+    /// with the amount typed before not kept. Their own numbers never have the AI asked for a serving.
+    private func restart(_ saved: Product) {
+        product = saved
+        asking = false
+        error = nil
+        show(Serving.productStart(saved))
     }
 
     /// The numbers saved: the person's own row from now on. Grams and ounces typed stay as typed, a count of

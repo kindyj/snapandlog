@@ -119,10 +119,32 @@ final class AppModel {
         begin(user)
     }
 
-    /// Deletes the account with `request`, DELETE /api/me with the password or POST
-    /// /api/me/delete/apple with a fresh Apple sign-in. Once the server says it is done, the client has
-    /// let go of the token, everything held of the account goes, its photos on disk too, and sign-in
-    /// says it was deleted. A refusal throws and changes nothing (`AccountDeletion.refusal`).
+    /// Sign in with Google's sign-in (POST /api/google/signin, #351): an account here with this Google
+    /// account is signed in, as `signIn` signs one in, and nil comes back; for a Google account nobody
+    /// here has, the sign-up to finish comes back and nothing changes. Throws what the client throws.
+    func signInWithGoogle(_ body: GoogleTokenBody) async throws -> GoogleSignUpPending? {
+        signInNote = nil
+        switch try await api.signInWithGoogle(body) {
+        case .signedIn(let user):
+            begin(user)
+            return nil
+        case .needsSignUp(let pending):
+            return pending
+        }
+    }
+
+    /// Finishes the sign-up a Google sign-in began (POST /api/google/signup), and signs the new account
+    /// in. Throws what the client throws, for the sign-up screen (`GoogleSignUpRefusal`).
+    func signUpWithGoogle(_ body: GoogleSignUpBody) async throws {
+        let user = try await api.signUpWithGoogle(body)
+        begin(user)
+    }
+
+    /// Deletes the account with `request`, DELETE /api/me with the password, or POST
+    /// /api/me/delete/apple or /api/me/delete/google with a fresh Apple or Google sign-in. Once the
+    /// server says it is done, the client has let go of the token, everything held of the account goes,
+    /// its photos on disk too, and sign-in says it was deleted. A refusal throws and changes nothing
+    /// (`AccountDeletion.refusal`).
     func deleteAccount(_ request: APIRequest) async throws {
         try await api.deleteAccount(request)
         forgetAccount()
@@ -150,8 +172,9 @@ final class AppModel {
     }
 
     /// Keeps the account as a route that changed it answered (`{ user }`), as `state.user = (await
-    /// api(...)).user` does in public/app.js: POST /api/me/consent, and PUT /api/me/name from Settings
-    /// (#336). Only while that account is the one signed in.
+    /// api(...)).user` does in public/app.js: POST /api/me/consent, PUT /api/me/name from Settings
+    /// (#336), and the goal card's PUT /api/me, PUT /api/plan and DELETE /api/plan. Only while that
+    /// account is the one signed in.
     func update(_ fresh: User) {
         guard phase == .signedIn, user?.id == fresh.id else { return }
         user = fresh

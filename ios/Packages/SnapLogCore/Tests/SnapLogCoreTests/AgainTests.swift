@@ -409,7 +409,7 @@ private func whole(_ x: Double) -> String { JS.string(Numbers.round(x)) }
     #expect(day.meals.first?.thumbV == "0Yv7Ab6ohFYKd4A-", "the copy has the photo")
 }
 
-@Test func theServersRefusalsAreSaidInItsWords() throws {
+@Test func aRefusedLogAgainIsSaidInTheServersWords() throws {
     let cases: [(status: Int, body: String, message: String)] = [
         (404, ServerAnswers.thumbFromNotTheirs, "Meal not found."),
         (400, ServerAnswers.recentControlCharacter, "q has a control character."),

@@ -9,14 +9,17 @@ import { promisify } from "node:util";
 // the page's own functions give on seeded inputs, made by a script beside them (docs/ios.md, "The core
 // package: SnapLogCore"). The Swift tests run only when the package changes, so a change to the page
 // alone would leave the port behind with nothing failing. Here each script runs on the page as it is
-// now and its digests must be the ones the Swift test pins: a change to the page's code fails this
-// test in the same pull request, until the script's new digests are pasted into the Swift test, and
-// the Swift test then fails until the port matches them.
-//
-// The same shape as any other such test of the core's digests, so their PAIRS can be joined in one file.
+// now and its digests must be the ones the Swift test pins: a change to the code a script cuts out of
+// the page that alters what it gives on the script's seeded inputs fails this test in the same pull
+// request, until the script's new digests are pasted into the Swift test, and the Swift test then fails
+// until the port matches them. A change those inputs do not reach, and a change to any other function
+// the app ports, are not caught here.
 
 const CORE = new URL("../ios/Packages/SnapLogCore/", import.meta.url);
 const run = promisify(execFile);
+// The slower script took 4.5 s on CI and at most 10 s here (2026-12-19). A script that never ends is
+// stopped after six times that, rather than holding npm test until the job's own limit.
+const SCRIPT_TIMEOUT_MS = 60_000;
 
 /** What a script prints: for each set, a line "<set>: <n> lines, …" and then its digests. */
 function printed(stdout) {
@@ -39,12 +42,23 @@ function pinned(swift) {
   return sets;
 }
 
-const PAIRS = [["Scripts/again-digests.mjs", "Tests/SnapLogCoreTests/AgainDigestTests.swift"]];
-// Each script starts at once, in its own process; a failure is kept for its test to throw.
+const PAIRS = [
+  ["Scripts/serving-digests.mjs", "Tests/SnapLogCoreTests/ServingTests.swift"],
+  ["Scripts/use-up-digests.mjs", "Tests/SnapLogCoreTests/UseUpDigestTests.swift"],
+  ["Scripts/again-digests.mjs", "Tests/SnapLogCoreTests/AgainDigestTests.swift"],
+];
+// The scripts start at once, each in its own process; a failure is kept for its test to throw.
 const outputs = PAIRS.map(([script]) =>
-  run(process.execPath, [fileURLToPath(new URL(script, CORE))], { maxBuffer: 1 << 20 }).then(
+  run(process.execPath, [fileURLToPath(new URL(script, CORE))], { maxBuffer: 1 << 20, timeout: SCRIPT_TIMEOUT_MS }).then(
     ({ stdout }) => ({ stdout }),
-    (error) => ({ error }),
+    (error) => ({
+      error: new Error(
+        error.killed
+          ? `${script} did not finish in ${SCRIPT_TIMEOUT_MS / 1000} s, and was stopped`
+          : `${script} failed: ${error.message}`,
+        { cause: error },
+      ),
+    }),
   ),
 );
 

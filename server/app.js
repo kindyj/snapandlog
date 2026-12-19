@@ -7,7 +7,7 @@ import { z } from "zod";
 import { AnalyzeError, PRICE_CEILING, costAtMostUsd, costUsd, spendLimitWarning } from "./analyze.js";
 import {
   BirthDate, Credentials, DISK_FULL, Day, HttpError, LooseDay, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES, accountName, appVersion,
-  bytesMatchType, cleanDateName, cleanName, emailAddress, madeUpName, nameLeftEmpty, nameShows, parse, signupTag, versionBefore,
+  bytesMatchType, cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, signupTag, versionBefore,
 } from "./app-helpers.js";
 import { AppleError, makeAppleNonces, nonceClaim } from "./apple.js";
 import {
@@ -18,6 +18,7 @@ import { displayBarcode, normalizeBarcode, per100FromServing, storeBarcode } fro
 import { PHOTO_TOTALS, deleteAccountRows, photoTag } from "./db.js";
 import { makeSizeGuard } from "./dbsize.js";
 import { createExporter } from "./export.js";
+import { registerFeedback } from "./feedback-routes.js";
 import { GOOGLE_ORIGIN, GoogleError } from "./google.js";
 import { makeSavedLookups } from "./lookups.js";
 import { mailFor, makeAskList, makeOutbox } from "./mail.js";
@@ -233,14 +234,6 @@ export const AI_COUNTS_SQL = `SELECT COUNT(*) FILTER (WHERE utc_day = ? AND extr
          COUNT(*) FILTER (WHERE input_tokens IS NULL AND unanswered IS NULL AND started >= ?) AS pending
     FROM ai_calls WHERE user_id = ? AND utc_day >= ?`;
 
-// A feedback message needs at least one visible character (#196): one that is none of white space,
-// a control, a format character (U+200B to U+200D, U+2060, U+FEFF, the bidi controls), any other
-// default-ignorable one (U+034F, the Hangul fillers, variation selectors), a separator, or unassigned,
-// private-use or a lone surrogate. The message is still stored as sent, apart from the trim.
-const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{Z}\p{Cn}\p{Co}\p{Cs}]/u;
-// Where the admin's feedback paging stopped: `YYYY-MM-DD HH:MM:SS,<id>`.
-const FEEDBACK_CURSOR = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{1,15}$/;
-
 export const LIMITS = {
   // The whole database (issue #93), in bytes in use (see dbsize.js): past the first an admin is
   // warned, and from the second nothing that adds data is taken. The plan's 10 GB is shared with
@@ -436,7 +429,6 @@ export function createApp({
   const oldestApp = appVersion(minAppVersion);
   if (!oldestApp) throw new Error(`minAppVersion is not a version: ${minAppVersion}`);
   const limits = { ...LIMITS, ...limitsGiven };
-  const many = (n) => n.toLocaleString("en-US"); // 30000 as "30,000", in a limit's message
   // How big the whole database is (issue #93; see dbsize.js). From limits.dbFullBytes in use,
   // what would add data is refused with 507 Insufficient Storage (RFC 4918): the server cannot
   // store it. Not 503, which here means busy for a few seconds (the hash queue's Retry-After: 5)
@@ -537,6 +529,23 @@ export function createApp({
     }
     next();
   });
+  // ctx is what each area's module (server/*-routes.js) is given. createApp calls the module's
+  // register<Area>(app, ctx) where that area's routes were registered, so they join this one stack in
+  // the same order, and the module reads ctx then, once. It holds this app's own values that the
+  // routes use, under the names they have here, so the moved code is unchanged: never a pure helper
+  // (that goes in app-helpers.js), and never kept at module level by a module, as every app a
+  // process builds (the tests build many) would then share it. Built here, before the first route an
+  // area registers, so for each name:
+  //   - a createApp option, a const above this line, or a function declared at the top level of
+  //     createApp (hoisted): a plain property;
+  //   - a const declared below this line: a getter, `get name() { return name; }`, with the module's
+  //     register call after the declaration (before it, createApp throws a ReferenceError at every
+  //     start, so in every test);
+  //   - one that a route registered above its declaration uses: move the declaration above this line
+  //     if making its value runs nothing (a function, a literal), as a move must not run code earlier;
+  //   - a let that is assigned again: not passed (the module would keep its first value); it moves
+  //     with the code that assigns it.
+  const ctx = { db, limits, now, refuseWhenFull };
   // The four versioned files are sent from the bytes read at start, by this handler and not
   // express.static. At the address that names those bytes (`?v=<tag>`) they are kept for a year;
   // at any other (no version, or one that is not the file's: an old page after a deploy, a new
@@ -4084,69 +4093,8 @@ export function createApp({
     res.send(bytes);
   });
 
-  // Sign-ups per ad tag over a range of UTC days, for admins only (issue #58). Counts, no names or
-  // ids. A deleted account is gone from the count.
-  app.get("/api/admin/signups", (req, res) => {
-    if (req.user.role !== "admin") throw new HttpError(403, "Only an admin can read that.");
-    const { from, to } = parse(z.object({ from: Day, to: Day }), req.query);
-    if (to < from) throw new HttpError(400, "'to' is before 'from'.");
-    const rows = db
-      .prepare(
-        `SELECT signup_tag AS tag, COUNT(*) AS n FROM users
-          WHERE substr(created_at, 1, 10) BETWEEN ? AND ? GROUP BY signup_tag ORDER BY n DESC, signup_tag`,
-      )
-      .all(from, to);
-    res.json({
-      from, to,
-      tags: rows.filter((r) => r.tag !== null).map((r) => ({ tag: r.tag, signups: r.n })),
-      untagged: rows.find((r) => r.tag === null)?.n ?? 0,
-    });
-  });
-
-  // A person writes to the people who run the app (issue #101). Stored as text, with who and when;
-  // no email is sent. On a full database it is refused with a 507, like every write that adds rows.
-  // The body is read by the general 16 kb reader, after the sign-in check: 2,000 characters is at
-  // most 12 kb even when JSON writes every one as a six-character escape.
-  app.post("/api/feedback", (req, res) => {
-    const message = typeof req.body?.message === "string" ? req.body.message.replaceAll("\u0000", "").trim() : "";
-    if (!VISIBLE.test(message)) throw new HttpError(400, "Write a message first.");
-    if (message.length > limits.feedbackChars) {
-      throw new HttpError(400, `A message can be at most ${many(limits.feedbackChars)} characters. Yours is ${many(message.length)}.`);
-    }
-    // The checks, the full-database guard and the insert are one synchronous step, so nothing comes between.
-    const time = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
-    const mine = db
-      .prepare("SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE created_at > ?) AS recent FROM feedback WHERE user_id = ?")
-      .get(time(now() - 24 * 60 * 60_000), req.user.id);
-    if (mine.recent >= limits.feedbackPer24h) {
-      throw new HttpError(429, `You have sent ${many(limits.feedbackPer24h)} messages in the last 24 hours, the most an account can. Please try again tomorrow.`);
-    }
-    if (mine.total >= limits.feedback) {
-      throw new HttpError(429, `You have sent ${many(limits.feedback)} messages, the most an account can.`);
-    }
-    refuseWhenFull();
-    db.prepare("INSERT INTO feedback (user_id, created_at, message) VALUES (?, ?, ?)").run(req.user.id, time(now()), message);
-    res.status(201).json({ ok: true });
-  });
-
-  // What people have sent, newest first, 50 at a time, for admins only (issue #101). `before` is the
-  // place of the last one already seen, `<created_at>,<id>` as `next_before` gave it: paging by id
-  // alone could skip a message, because an id is given out again after the newest rows go with a
-  // deleted account (#196). Text only: the page shows it as text nodes.
-  app.get("/api/admin/feedback", (req, res) => {
-    if (req.user.role !== "admin") throw new HttpError(403, "Only an admin can read that.");
-    const { before } = parse(z.object({ before: z.string().regex(FEEDBACK_CURSOR).optional() }), req.query);
-    const [beforeAt, beforeId] = before ? before.split(",") : ["9999-12-31 23:59:59", String(Number.MAX_SAFE_INTEGER)];
-    const rows = db
-      .prepare(
-        `SELECT f.id, f.user_id, u.name, f.created_at, f.message FROM feedback f JOIN users u ON u.id = f.user_id
-          WHERE (f.created_at, f.id) < (?, ?) ORDER BY f.created_at DESC, f.id DESC LIMIT 51`,
-      )
-      .all(beforeAt, Number(beforeId));
-    const messages = rows.slice(0, 50).map((r) => ({ ...r }));
-    const last = messages[49];
-    res.json({ messages, next_before: rows.length > 50 ? `${last.created_at},${last.id}` : null });
-  });
+  // Feedback, and the admin's count of sign-ups by ad tag (server/feedback-routes.js).
+  registerFeedback(app, ctx);
 
   // ---------- the free AI program's admin screen (issue #65) ----------
   // An admin's only, checked here on the server. Anyone else signed in is answered exactly as an

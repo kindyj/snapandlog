@@ -1,10 +1,10 @@
 // The helpers server/app.js and its routes share that need nothing of createApp (no app, database,
 // setting or clock): HttpError and parse, the day schemas, the rules for an account's name, a
 // sign-up's ad tag and an email address, the check of a photo's first bytes, the app's version
-// numbers, and the messages for a write the disk refused. Nothing here keeps state either: a module
-// is evaluated once, so every app a process builds would share it. This file imports nothing from
-// server/app.js; server/app.js imports from it, and still exports every name it exported before
-// these moved here.
+// numbers, `many` (a number as a limit's message writes it), and the messages for a write the
+// disk refused. Nothing here keeps state either: a module is evaluated once, so every app a
+// process builds would share it. This file imports nothing from server/app.js; server/app.js
+// imports from it, and still exports every name it exported before these moved here.
 import crypto from "node:crypto";
 import { z } from "zod";
 
@@ -151,6 +151,8 @@ function versionBefore(a, b) {
   return i !== -1 && a[i] < b[i];
 }
 
+const many = (n) => n.toLocaleString("en-US"); // 30000 as "30,000", in a limit's message
+
 class HttpError extends Error {
   /** `more` is sent beside the error message in the reply. */
   constructor(status, message, more = {}) {
@@ -181,5 +183,5 @@ const WRITE_FAILED_CODES = new Set([778, 1034, 1290, 1546]);
 
 export {
   BirthDate, Credentials, DISK_FULL, Day, HttpError, LooseDay, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES, appVersion,
-  bytesMatchType, parse, versionBefore,
+  bytesMatchType, many, parse, versionBefore,
 };

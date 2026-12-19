@@ -282,7 +282,7 @@ private struct Offline: Error {}
     #expect(GoogleSignUpForm.existingAccount == "Already have an account with a password? This makes a new, empty account: go back, sign in with your name and password, and link Google in Settings instead.")
 }
 
-@Test func eachSignUpRefusalLeadsWhereItShould() {
+@Test func eachGoogleSignUpRefusalLeadsWhereItShould() {
     #expect(GoogleSignUpRefusal.from(failure(410, ServerAnswers.googleSignUpExpired)) == .startAgain("That took too long. Sign in with Google again."))
     #expect(GoogleSignUpRefusal.from(failure(400, ServerAnswers.googleSignUpBlankName)) ==
         .show("That name shows as blank. Use at least one letter, number, symbol or emoji."))

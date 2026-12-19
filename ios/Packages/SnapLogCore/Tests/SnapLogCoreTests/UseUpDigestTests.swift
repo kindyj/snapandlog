@@ -5,7 +5,7 @@ import Testing
 // answers as digests. Scripts/use-up-digests.mjs runs public/app.js's useUpSplit and pins block on the
 // same inputs, built by the same generator in the same order, and prints the page's digests; after a
 // change to the page's split or pins, run it and paste them here (test/ios-core-digests.test.js, in
-// npm test, fails until they are). Each line writes out a whole answer, the unrounded grams included,
+// npm test, fails while they differ). Each line writes out a whole answer, the unrounded grams included,
 // so a port that gives any other number on these inputs fails. A port that adds in another order can
 // still pass where the order gives the same Doubles on these inputs, so the Swift keeps the page's order.
 //

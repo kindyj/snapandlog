@@ -7,7 +7,7 @@ import { z } from "zod";
 import { AnalyzeError, PRICE_CEILING, costAtMostUsd, costUsd, spendLimitWarning } from "./analyze.js";
 import {
   BirthDate, Credentials, DISK_FULL, Day, HttpError, LooseDay, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES, accountName, appVersion,
-  bytesMatchType, cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, signupTag, versionBefore,
+  bytesMatchType, cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, signupTag, strictContext, versionBefore,
 } from "./app-helpers.js";
 import { AppleError, makeAppleNonces, nonceClaim } from "./apple.js";
 import {
@@ -19,6 +19,7 @@ import { PHOTO_TOTALS, deleteAccountRows, photoTag } from "./db.js";
 import { makeSizeGuard } from "./dbsize.js";
 import { createExporter } from "./export.js";
 import { registerFeedback } from "./feedback-routes.js";
+import { registerFrontEnd } from "./front-end-routes.js";
 import { GOOGLE_ORIGIN, GoogleError } from "./google.js";
 import { makeSavedLookups } from "./lookups.js";
 import { mailFor, makeAskList, makeOutbox } from "./mail.js";
@@ -37,8 +38,6 @@ import { bareAddress, clientAddress, createThrottle } from "./throttle.js";
 export { accountName, cleanDateName, cleanName, emailAddress, madeUpName, nameLeftEmpty, nameShows, signupTag };
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
-// The free AI program's admin screen (issue #65), sent to admins only (GET /admin.js).
-const adminScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "admin", "admin.js");
 
 /**
  * Whether public/ is served from disk on every request (see `frontEndFromDisk` in createApp). Only
@@ -534,96 +533,34 @@ export function createApp({
   // the same order, and the module reads ctx then, once. It holds this app's own values that the
   // routes use, under the names they have here, so the moved code is unchanged: never a pure helper
   // (that goes in app-helpers.js), and never kept at module level by a module, as every app a
-  // process builds (the tests build many) would then share it. Built here, before the first route an
-  // area registers, so for each name:
+  // process builds (the tests build many) would then share it. Reading a name ctx does not hold
+  // throws, naming it (strictContext, app-helpers.js), so a name a module takes that is missing here,
+  // or misspelt, fails createApp at that module's register call. Built here, before the first route
+  // an area registers, so for each name:
   //   - a createApp option, a const above this line, or a function declared at the top level of
   //     createApp (hoisted): a plain property;
   //   - a const declared below this line: a getter, `get name() { return name; }`, with the module's
-  //     register call after the declaration (before it, createApp throws a ReferenceError at every
-  //     start, so in every test);
+  //     register call after the declaration (before it, the call throws a ReferenceError: at every
+  //     start, so in every test, when the call is made always; only with its switch on, when it is
+  //     made under one, such as `if (apple)`, which test/route-order.test.js builds alone);
   //   - one that a route registered above its declaration uses: move the declaration above this line
-  //     if making its value runs nothing (a function, a literal), as a move must not run code earlier;
-  //   - a let that is assigned again: not passed (the module would keep its first value); it moves
-  //     with the code that assigns it.
-  const ctx = { db, limits, now, refuseWhenFull };
-  // The four versioned files are sent from the bytes read at start, by this handler and not
-  // express.static. At the address that names those bytes (`?v=<tag>`) they are kept for a year;
-  // at any other (no version, or one that is not the file's: an old page after a deploy, a new
-  // one reaching a rolled-back server) they are the same bytes, 200, `no-cache`, never a 404 and
-  // never given a life. The ETag is the tag, strong, so a revalidation costs a 304. A Range
-  // header is ignored: the answer is the whole file, 200, so no partial answer is marked immutable.
-  // Another spelling of the address (an encoded letter, doubled slashes) is sent to the plain one,
-  // as the licences page's is, so none falls through to express.static with its default headers.
-  const mimeOf = (name) => (name.endsWith(".wasm") ? "application/wasm" : name.endsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8");
-  app.use((req, res, next) => {
-    if (req.method !== "GET" && req.method !== "HEAD") return next();
-    let p;
-    try {
-      // . and .. segments are resolved too (/./app.js, /vendor/%2e%2e/app.js). What is sent to is
-      // always one of the four names (checked below), so the redirect can never point off this site.
-      p = path.posix.normalize(decodeURIComponent(req.path).replace(/\/{2,}/g, "/"));
-    } catch {
-      return next();
-    }
-    const now = current();
-    const name = p.slice(1);
-    if (!now.files.has(name)) return next();
-    if (req.path !== p) {
-      const q = req.originalUrl.indexOf("?");
-      return res.redirect(308, p + (q === -1 ? "" : req.originalUrl.slice(q)));
-    }
-    const tag = now.tags.get(name);
-    const asked = typeof req.query.v === "string" ? req.query.v : null;
-    const forAYear = asked === tag && !frontEndFromDisk;
-    res.set({
-      "Cache-Control": forAYear ? "public, max-age=31536000, immutable" : "no-cache",
-      ETag: `"${tag}"`,
-      "Content-Type": mimeOf(name),
-    });
-    res.send(now.files.get(name));
-  });
-  app.get(["/", "/index.html"], (req, res) => {
-    res.set("Cache-Control", "no-store").set("Content-Security-Policy", csp).type("html").send(current().page);
-  });
-  // The static pages: the acknowledgements, and the privacy policy, the consumer health data
-  // privacy policy and the terms of use (#141, made from docs/legal/ by scripts/legal-pages.mjs).
-  // They need their stylesheets and icon, which the deny-all policy would block, so they get those
-  // two directives and nothing else (no script, no WebAssembly, no forms). Each has one address;
-  // any other spelling of it (a trailing slash, an encoded letter, capitals, and for the legal
-  // pages the file's own name) goes to that one, so there is one address to link to, and the
-  // licences page's relative stylesheet loads. None of them falls through to express.static.
-  const staticPageCsp = "default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'";
-  const STATIC_PAGES = [
-    { path: "/licenses.html", file: "licenses.html", spellings: /^\/licenses\.html\/?$/i },
-    { path: "/privacy", file: "privacy.html", spellings: /^\/privacy(\.html)?\/?$/i },
-    { path: "/health-data", file: "health-data.html", spellings: /^\/health-data(\.html)?\/?$/i },
-    { path: "/terms", file: "terms.html", spellings: /^\/terms(\.html)?\/?$/i },
-  ];
-  app.use((req, res, next) => {
-    if (req.method !== "GET" && req.method !== "HEAD") return next();
-    let p;
-    try {
-      p = decodeURIComponent(req.path);
-    } catch {
-      return next();
-    }
-    const page = STATIC_PAGES.find((s) => s.spellings.test(p));
-    if (!page) return next();
-    if (req.path !== page.path) return res.redirect(308, page.path);
-    res.set("Content-Security-Policy", staticPageCsp).sendFile(page.file, { root: publicRoot });
-  });
-  app.use(express.static(publicRoot, { index: false }));
-  // The admin screen of the free AI program (issue #65) is a module of its own, outside public/, so
-  // the page everyone loads holds nothing of the program. It is sent to an
-  // admin's session only, never kept by a browser; anyone else falls through to the same 404 as an
-  // address the app does not have. The page loads it with import() (script-src 'self').
-  const adminCode = () => fs.readFileSync(adminScript);
-  const adminCodeAtStart = adminCode();
-  app.get("/admin.js", (req, res, next) => {
-    if (currentUser(db, req, secureCookies)?.role !== "admin") return next();
-    res.set({ "Cache-Control": "no-store", "Content-Type": "text/javascript; charset=utf-8" });
-    res.send(frontEndFromDisk ? adminCode() : adminCodeAtStart);
-  });
+  //     if making its value runs nothing, as a move must not run code earlier: a function, or a
+  //     literal with nothing worked out in it (not a template literal with a ${} in it, nor an object
+  //     or array literal that reads another name);
+  //   - a binding that is assigned again, whatever declared it (a let, a parameter, a function):
+  //     not passed (the module would keep the value it read at its register call); it moves with
+  //     the code that assigns it.
+  // A helper that more than one area uses stays in createApp, and travels in ctx, until the last area
+  // that uses it moves, and then moves with that one. It, or the factory that makes it, may be put
+  // above a register call whose place in the stack is fixed only if putting it there runs nothing
+  // earlier: work done at start (a transaction, a first tick, a timer) stays where it is.
+  // An area whose routes sit in more than one place is brought under one register call only among
+  // the routes after the general 16 kb reader, which test/route-order.test.js compares as a set. From
+  // the first layer through that reader, and in the last two layers, the order is pinned exactly, so
+  // each place there keeps a register call of its own.
+  const ctx = strictContext({ csp, current, db, frontEndFromDisk, limits, now, publicRoot, refuseWhenFull, secureCookies });
+  // The front end and the static files, the admin screen's included (server/front-end-routes.js).
+  registerFrontEnd(app, ctx);
 
   // Failed sign-ins and wrong invite codes, counted by who sent them and by the name tried
   // (see throttle.js).

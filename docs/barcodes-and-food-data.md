@@ -339,7 +339,7 @@ Scanning a barcode, a store's own numbers, reading a label, the outside food dat
   - the year range of zint's copyright when libzueci was adapted from it (libzueci's own files say only "Copyright (C) 2022 gitlost" and `BSD-3-Clause`, with no licence text in the repo, so the standard text is given);
   - whether the Unicode and Haible mapping tables libzueci's character tables come from impose any condition (the table files carry no notice);
   - which allocator the build uses and dlmalloc's own terms.
-- **`licenses.html` has its own policy**, `default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'`, set by `STATIC_PAGES` in `server/app.js` before the static handler (every other static file gets the deny-all policy, which would block its stylesheet). The three legal pages share it; see "The legal pages" in `docs/front-end.md`.
+- **`licenses.html` has its own policy**, `default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'`, set by `STATIC_PAGES` in `server/front-end-routes.js` before the static handler (every other static file gets the deny-all policy, which would block its stylesheet). The three legal pages share it; see "The legal pages" in `docs/front-end.md`.
   - Its trailing-slash, percent-encoded and capitalised spellings redirect (308) to `/licenses.html`, because its relative stylesheet would not load from them.
   - Looked at only through `fetch` in tests, never in a browser or on a phone.
 

@@ -446,12 +446,13 @@ export function createApp({
   // ctx is what each area's module (server/*-routes.js) is given. createApp calls the module's
   // register<Area>(app, ctx) where that area's routes were registered, so they join this one stack in
   // the same order, and the module reads ctx then, once. It holds this app's own values that the
-  // routes use, under the names they have here, so the moved code is unchanged: never a pure helper
-  // (that goes in app-helpers.js), and never kept at module level by a module, as every app a
-  // process builds (the tests build many) would then share it. Reading a name ctx does not hold
-  // throws, naming it (strictContext, app-helpers.js), so a name a module takes that is missing here,
-  // or misspelt, fails createApp at that module's register call. Built here, before the first route
-  // an area registers, so for each name:
+  // routes use, under the names they have here, so the moved code is unchanged: never a helper
+  // declared at module level (one that an area shares with server/app.js and that needs nothing of
+  // createApp is kept in app-helpers.js, and the area imports it from there), and never kept at
+  // module level by a module, as every app a process builds (the tests build many) would then share
+  // it. Reading a name ctx does not hold throws, naming it (strictContext, app-helpers.js), so a name
+  // a module takes that is missing here, or misspelt, fails createApp at that module's register call.
+  // Built here, before the first route an area registers, so for each name:
   //   - a createApp option, a const above this line, or a function declared at the top level of
   //     createApp (hoisted): a plain property;
   //   - a const declared below this line: a getter, `get name() { return name; }`, with the module's
@@ -468,14 +469,15 @@ export function createApp({
   // What stays in server/app.js whoever uses it, by decision, as CLAUDE.md's rules name it there:
   // createApp itself, LIMITS, HEALTH_CONSENT, MIN_APP_VERSION and transaction(). An area that needs one
   // gets it through ctx (LIMITS as `limits`, this app's own), never by importing server/app.js. Any
-  // other helper that more than one area uses stays in createApp, and travels in ctx, until the last
-  // area that uses it moves, and then goes to that area's module. The areas that moved before it keep
-  // getting it under the same name: through ctx, which createApp then fills from that module (by
-  // calling a factory the module exports, before the first register call that takes the helper), or,
-  // for a helper that reads nothing of createApp, through an import from that module. It, or the
-  // factory that makes it, may be put above a register call whose place in the stack is fixed only if
-  // putting it there runs nothing earlier: work done at start (a transaction, a first tick, a timer)
-  // stays where it is.
+  // other helper declared in createApp that more than one area uses stays there, and travels in ctx
+  // by the cases above whether or not it reads anything of createApp (saveUser reads nothing of it),
+  // until the last area that uses it moves, and then goes to that area's module. The areas that moved
+  // before it keep getting it under the same name: through ctx, which createApp then fills from that
+  // module (by calling a factory the module exports, before the first register call that takes the
+  // helper), or, for a helper that reads nothing of createApp, through an import from that module.
+  // It, or the factory that makes it, may be put above a register call whose place in the stack is
+  // fixed only if putting it there runs nothing earlier: work done at start (a transaction, a first
+  // tick, a timer) stays where it is.
   // An area whose routes sit in more than one place is brought under one register call only among
   // the routes after the general 16 kb reader, which test/route-order.test.js compares as a set. From
   // the first layer through that reader, and in the last two layers, the order is pinned exactly, so

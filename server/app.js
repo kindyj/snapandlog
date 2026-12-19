@@ -7,7 +7,7 @@ import { z } from "zod";
 import { AnalyzeError, PRICE_CEILING, costAtMostUsd, costUsd, spendLimitWarning } from "./analyze.js";
 import {
   BirthDate, Credentials, DISK_FULL, Day, HttpError, LooseDay, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES, accountName, appVersion,
-  bytesMatchType, cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, signupTag, versionBefore,
+  bytesMatchType, cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, signupTag, strictContext, versionBefore,
 } from "./app-helpers.js";
 import { AppleError, makeAppleNonces, nonceClaim } from "./apple.js";
 import {
@@ -534,18 +534,32 @@ export function createApp({
   // the same order, and the module reads ctx then, once. It holds this app's own values that the
   // routes use, under the names they have here, so the moved code is unchanged: never a pure helper
   // (that goes in app-helpers.js), and never kept at module level by a module, as every app a
-  // process builds (the tests build many) would then share it. Built here, before the first route an
-  // area registers, so for each name:
+  // process builds (the tests build many) would then share it. Reading a name ctx does not hold
+  // throws, naming it (strictContext, app-helpers.js), so a name a module takes that is missing here,
+  // or misspelt, fails createApp at that module's register call. Built here, before the first route
+  // an area registers, so for each name:
   //   - a createApp option, a const above this line, or a function declared at the top level of
   //     createApp (hoisted): a plain property;
   //   - a const declared below this line: a getter, `get name() { return name; }`, with the module's
-  //     register call after the declaration (before it, createApp throws a ReferenceError at every
-  //     start, so in every test);
+  //     register call after the declaration (before it, the call throws a ReferenceError: at every
+  //     start, so in every test, when the call is made always; only with its switch on, when it is
+  //     made under one, such as `if (apple)`, which test/route-order.test.js builds alone);
   //   - one that a route registered above its declaration uses: move the declaration above this line
-  //     if making its value runs nothing (a function, a literal), as a move must not run code earlier;
-  //   - a let that is assigned again: not passed (the module would keep its first value); it moves
-  //     with the code that assigns it.
-  const ctx = { db, limits, now, refuseWhenFull };
+  //     if making its value runs nothing, as a move must not run code earlier: a function, or a
+  //     literal with nothing worked out in it (not a template literal with a ${} in it, nor an object
+  //     or array literal that reads another name);
+  //   - a binding that is assigned again, whatever declared it (a let, a parameter, a function):
+  //     not passed (the module would keep the value it read at its register call); it moves with
+  //     the code that assigns it.
+  // A helper that more than one area uses stays in createApp, and travels in ctx, until the last area
+  // that uses it moves, and then moves with that one. It, or the factory that makes it, may be put
+  // above a register call whose place in the stack is fixed only if putting it there runs nothing
+  // earlier: work done at start (a transaction, a first tick, a timer) stays where it is.
+  // An area whose routes sit in more than one place is brought under one register call only among
+  // the routes after the general 16 kb reader, which test/route-order.test.js compares as a set. From
+  // the first layer through that reader, and in the last two layers, the order is pinned exactly, so
+  // each place there keeps a register call of its own.
+  const ctx = strictContext({ db, limits, now, refuseWhenFull });
   // The four versioned files are sent from the bytes read at start, by this handler and not
   // express.static. At the address that names those bytes (`?v=<tag>`) they are kept for a year;
   // at any other (no version, or one that is not the file's: an old page after a deploy, a new

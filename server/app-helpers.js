@@ -1,10 +1,11 @@
 // The helpers server/app.js and its routes share that need nothing of createApp (no app, database,
 // setting or clock): HttpError and parse, the day schemas, the rules for an account's name, a
 // sign-up's ad tag and an email address, the check of a photo's first bytes, the app's version
-// numbers, `many` (a number as a limit's message writes it), and the messages for a write the
-// disk refused. Nothing here keeps state either: a module is evaluated once, so every app a
-// process builds would share it. This file imports nothing from server/app.js; server/app.js
-// imports from it, and still exports every name it exported before these moved here.
+// numbers, `many` (a number as a limit's message writes it), the messages for a write the disk
+// refused, and `strictContext`, which makes a name createApp's ctx does not hold throw. Nothing here
+// keeps state either: a module is evaluated once, so every app a process builds would share it.
+// This file imports nothing from server/app.js; server/app.js imports from it, and still exports
+// every name it exported before these moved here.
 import crypto from "node:crypto";
 import { z } from "zod";
 
@@ -181,7 +182,32 @@ const WRITE_FAILED =
   "The server could not write to its disk, so this was not saved. What is already saved is still there. Please try again later.";
 const WRITE_FAILED_CODES = new Set([778, 1034, 1290, 1546]);
 
+// The names an `await` and JSON.stringify look up on any object, to ask whether it is a promise or
+// has a JSON form of its own. On ctx they read as on a plain object, undefined, rather than throw; no
+// area has a value by either name.
+const ASKED_OF_ANY_OBJECT = new Set(["then", "toJSON"]);
+/**
+ * createApp's ctx (server/app.js), made so that reading a name it does not hold throws, naming it. A
+ * module's register function destructures ctx in its parameter list, so a name missing from ctx, or
+ * misspelt, throws when createApp calls it, instead of being undefined until a request reaches the
+ * line that uses it (where an option whose default is off would pass every test as off). A name ctx
+ * holds reads as on the object itself, whatever its value (undefined too), a getter included, whose
+ * own ReferenceError for a const not yet declared is thrown as before. Only string keys are checked:
+ * a symbol (Symbol.toPrimitive, Symbol.iterator, util.inspect's) reads as on the object, and `in`,
+ * Object.keys, a spread, util.inspect and a debugger see the object without asking the check.
+ */
+function strictContext(values) {
+  return new Proxy(values, {
+    get(target, key, receiver) {
+      if (typeof key === "string" && !(key in target) && !ASKED_OF_ANY_OBJECT.has(key)) {
+        throw new Error(`createApp's ctx holds no "${key}": add it where ctx is built in server/app.js, or correct the name.`);
+      }
+      return Reflect.get(target, key, receiver);
+    },
+  });
+}
+
 export {
   BirthDate, Credentials, DISK_FULL, Day, HttpError, LooseDay, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES, appVersion,
-  bytesMatchType, many, parse, versionBefore,
+  bytesMatchType, many, parse, strictContext, versionBefore,
 };

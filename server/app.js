@@ -435,9 +435,14 @@ export function createApp({
   // the same order, and the module reads ctx then, once. It holds this app's own values that the
   // routes use, under the names they have here, so the moved code is unchanged: never a helper
   // declared at module level (one that an area shares with server/app.js and that needs nothing of
-  // createApp is kept in app-helpers.js, and the area imports it from there), and never kept at
-  // module level by a module, as every app a process builds (the tests build many) would then share
-  // it. Reading a name ctx does not hold throws, naming it (strictContext, app-helpers.js), so a name
+  // createApp is kept in app-helpers.js, and the area imports it from there; one that only one area
+  // uses goes to that area's module when the area moves, unless app-helpers.js makes another helper
+  // from it or from the same rule: bytesMatchType and LooseDay, which ImageDataUrl and Day are made
+  // from, and BirthDate, made as Day is), and never kept at module level by a module, as every app a
+  // process builds (the tests build many) would then share it. `many` went from createApp to
+  // app-helpers.js in an earlier step; that is no precedent for a helper declared in createApp, which
+  // follows the cases below.
+  // Reading a name ctx does not hold throws, naming it (strictContext, app-helpers.js), so a name
   // a module takes that is missing here, or misspelt, fails createApp at that module's register call.
   // Built here, before the first route an area registers, so for each name:
   //   - a createApp option, a const above this line, or a function declared at the top level of

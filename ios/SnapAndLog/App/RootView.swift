@@ -36,9 +36,12 @@ enum AppTab: Hashable {
 /// agreed to the consent in force (`needs_consent`), as `render()` in public/app.js does; Settings
 /// stays open past it. A new tab goes here, behind the same gate unless it is Settings. Today is told
 /// which tab is shown, so a meal tapped while the day was loading opens only if Today still is.
+/// Weight's "Set a goal weight" selects Settings with its goal card at the goal weight.
 private struct SignedInView: View {
     @Environment(AppModel.self) private var model
     @State private var tab = AppTab.today
+    /// Weight's "Set a goal weight" was tapped; Settings takes it when its card starts again.
+    @State private var goalWeightAsked = false
 
     var body: some View {
         TabView(selection: $tab) {
@@ -54,11 +57,15 @@ private struct SignedInView: View {
                 if model.user?.needsConsent == true {
                     ConsentNeededView()
                 } else {
-                    WeightView(tab: $tab)
+                    WeightView(tab: $tab) {
+                        goalWeightAsked = true
+                        tab = .settings
+                    }
                 }
             }
+            // Settings starts its goal card again each time it is selected, as `go("settings")` does.
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                SettingsView()
+                SettingsView(tab: $tab, goalWeightAsked: $goalWeightAsked)
             }
         }
     }

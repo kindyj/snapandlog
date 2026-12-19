@@ -57,7 +57,8 @@ final class LogAgainTests: ScreenshotTestCase {
         XCTAssertTrue(app.navigationBars["Log it again"].exists)
         XCTAssertEqual(field.value as? String, "1")
         XCTAssertTrue(text(app, "Last time it came to 230 kcal. Not every food in it has a weight saved, so say how much you had compared with then.").exists)
-        XCTAssertTrue(text(app, "How much this time (1 is the same amount, 0.5 is half, 2 is double)").exists)
+        // The name above the field is hidden from VoiceOver, which reads the field's own label.
+        XCTAssertEqual(field.label, "How much this time (1 is the same amount, 0.5 is half, 2 is double)")
         XCTAssertEqual(app.staticTexts["again-kcal"].label, "230 kcal")
         XCTAssertTrue(app.buttons["Add it to today"].exists)
         XCTAssertTrue(app.buttons["Change the foods first"].exists)
@@ -95,7 +96,7 @@ final class LogAgainTests: ScreenshotTestCase {
         pause(1)
         snap("again-amount-weighed")
         XCTAssertTrue(text(app, "Last time it weighed 399 g and came to 484 kcal.").exists)
-        XCTAssertTrue(text(app, "What it weighs this time, in grams").exists)
+        XCTAssertEqual(field.label, "What it weighs this time, in grams")
         XCTAssertEqual(app.staticTexts["again-kcal"].label, "484 kcal")
         XCTAssertEqual(app.staticTexts["again-detail"].label, "Protein 53.3 g, carbs 50.5 g, fat 6.1 g.")
         XCTAssertTrue(row(app, "Chicken breast · 150 g").exists, "at the same weight the portions are not kept")
@@ -154,7 +155,7 @@ final class LogAgainTests: ScreenshotTestCase {
         snap("again-list-many")
         XCTAssertTrue(offered, "a hundred meals were not given a search")
         XCTAssertTrue(app.buttons["again-meal-8"].exists, "the newest meal is not shown")
-        XCTAssertTrue(text(app, "Find a meal").exists)
+        XCTAssertEqual(search.label, "Find a meal")
 
         search.tap()
         search.typeText("stew")
@@ -298,17 +299,18 @@ final class LogAgainTests: ScreenshotTestCase {
         if done.exists { done.tap() }
     }
 
-    /// Scrolls the editor until `element` is clear of the totals pinned at the foot, where a tap would
-    /// land on them.
+    /// Scrolls the editor until `element` is wholly above the totals pinned at the foot, where a tap would
+    /// land on them. The button under the foods is the last thing on the page, so it can only come as
+    /// far up as the page's own padding above the totals.
     @MainActor
     private func scrollAboveTheTotals(_ element: XCUIElement, _ app: XCUIApplication) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there")
         let totals = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " kcal · P ")).firstMatch
         XCTAssertTrue(totals.waitForExistence(timeout: 5), "the editor shows no totals")
-        for _ in 0..<8 where !element.isHittable || element.frame.maxY > totals.frame.minY - 40 {
+        for _ in 0..<8 where !element.isHittable || element.frame.maxY >= totals.frame.minY {
             app.swipeUp()
         }
-        XCTAssertLessThan(element.frame.maxY, totals.frame.minY - 40, "\(element) is still under the totals")
+        XCTAssertLessThan(element.frame.maxY, totals.frame.minY, "\(element) is still under the totals")
     }
 
     /// A JSON object, for comparing a body sent with the one expected.

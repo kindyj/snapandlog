@@ -493,7 +493,7 @@ export function createExporter({
   // at least one byte, or a photo in Blob Storage. `length(thumb) > 0` is also what the
   // meals_user_photo index answers (3 ms at 30,000 meals; `thumb IS NOT NULL` read every row,
   // 110 ms). PHOTO_TOTALS counts a meal with both once.
-  const photoTotals = (userId) => plainRow(readsBig(db.prepare(PHOTO_TOTALS)).get(userId));
+  const photoTotals = (userId) => plainRow(readsBig(db.prepare(PHOTO_TOTALS)).get({ user_id: userId }));
 
   /**
    * The bytes of a batch's photos that are only in Blob Storage, as a Map of meal id to bytes,

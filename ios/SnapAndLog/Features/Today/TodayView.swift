@@ -9,11 +9,12 @@ import SwiftUI
 /// The day is the phone's local date (`Days.localDay`), and the server is asked for it as it is.
 ///
 /// "Log a food" and a part's "+ Add" push the Log screen (`LogFoodView`), and its Barcode pushes "Scan a
-/// barcode" over it (`BarcodeView`), its Again "Log a meal again" (`AgainListView`) and "Log it again"
-/// over that (`AgainAmountView`); an estimate, Numbers or "Change the foods first" puts the meal editor in
-/// place of all of them, so Back from the editor comes here, as on the page. The editor's "Log this again
-/// in a different amount" puts "Log it again" in its place. Whenever the screens over Today are all gone,
-/// saved, deleted or not, the day is loaded again (`go("today")`).
+/// barcode" over it (`BarcodeView`), its Label the same screen on the label for a food with no barcode,
+/// and its Again "Log a meal again" (`AgainListView`) with "Log it again" over that (`AgainAmountView`). An
+/// estimate, Numbers or "Change the foods first" puts the meal editor in place of the screens over Today,
+/// so Back from the editor comes here, as on the page. The editor's "Log this again in a different amount"
+/// puts "Log it again" in its place. Whenever the screens over Today are all gone, saved, deleted or not,
+/// the day is loaded again (`go("today")`).
 ///
 /// Back in the foreground, the day shown is loaded again, since the person may have changed it on the
 /// website or another phone meanwhile; a meal tapped before that answer comes opens once it has, on the
@@ -26,6 +27,8 @@ struct TodayView: View {
         case log(day: String, slot: String?)
         /// "Scan a barcode", over the Log screen, for its day and part of the day.
         case barcode(day: String, slot: String?)
+        /// The nutrition label for a food with no barcode, over the Log screen, for its day and part of the day.
+        case label(day: String, slot: String?)
         /// "Log a meal again", over the Log screen, for its day and part of the day.
         case again(day: String, slot: String?)
         /// "Log it again" on a meal: over the list, or in the editor's place from its "Log this again in a
@@ -112,6 +115,8 @@ struct TodayView: View {
                         path = [.meal(draft)]
                     } openBarcode: { slot in
                         path.append(.barcode(day: day, slot: slot))
+                    } openLabel: { slot in
+                        path.append(.label(day: day, slot: slot))
                     } openAgain: { slot in
                         path.append(.again(day: day, slot: slot))
                     }
@@ -129,11 +134,13 @@ struct TodayView: View {
                         path = []
                     }
                 case .barcode(let day, let slot):
-                    BarcodeView(day: day, slot: slot) { draft in
-                        // The editor takes the place of the Log screen and this one: Back from it is Today.
-                        path = [.meal(draft)]
-                    } onAdded: {
+                    BarcodeView(day: day, slot: slot) {
                         // A scanned food added to the day: Today, which loads the day again.
+                        path = []
+                    }
+                case .label(let day, let slot):
+                    BarcodeView(day: day, slot: slot, start: .label) {
+                        // A food from a label added to the day: Today, which loads the day again.
                         path = []
                     }
                 case .meal(let draft):

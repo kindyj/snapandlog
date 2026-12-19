@@ -20,7 +20,9 @@ import UIKit
 ///   day, or this screen left open overnight), the screen says which day (`SavingToDay`).
 ///
 /// Barcode opens "Scan a barcode" over this screen, for this day and the part of the day pressed here
-/// (`BarcodeView`), and Again "Log a meal again" (`AgainListView`). Not here yet: Label.
+/// (`BarcodeView`), and Label the same screen on the nutrition label for a food with no barcode, offered
+/// whatever the AI's state, as the page offers it (the label can be typed in). Again opens "Log a meal
+/// again" (`AgainListView`).
 struct LogFoodView: View {
     /// The day the meal goes on: the one Today showed.
     let day: String
@@ -28,6 +30,8 @@ struct LogFoodView: View {
     let openEditor: (MealDraft) -> Void
     /// Opens "Scan a barcode" over this screen, for this part of the day.
     let openBarcode: (String?) -> Void
+    /// Opens the nutrition label for a food with no barcode over this screen, for this part of the day.
+    let openLabel: (String?) -> Void
     /// Opens "Log a meal again" over this screen, for this part of the day.
     let openAgain: (String?) -> Void
 
@@ -45,8 +49,6 @@ struct LogFoodView: View {
     @State private var error: String?
     /// What the overlay says while a request is out; nil when none is.
     @State private var busy: String?
-    /// GET /api/config, asked for only when the locked notice needs to know what this server can do.
-    @State private var config: Config?
     @FocusState private var focus: Field?
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -58,12 +60,13 @@ struct LogFoodView: View {
     /// clock says (`beginEntry` in public/app.js).
     init(
         day: String, slot: String?, openEditor: @escaping (MealDraft) -> Void, openBarcode: @escaping (String?) -> Void,
-        openAgain: @escaping (String?) -> Void
+        openLabel: @escaping (String?) -> Void, openAgain: @escaping (String?) -> Void
     ) {
         self.day = day
         _slot = State(initialValue: slot ?? Slots.slotForTime(Date()))
         self.openEditor = openEditor
         self.openBarcode = openBarcode
+        self.openLabel = openLabel
         self.openAgain = openAgain
     }
 
@@ -90,10 +93,8 @@ struct LogFoodView: View {
             }
             SlotChooser(slot: $slot)
             switch offer {
-            case .needsEmail:
-                notice(LogFood.lockedNotice(mail: config?.mail ?? false, google: config?.google ?? false), loaded: config != nil)
-            case .out(let allowance):
-                notice(LogFood.outNotice(allowance, when: Self.localWhen), loaded: true)
+            case .needsEmail, .out:
+                AINotice(offer: offer)
             case .estimate:
                 photoSection
                 wordsCard
@@ -103,10 +104,15 @@ struct LogFoodView: View {
                 .foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 4)
-            // The page's `.routes` row, in its order; one under the other where the row does not fit.
+            // The page's `.routes` row, in its order: one row where the four fit, else two by two (not
+            // three and one), as the page puts them on a phone, else one under the other.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { routes }
-                VStack(spacing: 12) { routes }
+                HStack(spacing: 8) { barcodeRoute; labelRoute; againRoute; numbersRoute }
+                VStack(spacing: 12) {
+                    HStack(spacing: 8) { barcodeRoute; labelRoute }
+                    HStack(spacing: 8) { againRoute; numbersRoute }
+                }
+                VStack(spacing: 12) { barcodeRoute; labelRoute; againRoute; numbersRoute }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { composeBar }
@@ -128,7 +134,6 @@ struct LogFoodView: View {
                 BusyOverlay(busy)
             }
         }
-        .task { await loadConfig() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { today = Days.localDay(Date()) }
         }
@@ -284,39 +289,29 @@ struct LogFoodView: View {
         }
     }
 
-    // MARK: The notices
+    // The ways to log without the AI, in the page's order: Barcode, Label, Again, then Numbers.
 
-    /// `aiLockedNotice()` or `aiOutNotice(ai)`. The page's "Go to Settings" is left out: the app's
-    /// Settings has no email address or Google account to add yet.
-    private func notice(_ notice: LogFood.Notice, loaded: Bool) -> some View {
-        Card {
-            Text(notice.heading)
-                .fontWeight(.bold)
-                .foregroundStyle(Theme.ink)
-            // The locked notice's words depend on the server's settings, so they wait for them.
-            if loaded {
-                Text(notice.text)
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text(notice.meanwhile)
-                .font(.subheadline)
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// The ways to log without the AI: Barcode, Again, then Numbers (the page also has Label).
-    @ViewBuilder private var routes: some View {
+    private var barcodeRoute: some View {
         WideButton("Barcode") { barcode() }
             .accessibilityLabel("Barcode: scan a packaged food")
-        // "Again": the list of past meals over this screen, which keeps its photo and words for Back.
+    }
+
+    private var labelRoute: some View {
+        WideButton("Label") { label() }
+            .accessibilityLabel("Label: read a Nutrition Facts label from a photo")
+    }
+
+    /// "Again": the list of past meals over this screen, which keeps its photo and words for Back.
+    private var againRoute: some View {
         WideButton(Again.againButton) {
             guard busy == nil else { return }
             focus = nil
             openAgain(slot)
         }
         .accessibilityLabel(Again.againLabel)
+    }
+
+    private var numbersRoute: some View {
         WideButton("Numbers") { numbers() }
             .accessibilityLabel("Numbers: enter the numbers myself")
     }
@@ -410,48 +405,16 @@ struct LogFoodView: View {
         openBarcode(slot)
     }
 
+    /// "Label": the nutrition label over this screen, which keeps its photo and words for Back.
+    private func label() {
+        guard busy == nil else { return }
+        focus = nil
+        openLabel(slot)
+    }
+
     /// "Numbers": the editor on an empty meal, with the words as its note. A photo chosen is not kept.
     private func numbers() {
         guard busy == nil else { return }
         openEditor(MealDraft.numbers(day: day, slot: slot, note: words))
-    }
-
-    /// The locked notice's words need to know whether this server sends email and links Google.
-    private func loadConfig() async {
-        guard case .needsEmail = offer, config == nil else { return }
-        config = try? await model.api.config()
-    }
-
-    /// `localWhen`: "December 31 at 7:00 PM", as the phone writes a long month, the day and the time.
-    private static func localWhen(_ date: Date) -> String {
-        date.formatted(.dateTime.month(.wide).day().hour().minute())
-    }
-}
-
-/// One of the two buttons under the photo: `button` in public/style.css, on the card's colour with a
-/// line around it, its words whole.
-private struct PhotoRowButton: View {
-    private let title: String
-    private let ink: Color
-    private let wide: Bool
-
-    init(_ title: String, ink: Color, wide: Bool) {
-        self.title = title
-        self.ink = ink
-        self.wide = wide
-    }
-
-    var body: some View {
-        Text(title)
-            .foregroundStyle(ink)
-            // In the largest text "Change photo" goes onto two lines, as the page's button does, and
-            // "Remove" keeps its width, so neither is cut short.
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: !wide, vertical: false)
-            .padding(.horizontal, 14)
-            .frame(maxWidth: wide ? .infinity : nil, minHeight: 46, maxHeight: .infinity)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line, lineWidth: 1) }
-            .contentShape(RoundedRectangle(cornerRadius: 12))
     }
 }

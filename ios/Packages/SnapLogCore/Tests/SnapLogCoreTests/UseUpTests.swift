@@ -96,7 +96,10 @@ private let pinFoods = [food(1), food(2), food(4)]
     // 100 g of the first (100 kcal): 900 kcal remain for the other two, 3 : 1 by weight.
     let pinned = try split(pinFoods, weights, "1000", [pin(0, 100)])
     #expect(pinned.rows[0].grams == 100)
-    #expect(Array(gramsOf(pinned)[1...]) == [(900.0 * 30 / (30 * 2 + 10 * 4)).rounded(.down), (900.0 * 10 / (30 * 2 + 10 * 4)).rounded(.down)])
+    let byWeight: Double = 30 * 2 + 10 * 4
+    let second = (900 * 30 / byWeight).rounded(.down)
+    let third = (900 * 10 / byWeight).rounded(.down)
+    #expect(Array(gramsOf(pinned)[1...]) == [second, third])
     // The others are refilled in the proportions they had.
     #expect(abs(pinned.exact[1] / pinned.exact[2] - 3) < 1e-9)
     // More than fits is cut to what fits, and the others are left with nothing.

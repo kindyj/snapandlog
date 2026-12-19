@@ -35,10 +35,10 @@ final class BarcodeTests: ScreenshotTestCase {
 
         // Nothing typed: nothing is sent, and the cursor goes to the field.
         app.buttons["Look it up"].tap()
-        pause(1)
-        app.typeText("1234567")
         let field = app.textFields["scan-typed"]
-        XCTAssertEqual(field.value as? String, "1234567", "the field was not given the cursor")
+        XCTAssertTrue(waitForFocus(field), "the field was not given the cursor")
+        app.typeText("1234567")
+        XCTAssertTrue(waitFor { field.value as? String == "1234567" }, "the field holds \(String(describing: field.value))")
         pressLookItUp(app)
         let short = "A barcode number has 8 to 14 digits. Type all of them, including the small ones at each end."
         XCTAssertTrue(app.staticTexts[short].waitForExistence(timeout: 5), "a short number was not refused")
@@ -311,6 +311,7 @@ final class BarcodeTests: ScreenshotTestCase {
         add.tap()
         pause(1)
         XCTAssertTrue(server.requests("POST", "/api/meals").isEmpty, "Add sent a meal with no amount")
+        XCTAssertTrue(waitForFocus(field), "Add did not put the cursor in the amount")
         app.typeText("3")
         expectStep(app, amount: "3", unit: "Ounces", note: "1 oz is 28.3 g", kcal: "500 kcal", detail: "85 g. Protein 18.7 g, carbs 18.7 g, fat 42.5 g.")
         putTheKeyboardAway(app)
@@ -423,13 +424,15 @@ final class BarcodeTests: ScreenshotTestCase {
         let server = try startServer(answers)
         let today = TodayTests.day(0)
         answerTheAccount(server, today)
-        // Each frame is in view for 2 s: the link for 20 s, long enough to type a number meanwhile, then
+        // Each frame is in view for 2 s. The first start shows only the link, for 20 s, so nothing is looked
+        // up while the number is typed, however long that takes. The second shows the link for 20 s, then
         // the case for 6 s, then the grocery barcode beside a QR Code with another product's number.
         let link = #"[["qr","https://example.com/menu"]]"#
         let box = #"[["itf14","10012345678902"]]"#
-        let frames = "[" + (Array(repeating: link, count: 10) + Array(repeating: box, count: 3)).joined(separator: ",")
+        let first = "[" + Array(repeating: link, count: 10).joined(separator: ",") + "]"
+        let second = "[" + (Array(repeating: link, count: 10) + Array(repeating: box, count: 3)).joined(separator: ",")
             + #",[["qr","https://id.gs1.org/01/04006381333931"],["ean13","0051500255162"]]]"#
-        let app = launchApp(server, token: token, environment: [LaunchSetting.scan: frames])
+        let app = launchApp(server, token: token, environment: [LaunchSetting.scan: "[\(first),\(second)]"])
         openTheScanScreen(app)
 
         let note = app.staticTexts["scan-note"]

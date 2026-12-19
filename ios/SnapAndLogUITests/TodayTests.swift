@@ -220,7 +220,7 @@ final class TodayTests: ScreenshotTestCase {
         // The cursor at the end of the name, the old name out and the new one in.
         title.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         title.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 28) + "Turkey and Swiss on wheat")
-        XCTAssertEqual(title.value as? String, "Turkey and Swiss on wheat")
+        XCTAssertTrue(waitFor { title.value as? String == "Turkey and Swiss on wheat" }, "the name holds \(String(describing: title.value))")
         app.buttons["Save changes"].tap()
 
         let put = try XCTUnwrap(server.waitForRequest("PUT", "/api/meals/2"), "Save sent no PUT /api/meals/2")

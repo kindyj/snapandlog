@@ -115,6 +115,14 @@ class ScreenshotTestCase: XCTestCase {
         return true
     }
 
+    /// Waits up to `timeout` seconds for `field` to hold the keyboard's focus. `app.typeText` types into
+    /// whatever holds it, so a test that types where the app has put the cursor waits for this first, never
+    /// for a fixed time (docs/ios.md, "Typing in a UI test").
+    @MainActor
+    func waitForFocus(_ field: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        waitFor(timeout: timeout) { field.exists && field.hasKeyboardFocus }
+    }
+
     @MainActor
     func pause(_ seconds: TimeInterval) {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
@@ -166,5 +174,13 @@ class ScreenshotTestCase: XCTestCase {
     private func flick(_ app: XCUIApplication, from: CGVector, to: CGVector) {
         app.coordinate(withNormalizedOffset: from)
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to), withVelocity: .fast, thenHoldForDuration: 0)
+    }
+}
+
+extension XCUIElement {
+    /// Whether the element holds the keyboard's focus. XCTest knows it for every element but gives it on
+    /// iOS only by key-value coding: the public `hasFocus` is tvOS's.
+    var hasKeyboardFocus: Bool {
+        (value(forKey: "hasKeyboardFocus") as? Bool) ?? false
     }
 }

@@ -350,7 +350,7 @@ struct BarcodeView: View {
     /// The scanner for this start of the camera, or in a Debug build's UI tests, its stand-in.
     @ViewBuilder private func scanner(session id: Int) -> some View {
         #if DEBUG
-        if let frames = ScanStandIn.frames {
+        if let frames = ScanStandIn.frames(forStart: id) {
             StandInCamera(frames: frames, feed: feed) { started(id) }
                 .id(id)
         } else {
@@ -366,7 +366,7 @@ struct BarcodeView: View {
     /// A Debug build's UI tests stand in for the camera (`SNAPLOG_TEST_SCAN`).
     private static var standingIn: Bool {
         #if DEBUG
-        if ScanStandIn.frames != nil { return true }
+        if ScanStandIn.plays != nil { return true }
         #endif
         return false
     }

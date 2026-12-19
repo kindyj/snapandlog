@@ -129,6 +129,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         forGood.tap()
         pause(1)
         XCTAssertTrue(server.requests("DELETE", "/api/me").isEmpty, "an empty password was sent")
+        XCTAssertTrue(waitForFocus(password), "the cursor did not go to the password")
         app.typeText("not-the-password")
         reach(forGood, app)
         forGood.tap()

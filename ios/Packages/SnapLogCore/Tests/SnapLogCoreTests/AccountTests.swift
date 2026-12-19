@@ -2,8 +2,8 @@ import Foundation
 import SnapLogCore
 import Testing
 
-// The user, and the answers to signing in and up, as the server sends them (`publicUser`, POST
-// /api/login and POST /api/register in server/app.js). The answers are ServerAnswers', printed by the
+// The user, and the answers to signing in and up, as the server sends them (`publicUser` in server/app.js,
+// POST /api/login and POST /api/register in server/account-routes.js). The answers are ServerAnswers', printed by the
 // server itself.
 
 private func decode<T: Decodable>(_ type: T.Type, _ text: String) throws -> T {

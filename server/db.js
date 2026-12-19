@@ -457,7 +457,7 @@ export function openDb(path, journalMode = "WAL") {
   // Added 2026-12-02: the weight in grams the person gave with the photo, NULL when none.
   addColumns(db, "comparisons", [["weight_g", "REAL"]]);
   // Added 2026-12-02 (issue #58): which ad link a new account came from ("example|spring|ad-a"),
-  // NULL when it came with none. Set once, at sign-up (see signupTag in app.js).
+  // NULL when it came with none. Set once, at sign-up (see signupTag in app-helpers.js).
   addColumns(db, "users", [["signup_tag", "TEXT"]]);
   // Added 2026-12-02 (issue #204): which part of the day an entry belongs to: breakfast, lunch,
   // dinner or snack, chosen on the phone (the server does not know the phone's local time). NULL

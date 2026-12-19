@@ -1,5 +1,5 @@
 /// A version of the iPhone app as the server reads the Snaplog-App-Version header (issue #281):
-/// `appVersion` and `versionBefore` in server/app.js. The server refuses an app older than its
+/// `appVersion` and `versionBefore` in server/app-helpers.js. The server refuses an app older than its
 /// MIN_APP_VERSION, so the app compares versions the same way, number by number: 2.9 before 2.10.
 public struct AppVersion: Comparable, Hashable, Sendable {
     /// Always three numbers; a part not written counts as 0, so "2.1" is the same version as "2.1.0".

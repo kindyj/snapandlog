@@ -1,6 +1,6 @@
 /// The bodies and answers of Sign in with Apple and of deleting an account (issue #51): the routes under
 /// "Sign in with Apple" in docs/accounts-and-sign-in.md, `/api/apple/*` and `/api/me/delete/apple*` in
-/// server/app.js, and `DELETE /api/me`. Every key is named as the server spells it.
+/// server/provider-routes.js, and `DELETE /api/me` in server/account-routes.js. Every key is named as the server spells it.
 
 /// `{nonce, expires_in}`: POST /api/apple/nonce, for a sign-in, and POST /api/me/delete/apple/nonce,
 /// for the sign-in that confirms deleting the account. A nonce lasts 10 minutes and is spent by one

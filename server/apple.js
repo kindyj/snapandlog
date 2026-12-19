@@ -28,7 +28,7 @@ const TOKEN_MAX = 8192;
 /**
  * Why an Apple sign-in could not be trusted. The message is for the log, not for the person.
  * `outage` is true when the fault is Apple's (its keys could not be had), not anything the app
- * sent: the server does not count those against the visitor (see the Apple routes in app.js).
+ * sent: the server does not count those against the visitor (see appleIdentity in app.js).
  */
 export class AppleError extends Error {
   constructor(message, { outage = false } = {}) {

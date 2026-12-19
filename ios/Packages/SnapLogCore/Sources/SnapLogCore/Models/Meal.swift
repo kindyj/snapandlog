@@ -1,4 +1,4 @@
-/// A day as Today shows it: the answer of GET /api/days/:day in server/app.js. Each key is named in
+/// A day as Today shows it: the answer of GET /api/days/:day in server/meal-routes.js. Each key is named in
 /// `CodingKeys` as the server spells it; the decoder has no key strategy (docs/ios.md).
 public struct DayAnswer: Decodable, Equatable, Sendable {
     /// The day asked for, "YYYY-MM-DD", as the server read it.
@@ -66,7 +66,7 @@ public struct DayPlan: Decodable, Equatable, Sendable {
     }
 }
 
-/// A saved meal as the server lists it: `withItems` in server/app.js, in GET /api/days/:day and
+/// A saved meal as the server lists it: `withItems` in server/meal-routes.js, in GET /api/days/:day and
 /// GET /api/meals/recent.
 public struct Meal: Decodable, Equatable, Sendable, Identifiable {
     public let id: Int

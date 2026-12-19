@@ -1,5 +1,5 @@
 /// The weight log as the Weight screen shows it: the answer of GET /api/weights?today=<day> in
-/// server/app.js, read as `loadWeights` in public/app.js reads it. Each key is named in `CodingKeys` as
+/// server/plan-weight-routes.js, read as `loadWeights` in public/app.js reads it. Each key is named in `CodingKeys` as
 /// the server spells it; the decoder has no key strategy (docs/ios.md).
 public struct WeightsAnswer: Decodable, Equatable, Sendable {
     /// The newest 365 weigh-ins, newest first, each with its 7-day average and the goal line's weight.
@@ -135,7 +135,7 @@ public struct ShirtPair: Decodable, Equatable, Sendable {
 /// `special_date` in the answers of POST and PUT /api/special-dates.
 public struct SpecialDate: Decodable, Equatable, Sendable, Identifiable {
     public let id: Int
-    /// The name as the server keeps it: what was typed, cleaned by `cleanDateName` in server/app.js
+    /// The name as the server keeps it: what was typed, cleaned by `cleanDateName` in server/app-helpers.js
     /// (one line, at most 60 characters). The person's own text: shown verbatim, never as markup.
     public let name: String
     /// "YYYY-MM-DD": from 2000, or from 1900 for one that repeats every year (a birthday with its year).

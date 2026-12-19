@@ -11,7 +11,8 @@
 // three were, among the signed-in routes; the 2 kb reader (tinyBody) is made in server/app.js. These
 // stay in server/app.js: the email tick, which looks each ask up and sends its email ("The email
 // tick" in server/app.js), with its timer, app.locals.stopMail and mailFlush; the asks for email and
-// their counts, which sign-up uses and account deletion clears; the reading of a link's token
+// their counts, which sign-up uses, and two of which account deletion clears of the account's entries;
+// the reading of a link's token
 // (findMailToken), beside the making of one, which the tick does; the sign-in throttle;
 // confirmWithPassword, which changing the account's name uses too; and TAKEN_ADDRESS, which the error
 // handler uses too. The routes take what they use of these through ctx. server/mail.js is still the
@@ -41,7 +42,7 @@ export function registerEmailSignedOut(app, {
 
   // "Forgot password": { email }. The answer is the same whether or not the address is on an
   // account, confirmed or not: the request only counts the ask and lists it, and the next email
-  // tick looks the address up (see "The email tick" above). It is never refused because of the
+  // tick looks the address up (see "The email tick" in server/app.js). It is never refused because of the
   // address or the day's emails; only the asker's own asks can refuse it. Its domain is not asked
   // of DNS (issue #288): a reset goes only to a confirmed address, which has taken mail already.
   app.post("/api/password/forgot", jsonOnly, tinyBody, (req, res) => {

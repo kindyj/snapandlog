@@ -3,10 +3,11 @@ import SnapLogCore
 import Testing
 
 // A photo made ready as the page makes it (`toJpeg` and `thumbUrl` in public/app.js) and checked as the
-// server checks it (`ImageDataUrl`, `bytesMatchType`, `Meal.thumb` and the 413 of /api/analyze in
-// server/app.js). No JavaScript test runs these functions, so every row is one the JavaScript tests
+// server checks it (`ImageDataUrl` and `bytesMatchType` in server/app-helpers.js, `Meal.thumb` in
+// server/meal-routes.js and the 413 of /api/analyze in server/ai-routes.js). No JavaScript test runs
+// these functions, so every row is one the JavaScript tests
 // lack: each expected value was read from Node 22 running the page's and the server's own code cut out
-// of the two files (toJpeg with a stand-in canvas that reports its size), with the server's zod 4.6.7.
+// of their files (toJpeg with a stand-in canvas that reports its size), with the server's zod 4.6.7.
 // Node 22.13.1 and 22.23.5 gave the same answers.
 
 /// `[shown width, shown height, toJpeg(…, 1568, 0.85), toJpeg(…, 320, 0.7)]`, each canvas as [width, height].

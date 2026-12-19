@@ -1,4 +1,4 @@
-/// The body of POST /api/analyze (`EstimateRequest` in server/app.js), as `sendToAi` in public/app.js
+/// The body of POST /api/analyze (`EstimateRequest` in server/ai-routes.js), as `sendToAi` in public/app.js
 /// sends it: `{ image: c.image, note: c.text, weight_g: weight?.grams }`, written as `JSON.stringify`
 /// writes it. The server needs a photo or words, and refuses with "Add a photo or describe the meal."
 public struct EstimateRequest: Encodable, Equatable, Sendable {

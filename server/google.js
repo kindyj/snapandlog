@@ -16,7 +16,7 @@ const KEYS_REFETCH_MS = 60 * 1000;
  * Why a Google sign-in could not be trusted. The message is for the log, not for the person.
  * `outage` is true when the fault is Google's (it could not be reached, was too slow, failed
  * on its side, or its signing keys could not be had), not anything the person's browser sent:
- * the app does not count those against the visitor (see the callback in app.js).
+ * the app does not count those against the visitor (see the callback in provider-routes.js).
  */
 export class GoogleError extends Error {
   constructor(message, { outage = false } = {}) {

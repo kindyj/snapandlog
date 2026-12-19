@@ -16,7 +16,7 @@ import { fakeGoogle, fakeGoogleApp } from "../server/google.js";
 // this app depends on that order: the security headers and the origin check first, the routes a
 // signed-out visitor may use before the sign-in check, the photo and meal readers before the
 // general 16 kb one, and the /api 404 and the error handler last (CLAUDE.md, "A request body is
-// read only by a route that takes one"). server/app.js is being split into one module per area,
+// read only by a route that takes one"). server/app.js was split into one module per area,
 // each adding its routes to the same stack from createApp. Such a change only moves code; these
 // tests are how it shows that nothing else changed.
 //
@@ -87,7 +87,8 @@ const CONFIGS = {
 
 // The switches that change the stack as this test reads it, each built alone: secureCookies adds
 // Strict-Transport-Security to what the first layer sets, and the other three add routes. They are
-// every option createApp reads where it builds the stack: the `if`s in its own body are on these, on
+// every option createApp reads where it builds the stack: the `if`s in its own body and in the register
+// functions it calls (server/provider-routes.js has those on google, apple and googleApp) are on these, on
 // openSignup (which only starts the free AI program) and on a minAppVersion it cannot read (which
 // throws), and no layer is added under a `?:` or an `&&`.
 const ALONE = ["secureCookies", "google", "apple", "googleApp"];

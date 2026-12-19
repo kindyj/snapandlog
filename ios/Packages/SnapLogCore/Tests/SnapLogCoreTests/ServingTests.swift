@@ -622,7 +622,7 @@ private struct Seeded {
 
 // MARK: - test/label-no-barcode.test.js
 
-/// The route's own bounds (`ProductEdit` in server/app.js): which bodies the page refuses. The
+/// The route's own bounds (`ProductEdit` in server/barcode-routes.js): which bodies the page refuses. The
 /// JavaScript test sends each to the real route and holds the page to the same answer.
 private let labelCases: [(what: String, body: Product, refused: Bool)] = {
     let ok = Product(
@@ -1198,7 +1198,7 @@ private let problemCases: [(name: String, brand: String, servingG: Double?, text
     }
 }
 
-// MARK: - The product as the server sends it (productOut in server/app.js)
+// MARK: - The product as the server sends it (productOut in server/barcode-routes.js)
 
 @Test func aProductDecodesAsTheServerSendsIt() throws {
     let decoder = JSONDecoder()

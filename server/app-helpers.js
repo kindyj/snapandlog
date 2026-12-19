@@ -1,4 +1,4 @@
-// The helpers server/app.js and its routes share that need nothing of createApp (no app, database,
+// The module-level helpers that server/app.js and the area modules share, needing nothing of createApp (no app, database,
 // setting or clock): HttpError and parse, the day schemas, the rules for an account's name, a
 // sign-up's ad tag and an email address, the check of a photo's first bytes and the photo the estimate
 // and the label read take (ImageDataUrl, with the API's limit on one, MAX_IMAGE_BASE64), the app's

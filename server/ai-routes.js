@@ -132,7 +132,7 @@ export function registerAi(app, {
 
   // ---------- the free AI program's admin screen (issue #65) ----------
   // An admin's only, checked here on the server. Anyone else signed in is answered exactly as an
-  // address the app does not have (the catch-all below), so nothing tells them the program is there.
+  // address the app does not have (the catch-all in server/app.js), so nothing tells them the program is there.
   // It shows names and ids, because #65 asks who holds each seat and who waits, and nothing else of
   // anyone: no address, meal, photo or weight.
   const programAdmin = (req) => {

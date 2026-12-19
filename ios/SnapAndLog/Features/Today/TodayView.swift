@@ -9,8 +9,9 @@ import SwiftUI
 /// The day is the phone's local date (`Days.localDay`), and the server is asked for it as it is.
 ///
 /// "Log a food" and a part's "+ Add" push the Log screen (`LogFoodView`), and its Barcode pushes "Scan a
-/// barcode" over it (`BarcodeView`); an estimate or Numbers on either puts the meal editor in place of
-/// both, so Back from the editor comes here, as on the page. Whenever the
+/// barcode" over it (`BarcodeView`), its Label the same screen on the label for a food with no barcode; an
+/// estimate or Numbers puts the meal editor in place of the Log screen, so Back from the editor comes
+/// here, as on the page. Whenever the
 /// screens over Today are all gone, saved, deleted or not, the day is loaded again (`go("today")`).
 ///
 /// Back in the foreground, the day shown is loaded again, since the person may have changed it on the
@@ -24,6 +25,8 @@ struct TodayView: View {
         case log(day: String, slot: String?)
         /// "Scan a barcode", over the Log screen, for its day and part of the day.
         case barcode(day: String, slot: String?)
+        /// The nutrition label for a food with no barcode, over the Log screen, for its day and part of the day.
+        case label(day: String, slot: String?)
         /// The meal editor on this draft.
         case meal(MealDraft)
     }
@@ -105,13 +108,17 @@ struct TodayView: View {
                         path = [.meal(draft)]
                     } openBarcode: { slot in
                         path.append(.barcode(day: day, slot: slot))
+                    } openLabel: { slot in
+                        path.append(.label(day: day, slot: slot))
                     }
                 case .barcode(let day, let slot):
-                    BarcodeView(day: day, slot: slot) { draft in
-                        // The editor takes the place of the Log screen and this one: Back from it is Today.
-                        path = [.meal(draft)]
-                    } onAdded: {
+                    BarcodeView(day: day, slot: slot) {
                         // A scanned food added to the day: Today, which loads the day again.
+                        path = []
+                    }
+                case .label(let day, let slot):
+                    BarcodeView(day: day, slot: slot, start: .label) {
+                        // A food from a label added to the day: Today, which loads the day again.
                         path = []
                     }
                 case .meal(let draft):

@@ -241,6 +241,29 @@ private func expectScreen(_ p: Product, _ s: Serving.Amount, asking: Bool, _ wan
     #expect(ProductEditForm.limited(emoji) == String(repeating: "a", count: 119))
 }
 
+@Test func theFormKnowsWhenSomethingTypedWouldBeLost() throws {
+    let opened = ProductEditForm(try decoded(#"{"barcode":"0044000001285","name":"Shortbread","brand":"Walkers","kcal_100g":520,"protein_100g":5.5,"carbs_100g":60,"fat_100g":29,"serving_g":null,"serving_text":"3 cookies (34 g)","unit":"g","source":"off","mine":false}"#))
+    #expect(!opened.differs(from: opened))
+    // Each field typed into, or the unit chosen, is a change.
+    let fields: [WritableKeyPath<ProductEditForm, String>] = [\.name, \.brand, \.kcal, \.protein, \.carbs, \.fat, \.servingG, \.servingText]
+    for field in fields {
+        var typed = opened
+        typed[keyPath: field] += "1"
+        #expect(typed.differs(from: opened))
+    }
+    var unit = opened
+    unit.unit = "ml"
+    #expect(unit.differs(from: opened))
+    // What stopped a save is not something typed; typed back as it was, nothing is lost.
+    var refused = opened
+    refused.error = "That is 5200 calories in 100 g, more than any food has. Check the calories and the serving size."
+    #expect(!refused.differs(from: opened))
+    var back = opened
+    back.name = "Shortbreads"
+    back.name = "Shortbread"
+    #expect(!back.differs(from: opened))
+}
+
 // ---- the AI's serving guess
 
 @Test func theGuessIsAskedForAndSaidAsThePageDoes() throws {

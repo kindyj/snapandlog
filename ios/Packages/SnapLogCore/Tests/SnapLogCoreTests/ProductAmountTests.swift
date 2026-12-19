@@ -225,7 +225,7 @@ private func dayName(_ day: String) -> String {
     #expect(no.store == BarcodeNotKnown.Store(kind: AmountPage.noKind, why: AmountPage.noWhy))
     #expect(no.notAskedBecause == nil)
     #expect(no.title == "The store's own barcode")
-    #expect(no.opening == AmountPage.noWhy)
+    #expect(LabelScreen(.notKnown(no)).paragraphs.first == AmountPage.noWhy)
     #expect(no.offersPhotoInstead)
 }
 
@@ -243,15 +243,15 @@ private func dayName(_ day: String) -> String {
     #expect(try refusal(507, ServerAnswers.keepFull).message.hasPrefix("Snap and Log has run out of storage space"))
 }
 
-// ---- the limit's words, until the app reads labels
+// ---- the limit's words
 
-@Test func theLimitsWordsLeaveOutTheLabel() throws {
+@Test func theLimitsWordsAreSaidWholeOnTheLabelScreen() throws {
     let rows: [(status: Int, body: String, line: String)] = [
-        (429, ServerAnswers.barcodeTooManyThisMinute, "That is a lot of barcodes in a minute. Wait a minute."),
-        (429, ServerAnswers.barcodeVisitorThisMinute, "A lot of barcodes have been looked up from your network this minute. Wait a minute."),
-        (429, ServerAnswers.barcodeTooManyToday, "You have used all 60 barcode lookups for the last 24 hours."),
-        (503, ServerAnswers.barcodeEveryoneThisMinute, "Everyone is looking up barcodes right now. Try again in a minute."),
-        (503, ServerAnswers.barcodeNotAnswering, "The food databases are not answering right now. Try again in a few minutes."),
+        (429, ServerAnswers.barcodeTooManyThisMinute, "That is a lot of barcodes in a minute. Wait a minute, or photograph the nutrition label instead."),
+        (429, ServerAnswers.barcodeVisitorThisMinute, "A lot of barcodes have been looked up from your network this minute. Wait a minute, or photograph the nutrition label instead."),
+        (429, ServerAnswers.barcodeTooManyToday, "You have used all 60 barcode lookups for the last 24 hours. Photograph the nutrition label instead."),
+        (503, ServerAnswers.barcodeEveryoneThisMinute, "Everyone is looking up barcodes right now. Try again in a minute, or photograph the nutrition label instead."),
+        (503, ServerAnswers.barcodeNotAnswering, "The food databases are not answering right now. Photograph the nutrition label instead, or try again in a few minutes."),
     ]
     for row in rows {
         let error = try refusal(row.status, row.body)
@@ -260,9 +260,11 @@ private func dayName(_ day: String) -> String {
             continue
         }
         #expect(notKnown.notAskedBecause == error.message)
-        #expect(notKnown.notAskedLine == row.line)
+        let screen = LabelScreen(.notKnown(notKnown))
+        #expect(screen.openingError == row.line)
+        #expect(screen.offersNoLabel)
+        #expect(screen.paragraphs.first?.hasPrefix("Barcode 5901234130097 could not be looked up just now. ") == true)
     }
-    // Words without the clause are as they come; a lookup that asked the databases has none.
-    #expect(BarcodeNotKnown(barcode: "1", store: nil, notAskedBecause: "Busy.").notAskedLine == "Busy.")
-    #expect(BarcodeNotKnown(barcode: "1", store: nil, notAskedBecause: nil).notAskedLine == nil)
+    // A lookup that asked the databases says no error.
+    #expect(LabelScreen(.notKnown(BarcodeNotKnown(barcode: "1", store: nil, notAskedBecause: nil))).openingError == nil)
 }

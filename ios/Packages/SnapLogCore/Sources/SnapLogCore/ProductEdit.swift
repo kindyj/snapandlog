@@ -46,6 +46,14 @@ public struct ProductEditForm: Equatable, Sendable {
         error = nil
     }
 
+    /// Whether anything typed or chosen differs from `opened`, the form as it opened. What stopped a save
+    /// is not something typed, so it does not count.
+    public func differs(from opened: ProductEditForm) -> Bool {
+        var typed = self
+        typed.error = opened.error
+        return typed != opened
+    }
+
     // MARK: The words
 
     public static let title = "Fix the numbers"

@@ -151,12 +151,16 @@ private func filled() -> PasswordSignUpForm {
     #expect(form.hold(askingForTheCode: true, withEmail: false) == .say("Use at least 8 characters", .password))
     form.password = "12345678"
     #expect(form.hold(askingForTheCode: true, withEmail: false) == nil)
-    // Counted in UTF-16 code units, as WebKit (`value.length()`) and the server count it: four emoji are
-    // eight, and pass; seven ASCII letters and an accent that combines are eight too.
+    // Counted in Unicode code points, as the server counts it (zod's `min(8)`): four emoji are eight
+    // UTF-16 units, which WebKit's `minlength` would let through, but four code points, which the server
+    // refuses, so they are held here; eight emoji pass; seven ASCII letters and an accent that combines
+    // are eight code points, and pass.
     form.password = "😀😀😀😀"
-    #expect(form.hold(askingForTheCode: true, withEmail: false) == nil)
-    form.password = "😀😀😀"
     #expect(form.hold(askingForTheCode: true, withEmail: false) == .say("Use at least 8 characters", .password))
+    form.password = "😀😀😀😀😀😀😀"
+    #expect(form.hold(askingForTheCode: true, withEmail: false) == .say("Use at least 8 characters", .password))
+    form.password = "😀😀😀😀😀😀😀😀"
+    #expect(form.hold(askingForTheCode: true, withEmail: false) == nil)
     form.password = "abcdefe\u{301}"
     #expect(form.hold(askingForTheCode: true, withEmail: false) == nil)
     // Before the address and the code: the page's order of fields.
@@ -254,9 +258,9 @@ private func filled() -> PasswordSignUpForm {
 }
 
 @Test func theNoteUnderApplesButtonSaysWhatItsSignUpAsks() {
-    #expect(PasswordSignUpForm.appleNote(askingForTheCode: true) ==
+    #expect(PasswordSignUpForm.providersNote(askingForTheCode: true, apple: true, google: false) ==
         "After you continue with Apple, you will be asked for a name and the invite code, and to tick two boxes.")
-    #expect(PasswordSignUpForm.appleNote(askingForTheCode: false) ==
+    #expect(PasswordSignUpForm.providersNote(askingForTheCode: false, apple: true, google: false) ==
         "After you continue with Apple, you will be asked for a name, and to tick two boxes.")
 }
 
@@ -284,9 +288,14 @@ private func filled() -> PasswordSignUpForm {
     #expect(ForgotPassword.sent(to: "sam@example.com") ==
         "If sam@example.com is confirmed on an account here, an email with a link to choose a new password is on its way. It can take a minute or two; look in your spam folder too. The link works once, for 1 hour. If one came in the last hour and you have not used it, use the newest: while it works, a new one may not be sent. Once it has run out, ask again.")
     #expect(ForgotPassword.intro == "Type the email address you confirmed on your account, and we will email it a link to choose a new password.")
-    // ---- not in the page: the app cannot sign in with Google yet, and an Apple account has no password.
-    #expect(ForgotPassword.noPassword(apple: false) ==
+    // ---- not in the page: an Apple account has no password either, and with Google off for the app a
+    // Google account signs in on the website only.
+    #expect(ForgotPassword.noPassword(apple: true, google: true) ==
+        "Only an account with a confirmed email address can be reset this way. An account made with Google or Apple has no password: sign in with Google or Apple.")
+    #expect(ForgotPassword.noPassword(apple: false, google: true) ==
+        "Only an account with a confirmed email address can be reset this way. An account made with Google has no password: sign in with Google.")
+    #expect(ForgotPassword.noPassword(apple: false, google: false) ==
         "Only an account with a confirmed email address can be reset this way. An account made with Google has no password: sign in with Google on the website.")
-    #expect(ForgotPassword.noPassword(apple: true) ==
+    #expect(ForgotPassword.noPassword(apple: true, google: false) ==
         "Only an account with a confirmed email address can be reset this way. An account made with Google or Apple has no password: sign in with Google on the website, or with Apple here.")
 }

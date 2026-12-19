@@ -123,25 +123,27 @@ public enum AccountDeletion {
         case password
         /// A fresh Sign in with Apple to the linked Apple account, with POST /api/me/delete/apple.
         case apple
-        /// Only Google opens it, which the app cannot do: it is deleted on the website.
-        case website
+        /// A fresh Sign in with Google to the linked Google account, with POST /api/me/delete/google (#351).
+        case google
     }
 
-    /// The way the server takes for this account: a password whenever it has one, else Apple.
+    /// The way the server takes for this account: a password whenever it has one, else Apple when it is
+    /// linked, else Google. An account with both and no password could take either; Apple's is kept, as
+    /// before the app had Google.
     public static func way(for user: User) -> Way {
         if user.isAdmin { return .admin }
         if user.hasPassword { return .password }
         if user.apple != nil { return .apple }
-        return .website
+        return .google
     }
 
     /// What Settings says when deleting was refused.
     public enum Refusal: Equatable, Sendable {
         /// Show the server's words under the button; the account is as it was.
         case show(String)
-        /// 409: the account is not as the app last saw it (a password added on the website, Apple not
-        /// linked, an admin). Show the words, and ask for the account again so the card offers the way
-        /// that works.
+        /// 409: the account is not as the app last saw it (a password added on the website, Apple or
+        /// Google not linked, an admin). Show the words, and ask for the account again so the card offers
+        /// the way that works.
         case showAndCheckTheAccount(String)
         /// Nothing: the session ended (the app is already showing sign-in), or the answer was thrown away.
         case nothing

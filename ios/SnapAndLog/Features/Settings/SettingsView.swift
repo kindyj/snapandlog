@@ -23,6 +23,7 @@ struct SettingsView: View {
                 Text(verbatim: user.isAdmin ? "Signed in as \(user.name) (admin)" : "Signed in as \(user.name)")
                     .foregroundStyle(Theme.muted)
                 RenameCard(user: user, busy: $busy)
+                SigningInCard(user: user, busy: $busy)
             }
             // Signs out at once, whatever the network (`AppModel.signOut`).
             WideButton("Sign out") {

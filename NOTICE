@@ -20,9 +20,10 @@ What the licence does not cover
   are not licensed by it. A copy or a modified version must not use them as its
   own name or icon.
 
-- public/google-g.svg is Google's "G" logo, a trademark of Google, shown on the
-  "Sign in with Google" button under Google's sign-in branding guidelines. It is
-  not licensed by this licence.
+- public/google-g.svg, and its copy in the iPhone app,
+  ios/SnapAndLog/Assets.xcassets/GoogleG.imageset/google-g.svg, is Google's "G"
+  logo, a trademark of Google, shown on the "Sign in with Google" button under
+  Google's sign-in branding guidelines. It is not licensed by this licence.
 
 - Third-party code keeps its own licence. public/vendor/ holds:
     barcode-detector.js      barcode-detector 3.2.5, MIT

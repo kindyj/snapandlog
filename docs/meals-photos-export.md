@@ -4,6 +4,7 @@ Whose data a query reads, meal photos and their addresses, logging a meal again,
 
 ## Files
 
+- The routes are in `server/meal-routes.js` (`registerMeals`): the day's view (`GET /api/days/:day`), the log-again list (`GET /api/meals/recent`), saving, editing and deleting a meal, a meal photo's address (`GET /api/meals/:id/thumb`), and the typed food lookup with the saved recent lookups (`POST /api/foods/lookup`, `/api/foods/lookups`), with the meal limits and where a meal's photo is kept. The two downloads are in `server/export-routes.js` (`registerExport`). The body readers and the full-database check for `POST /api/meals` are in the ordered part of `server/app.js` (see "Request bodies and addresses" in `docs/limits-and-storage.md`); the recent lookups themselves are in `server/lookups.js`.
 - `server/export.js` writes the data export and the photos download (see "The data export" below).
 - `test/log-again.test.js` checks logging a meal again (issue #42): the list capped at 100 dishes, a dish logged several times listed once, the search and the bound on how many meals it examines (#195), and that nobody's search reaches another person's meals.
 - `test/lookups.test.js` checks the recent lookups of "Use up the N left" (issue #251): the key that matches typed text (with every pair the review of #265 found sharing a key), the routes, the cap, the 30, another person's entries, logging, other shapes, the export, deletion and a full database.

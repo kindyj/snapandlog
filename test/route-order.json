@@ -179,5 +179,39 @@
     "route DELETE /api/weights/:day [<anonymous>]",
     "use /api <anonymous>{answers 404: api app text 3kb 20kb 500kb}",
     "use / <anonymous>{answers 400: parse uri; answers 413: large}"
-  ]
+  ],
+  "alone": {
+    "secureCookies": [
+      "@@ at the start",
+      "- use / <anonymous>{next +content-security-policy +permissions-policy +referrer-policy +x-content-type-options +x-frame-options: every probe}",
+      "+ use / <anonymous>{next +content-security-policy +permissions-policy +referrer-policy +strict-transport-security +x-content-type-options +x-frame-options: every probe}"
+    ],
+    "google": [
+      "@@ after layer 14 of \"nothing\": route POST /api/logout [<anonymous>]",
+      "+ route GET /auth/google [<anonymous>]",
+      "+ route POST /auth/google/link [<anonymous>]",
+      "+ route POST /auth/google/delete [<anonymous>]",
+      "+ route GET /auth/google/callback [<anonymous>]"
+    ],
+    "apple": [
+      "@@ after layer 16 of \"nothing\": route POST /api/signup [jsonOnly{throws 415: api app file page static text} jsonParser{throws 413: 20kb 500kb} <anonymous>]",
+      "+ route POST /api/apple/nonce [appOnly{throws 403: api file page static text 3kb 20kb 500kb} <anonymous>]",
+      "+ route POST /api/apple/signin [appOnly{throws 403: api file page static text 3kb 20kb 500kb} jsonOnly{throws 415: api app file page static text} jsonParser{throws 413: 20kb 500kb} <anonymous>]",
+      "+ route POST /api/apple/signup [appOnly{throws 403: api file page static text 3kb 20kb 500kb} jsonOnly{throws 415: api app file page static text} jsonParser{throws 413: 20kb 500kb} <anonymous>]",
+      "@@ among the signed-in routes, compared as a set",
+      "+ route POST /api/me/delete/apple [appOnly{throws 403: api file page static text 3kb 20kb 500kb} jsonOnly{throws 415: api app file page static text} <anonymous>]",
+      "+ route POST /api/me/delete/apple/nonce [appOnly{throws 403: api file page static text 3kb 20kb 500kb} <anonymous>]"
+    ],
+    "googleApp": [
+      "@@ after layer 16 of \"nothing\": route POST /api/signup [jsonOnly{throws 415: api app file page static text} jsonParser{throws 413: 20kb 500kb} <anonymous>]",
+      "+ route POST /api/google/nonce [googleAppOnly{throws 403: api file page static text 3kb 20kb 500kb} <anonymous>]",
+      "+ route POST /api/google/signin [googleAppOnly{throws 403: api file page static text 3kb 20kb 500kb} jsonOnly{throws 415: api app file page static text} jsonParser{throws 413: 20kb 500kb} <anonymous>]",
+      "+ route POST /api/google/signup [googleAppOnly{throws 403: api file page static text 3kb 20kb 500kb} jsonOnly{throws 415: api app file page static text} jsonParser{throws 413: 20kb 500kb} <anonymous>]",
+      "@@ among the signed-in routes, compared as a set",
+      "+ route POST /api/me/delete/google [googleAppOnly{throws 403: api file page static text 3kb 20kb 500kb} jsonOnly{throws 415: api app file page static text} <anonymous>]",
+      "+ route POST /api/me/delete/google/nonce [googleAppOnly{throws 403: api file page static text 3kb 20kb 500kb} <anonymous>]",
+      "+ route POST /api/me/google [googleAppOnly{throws 403: api file page static text 3kb 20kb 500kb} jsonOnly{throws 415: api app file page static text} <anonymous>]",
+      "+ route POST /api/me/google/nonce [googleAppOnly{throws 403: api file page static text 3kb 20kb 500kb} <anonymous>]"
+    ]
+  }
 }

@@ -21,11 +21,6 @@ test("every server a test starts listens on 127.0.0.1 only, not on every network
       }
     }
   }
-  // A start through `listenOn` (test/serve.js) is checked in that file, where the one listen call
-  // with a host is; count those starts too, so converting more of them to it does not lower the count.
-  for (const name of fs.readdirSync(dir).filter((n) => n.endsWith(".js"))) {
-    calls += (fs.readFileSync(new URL(name, dir), "utf8").match(/\bawait listenOn\(/g) ?? []).length;
-  }
   // So a pattern that matched nothing could not pass by finding nothing to check.
   assert.ok(calls >= 20, `found only ${calls} calls to check`);
   assert.deepEqual(unbound, [], "these listen with no host, on every interface; give them \"127.0.0.1\"");

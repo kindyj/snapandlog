@@ -18,8 +18,13 @@ after(() => {
 /** Listens on 127.0.0.1 only, on a port of the system's choosing, and resolves once it is listening. */
 export function listenOn(app) {
   return new Promise((resolve, reject) => {
-    // Express passes the listen callback the error when listening fails; a bare http.Server calls it with nothing and emits "error" instead.
-    const server = app.listen(0, "127.0.0.1", (err) => (err ? reject(err) : resolve(server)));
+    // When listening fails, Express calls this callback with the error, and a bare http.Server does
+    // not call it at all; both emit "error" on the server, which rejects here.
+    const server = app.listen(0, "127.0.0.1", (err) => {
+      if (err) return reject(err);
+      server.off("error", reject); // once listening, a later error is not swallowed
+      resolve(server);
+    });
     server.once("error", reject);
     open.add(server);
     server.once("close", () => open.delete(server));

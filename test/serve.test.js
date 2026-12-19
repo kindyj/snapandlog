@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import express from "express";
+import { listenOn } from "./serve.js"; // at the top, so its file-level `after` hook closes what these tests leave open
 
 // kindyj/snapandlog#27: a test that throws before it closes its server must end its file with the
 // failure shown, and not leave the file's process running. The first two tests write small test files
@@ -81,7 +82,6 @@ test("passes with its server open", async () => {
 });
 
 test("listenOn listens on 127.0.0.1 only", async () => {
-  const { listenOn } = await import("./serve.js");
   const server = await listenOn(http.createServer());
   try {
     assert.equal(server.address().address, "127.0.0.1");
@@ -91,15 +91,21 @@ test("listenOn listens on 127.0.0.1 only", async () => {
 });
 
 test("listenOn rejects, and does not resolve with a server that is not listening, when listening fails", async () => {
-  const { listenOn } = await import("./serve.js");
   const taken = await listenOn(http.createServer());
+  let second;
   try {
     // A real Express app, asked for the port that is taken: its listen callback gets the error.
     const app = express();
     const port = taken.address().port;
-    const busy = { listen: (_port, _host, ready) => app.listen(port, "127.0.0.1", ready) };
+    const busy = {
+      listen: (_port, _host, ready) => {
+        second = app.listen(port, "127.0.0.1", ready);
+        return second;
+      },
+    };
     await assert.rejects(listenOn(busy), { code: "EADDRINUSE" });
   } finally {
+    second?.close();
     taken.close();
   }
 });

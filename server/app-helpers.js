@@ -193,8 +193,10 @@ const ASKED_OF_ANY_OBJECT = new Set(["then", "toJSON"]);
  * line that uses it (where an option whose default is off would pass every test as off). A name ctx
  * holds reads as on the object itself, whatever its value (undefined too), a getter included, whose
  * own ReferenceError for a const not yet declared is thrown as before. Only string keys are checked:
- * a symbol (Symbol.toPrimitive, Symbol.iterator, util.inspect's) reads as on the object, and `in`,
- * Object.keys, a spread, util.inspect and a debugger see the object without asking the check.
+ * a symbol (Symbol.toPrimitive, Symbol.iterator, util.inspect's) reads as on the object. `in`,
+ * Object.keys, util.inspect and a debugger see the object without asking the check; a spread or a
+ * rest pattern (`{ ...ctx }`) asks it once for each name the object holds, which passes, and so runs
+ * each getter.
  */
 function strictContext(values) {
   return new Proxy(values, {

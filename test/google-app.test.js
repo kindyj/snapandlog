@@ -929,6 +929,31 @@ test("an Apple-only account that links Google in the app, with Apple sign-in off
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM identities WHERE user_id = ?").get(id).n, 2);
   }, { apple: null }));
 
+// Unlinking asks first whether there is a Google account to unlink: an account with none is answered
+// as it is, and is never told that Google is its only way in.
+for (const [label, apple] of [["Apple sign-in on", fakeApple], ["Apple sign-in off", null]]) {
+  test(`unlinking Google from an account with no Google account, with ${label}, changes nothing and says nothing false`, () =>
+    Promise.all(["app", "web"].map((how) =>
+      site(async ({ db, ask }) => {
+        let n = 0;
+        for (const [shape, password, appleLinked] of [["password", true, false], ["apple", false, true], ["password_apple", true, true]]) {
+          n += 1;
+          const id = db.prepare("INSERT INTO users (name, pass_hash) VALUES (?, ?)").run(`None${n}`, password ? "x" : "").lastInsertRowid;
+          if (appleLinked) db.prepare("INSERT INTO identities (provider, subject, user_id, email) VALUES ('apple', ?, ?, ?)").run(`apple-none-${n}`, id, `none${n}@example.com`);
+          db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, 9999999999)").run(sha(`none-${shape}`), id);
+          const who = how === "app" ? { bearer: `none-${shape}` } : { cookie: `__Host-sid=none-${shape}`, version: null };
+          const before = await ask("GET", "/api/me", who);
+          const res = await ask("DELETE", "/api/me/google", who);
+          assert.equal(res.status, 200, `${shape}: ${res.text}`);
+          assert.deepEqual(res.body.user, before.body.user, `${shape} is answered as it is`);
+          assert.equal(res.body.user.google, null);
+          assert.equal(res.body.user.can_unlink_google, false);
+          assert.deepEqual(db.prepare("SELECT provider FROM identities WHERE user_id = ?").all(id).map((r) => r.provider), appleLinked ? ["apple"] : []);
+          assert.equal(db.prepare("SELECT pass_hash FROM users WHERE id = ?").get(id).pass_hash, password ? "x" : "");
+        }
+      }, { apple }))));
+}
+
 test("a full database still signs in with Google from the app, links and deletes with it, keeps a half-finished sign-up, and makes no account", async () => {
   const db = openDb(":memory:");
   let pat;

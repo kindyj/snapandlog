@@ -308,6 +308,17 @@ jobs:
           xcodebuild build-for-testing -project SnapAndLog.xcodeproj -scheme SnapAndLog \
             -destination "generic/platform=iOS Simulator" ARCHS=arm64 \
             -derivedDataPath "$RUNNER_TEMP/DerivedData"
+      - name: Check the app registers Google's URL scheme
+        # Sign in with Google (#351) comes back to the app through this scheme, so the built Info.plist
+        # must carry the one in ios/SnapAndLog-Debug-Info.plist: proof that Xcode merged that file.
+        # No UI test can see it, as the stand-in for Google's page never opens a URL.
+        working-directory: ios
+        run: |
+          read_scheme() { /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$1" 2>/dev/null || true; }
+          want=$(read_scheme SnapAndLog-Debug-Info.plist)
+          got=$(read_scheme "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SnapAndLog.app/Info.plist")
+          echo "URL scheme in the built app: '$got'"
+          [ -n "$want" ] && [ "$got" = "$want" ] || { echo "::error::The built app's URL scheme is '$got', not '$want'."; exit 1; }
       - name: Pack the build products
         # Build/Products holds the app, the test runner, both test bundles and the .xctestrun file that
         # test-without-building reads. The .xctestrun names each bundle by a path relative to its own

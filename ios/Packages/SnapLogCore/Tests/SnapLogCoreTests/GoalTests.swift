@@ -473,13 +473,14 @@ private func patForm() throws -> GoalForm {
     #expect(try decode(DayAnswer.self, ServerAnswers.goalDayAfter).calorieGoal == 1800)
 }
 
-@Test func theServersRefusalsAreSaidInItsWords() throws {
+@Test func theGoalCardsRefusalsAreTheServersWords() throws {
     for (body, words) in [
         (ServerAnswers.goalPlanChild, "The calculated goal is for adults (18 and over). Use a fixed goal instead."),
         (ServerAnswers.goalTooSoon, "That date needs 2.01% a week, and the fastest safe pace is 1%. The soonest date is 2027-03-02."),
         (ServerAnswers.goalNoWeighIn, "Log your weight on the Weight tab first, so the pace can be worked out."),
     ] {
-        let error = try #require(APIError.from(status: 400, body: Data(body.utf8), retryAfter: nil))
+        let read = APIError.from(status: 400, body: Data(body.utf8), retryAfter: nil)
+        let error = try #require(read)
         #expect(APIError.message(for: error) == words)
     }
 }

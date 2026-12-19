@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "body": {"error":"That name shows as blank. Use at least one letter, number, symbol or emoji."}
+}

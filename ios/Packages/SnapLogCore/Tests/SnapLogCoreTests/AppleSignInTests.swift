@@ -166,7 +166,7 @@ private func failure(_ status: Int, _ body: String) -> APIError {
     let admin = ServerAnswers.meAppleOnly.replacingOccurrences(of: #""role":"user""#, with: #""role":"admin""#)
     #expect(AccountDeletion.way(for: try decode(UserAnswer.self, admin).user) == .admin)
     let googleOnly = ServerAnswers.meAppleOnly.replacingOccurrences(of: #""google":null,"apple":{"email":"pat@privaterelay.example"}"#, with: #""google":{"email":"pat@gmail.example"},"apple":null"#)
-    #expect(AccountDeletion.way(for: try decode(UserAnswer.self, googleOnly).user) == .website)
+    #expect(AccountDeletion.way(for: try decode(UserAnswer.self, googleOnly).user) == .google)
 }
 
 @Test func eachDeletionRefusalLeadsWhereItShould() {

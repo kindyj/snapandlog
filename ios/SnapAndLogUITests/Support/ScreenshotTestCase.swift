@@ -13,6 +13,10 @@ enum LaunchSetting {
     static let apple = "SNAPLOG_TEST_APPLE"
     /// The given name the stand-in hands over with its first sign-in: `AppleStandIn.nameSetting`.
     static let appleName = "SNAPLOG_TEST_APPLE_NAME"
+    /// What each trip to Google's page comes to: `GoogleStandIn.setting` in
+    /// ios/SnapAndLog/Features/Auth/GoogleStandIn.swift. "cancel", "fail", or a made-up Google account's
+    /// name, in turn, separated by commas; the last repeats.
+    static let google = "SNAPLOG_TEST_GOOGLE"
     /// The codes the camera's stand-in shows, frame by frame: `ScanStandIn.setting` in
     /// ios/SnapAndLog/Features/Barcode/ScanStandIn.swift.
     static let scan = "SNAPLOG_TEST_SCAN"

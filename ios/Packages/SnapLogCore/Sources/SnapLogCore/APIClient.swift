@@ -32,7 +32,7 @@ extension TokenStore {
 public enum APIEvent: Equatable, Sendable {
     /// The server refuses this version of the app (`app_too_old`): show "Update the app".
     case appTooOld(minAppVersion: String?)
-    /// The session this app held is over: a 401 without `wrong_password` or `apple_failed` to a request
+    /// The session this app held is over: a 401 without `wrong_password`, `apple_failed` or `google_failed` to a request
     /// that carried the token still held. The token is already forgotten; forget the account's data and show sign-in.
     case sessionEnded
     /// A request that may have used one of the account's AI uses (`AIUse.mayUse`) was answered,
@@ -172,9 +172,30 @@ public actor APIClient {
         try await startSession(.post("/api/apple/signup", json: body))
     }
 
+    /// POST /api/google/signin (#351): a Google account an account here has is signed in, and its token
+    /// kept, exactly as `signIn` keeps one; one nobody has gives the sign-up to finish
+    /// (`signUpWithGoogle`), and keeps nothing. Throws as `signIn`. A 401 here is `googleFailed` (the ID
+    /// token or the nonce was not taken), which ends nothing.
+    public func signInWithGoogle(_ body: GoogleTokenBody) async throws -> GoogleSignInResult {
+        let (data, status) = try await sessionAnswer(.post("/api/google/signin", json: body))
+        if let pending = try? JSONDecoder().decode(GoogleSignUpPending.self, from: data) {
+            return .needsSignUp(pending)
+        }
+        return .signedIn(try keepSession(data, status: status).user)
+    }
+
+    /// POST /api/google/signup: makes the account for a Google sign-in nobody had, and keeps its token,
+    /// as `signIn` does. Throws as `signIn`: 400 for a box not ticked or a name that shows as blank, 403
+    /// for a wrong invite code, 409 for a name taken or a consent's wording changed, 410 when the sign-up
+    /// ran out, 429 when the day's sign-ups are full.
+    public func signUpWithGoogle(_ body: GoogleSignUpBody) async throws -> User {
+        try await startSession(.post("/api/google/signup", json: body))
+    }
+
     /// Deletes the signed-in account with `request`: DELETE /api/me with the password, or POST
-    /// /api/me/delete/apple with a fresh Apple sign-in. Throws as `send(_:as:)`; a wrong password
-    /// (`wrongPassword`) or an Apple sign-in not taken (`appleFailed`) ends nothing.
+    /// /api/me/delete/apple or /api/me/delete/google with a fresh Apple or Google sign-in. Throws as
+    /// `send(_:as:)`; a wrong password (`wrongPassword`) or an Apple or Google sign-in not taken
+    /// (`appleFailed`, `googleFailed`) ends nothing.
     ///
     /// Once the server says it is done, the account and every session of it are gone there, so the
     /// client lets go of the token and the store forgets it, in the same turn of the actor as the answer
@@ -267,7 +288,7 @@ public actor APIClient {
 
     /// The body and status of a sign-in's or sign-up's success, sent with the token held. A failure is
     /// thrown, and never ends the session held: at sign-in a 401 is about the name, the password or the
-    /// Apple sign-in, not about that session. Never `StaleAnswer`: it is the account the person asked for.
+    /// Apple or Google sign-in, not about that session. Never `StaleAnswer`: it is the account the person asked for.
     private func sessionAnswer(_ request: APIRequest) async throws -> (Data, Int) {
         let (data, response) = try await transfer(request, token: token)
         if let failure = APIError.from(
@@ -282,7 +303,7 @@ public actor APIClient {
     }
 
     /// Reads `{user, token}` and holds the new session from now on. Called with nothing awaited since the
-    /// answer came (`startSession`, `signInWithApple`, `signUp`).
+    /// answer came (`startSession`, `signInWithApple`, `signInWithGoogle`, `signUp`).
     private func keepSession(_ data: Data, status: Int) throws -> SignedIn {
         guard let answer = try? JSONDecoder().decode(SignedIn.self, from: data) else {
             throw APIError.unreadable(status: status)

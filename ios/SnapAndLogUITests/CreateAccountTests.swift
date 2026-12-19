@@ -99,10 +99,20 @@ final class CreateAccountTests: ScreenshotTestCase {
         let email = app.textFields["signup-email"]
         replace(email, with: "pat at example", app)
         create(app)
-        let notAnAddress = app.staticTexts["Enter an email address"].waitForExistence(timeout: 10)
+        let notAnAddressWords = app.staticTexts["Enter an email address"]
+        let notAnAddress = notAnAddressWords.waitForExistence(timeout: 10)
+        pause(1)
         snap("sign-up-not-an-address")
         XCTAssertTrue(notAnAddress, "an address that is not one was not held back in Safari's words")
         XCTAssertTrue(server.requests("POST", "/api/register").isEmpty, "an address that is not one was sent")
+        // Said under the field, where Safari's bubble shows, and in sight above the keyboard.
+        let under = notAnAddressWords.frame.minY - email.frame.maxY
+        XCTAssertTrue(under >= 0 && under < 40, "Safari's words are not under the address (\(under) points below it)")
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            XCTAssertLessThan(notAnAddressWords.frame.maxY, keyboard.frame.minY, "Safari's words are under the keyboard")
+        }
+        XCTAssertGreaterThan(notAnAddressWords.frame.minY, app.windows.firstMatch.frame.minY, "Safari's words are above the screen")
 
         // One Safari lets through, and no code: the cursor goes to the code, nothing sent. Then the
         // server's words for the address.

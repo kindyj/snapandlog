@@ -1,4 +1,4 @@
-/// Changing the account's name in Settings (#336): PUT /api/me/name in server/app.js, and `nameCard` in
+/// Changing the account's name in Settings (#336): PUT /api/me/name in server/account-routes.js, and `nameCard` in
 /// public/app.js, which the app's card follows. The server holds a new name to what a name at sign-up is
 /// held to (`accountName`, free, and a taken name counted against the visitor), and the account may try
 /// 3 new names a UTC day (`renamesPerDay`; the fourth is a 429, shown as any refusal is). An account

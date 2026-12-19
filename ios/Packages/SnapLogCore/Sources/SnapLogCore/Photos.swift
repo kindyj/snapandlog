@@ -1,7 +1,7 @@
 import Foundation
 
 /// A meal or label photo as the website makes it ready (`toJpeg` and `addPhoto` in public/app.js) and as
-/// the server checks it (server/app.js). The pixels are drawn and encoded in the app target
+/// the server checks it (server/app-helpers.js and the routes that take a photo). The pixels are drawn and encoded in the app target
 /// (`PhotoShrink`); the sizes, the text sent, the checks and the photo's address are here.
 public enum Photo {
     /// One of the JPEGs the page makes from a photo: its longest edge at most `maxEdge` pixels, at JPEG
@@ -46,7 +46,7 @@ public enum Photo {
         "data:image/jpeg;base64," + jpeg.base64EncodedString()
     }
 
-    /// `MAX_IMAGE_BASE64` in server/app.js: the most base64 a photo for the AI may hold, 5 MiB.
+    /// `MAX_IMAGE_BASE64` in server/app-helpers.js: the most base64 a photo for the AI may hold, 5 MiB.
     public static let maxAIPhotoBase64 = 5 * 1024 * 1024
     /// The most characters a meal's `thumb` may have, data URL and all: `.max(300_000)` on `Meal.thumb`.
     public static let maxThumbCharacters = 300_000
@@ -118,7 +118,7 @@ public enum Photo {
         }
     }
 
-    /// `IMAGE_SIGNATURES` in server/app.js: the bytes each type starts with, and where.
+    /// `IMAGE_SIGNATURES` in server/app-helpers.js: the bytes each type starts with, and where.
     private static let signatures: [String: [(at: Int, bytes: [UInt8])]] = [
         "jpeg": [(0, [0xFF, 0xD8, 0xFF])],
         "png": [(0, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])],

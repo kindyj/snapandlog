@@ -2,10 +2,10 @@
 /// Apple's, the account name's length, the sign-up form, what each refusal leads to, and how an account
 /// is deleted. Tested on Linux in AppleSignInTests.swift; the answers are the server's own (AppleAnswers).
 
-/// An account's name as the server takes it: `accountName` in server/app.js (trimmed, at most 30, and
+/// An account's name as the server takes it: `accountName` in server/app-helpers.js (trimmed, at most 30, and
 /// showing something: #277).
 public enum AccountName {
-    /// `NAME_MAX` in server/app.js, counted as JavaScript counts a string's length: UTF-16 code units.
+    /// `NAME_MAX` in server/app-helpers.js, counted as JavaScript counts a string's length: UTF-16 code units.
     public static let maxLength = 30
 
     /// What a name field keeps of what is typed or pasted: at most `maxLength` UTF-16 code units, cut at

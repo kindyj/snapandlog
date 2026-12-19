@@ -154,7 +154,7 @@ async function signIn(s, acct) {
 
 async function openSettings(s) {
   await tapText(s, "Settings");
-  // Settings is drawn at once, and again when GET /api/usage answers (run() in app.js), which
+  // Settings is drawn at once, and again when GET /api/usage answers (run() in public/app.js), which
   // replaces every element. Its "AI estimates this month" card is in the second drawing only.
   await s.waitFor("Settings with its usage", () =>
     s.exec("return [...document.querySelectorAll('strong')].some((e) => e.textContent.trim() === 'AI estimates this month') || !!document.querySelector('.error')"),

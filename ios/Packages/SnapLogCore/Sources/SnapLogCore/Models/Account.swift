@@ -153,7 +153,8 @@ public struct UserAnswer: Decodable, Equatable, Sendable {
 }
 
 /// The answer to signing in or up from the app (issue #281): POST /api/login and POST /api/register in
-/// server/app.js, and from Sign in with Apple, POST /api/apple/signin and POST /api/apple/signup (#51).
+/// server/account-routes.js, and from Sign in with Apple, POST /api/apple/signin and POST /api/apple/signup
+/// (#51) in server/provider-routes.js.
 /// The client reads it and keeps the token itself (`APIClient.signIn`); no screen sees it.
 public struct SignedIn: Decodable, Equatable, Sendable {
     public let user: User

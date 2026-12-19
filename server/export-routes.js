@@ -13,7 +13,7 @@ const PHOTOS_UNREACHABLE = "Your photos could not be fetched just now. Please tr
 /** Adds the routes to `app`. `ctx` is createApp's, described where it is built in server/app.js. */
 export function registerExport(app, { db, fromThisSite, limits, now, photoStore, publicUrl }) {
   // Everything the app holds about the person, as downloads: the text as JSON, the photos as
-  // a ZIP. Both stream from queries read one row at a time (see export.js), and a person may
+  // a ZIP. Both stream from queries read in small batches (see export.js), and a person may
   // have one of each running at once. They are plain GETs that change nothing.
   const exporter = createExporter({
     db, now, siteUrl: publicUrl, zipLimits: limits.zip, stallMs: limits.exportStallMs, photosPerDay: limits.photoDownloadsPerDay, photoStore,

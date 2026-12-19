@@ -29,7 +29,7 @@ import { registerMeals } from "./meal-routes.js";
 import { makeOriginCheck, originValueCarried } from "./origin.js";
 import { makePhotoClearer } from "./photo-clear.js";
 import { makePhotoMover } from "./photo-move.js";
-import { PhotoStoreError, makePhotoCleaner } from "./photos.js";
+import { makePhotoCleaner } from "./photos.js";
 import { registerPlanWeight } from "./plan-weight-routes.js";
 import { validProteinGoal } from "./plan.js";
 import {
@@ -127,10 +127,6 @@ function securityHeaders(secureCookies) {
   };
 }
 
-// What one account may store (issue #32 finding 10), the same for everyone. Each is far
-// above honest use: they are there so that one account cannot fill the disk the database
-// shares with another app, or make a reply so big it stalls the server. They bound one
-// account, not the whole database (issue #93).
 // What startAiCall reads, in one pass: (today, window start, window start, user, first day).
 // `pending` is a call still under way: no tokens, no stamp, started inside the window. One left
 // by a crash is pending only until the window passes it.
@@ -139,6 +135,10 @@ export const AI_COUNTS_SQL = `SELECT COUNT(*) FILTER (WHERE utc_day = ? AND extr
          COUNT(*) FILTER (WHERE input_tokens IS NULL AND unanswered IS NULL AND started >= ?) AS pending
     FROM ai_calls WHERE user_id = ? AND utc_day >= ?`;
 
+// What one account may store (issue #32 finding 10), the same for everyone. Each is far
+// above honest use: they are there so that one account cannot fill the disk the database
+// shares with another app, or make a reply so big it stalls the server. They bound one
+// account, not the whole database (issue #93).
 export const LIMITS = {
   // The whole database (issue #93), in bytes in use (see dbsize.js): past the first an admin is
   // warned, and from the second nothing that adds data is taken. The plan's 10 GB is shared with
@@ -154,7 +154,7 @@ export const LIMITS = {
   mealsPer24h: 300, // meals made in the last 24 hours, by when the row was made
   meals: 30_000,
   recentExamined: 10_000, // meals one search of the log-again list examines at most (a search past them says `more`)
-  photoBytes: 250_000_000, // over this, the photos on the oldest meals go (see makePhotoRoom)
+  photoBytes: 250_000_000, // over this, the photos on the oldest meals go (see makePhotoRoom in server/meal-routes.js)
   weights: 10_000, // weigh-ins: 27 years of one a day
   products: 2_000, // the person's own numbers for barcodes
   sessions: 50, // signed-in browsers; the oldest is signed out by the 51st
@@ -279,7 +279,8 @@ export function createApp({
   // What stores the record of each account deleted beside the backups (makeDeletionRecords in
   // backup.js, issue #258), or null. Kicked after each deletion; index.js schedules it.
   deletionRecords = null,
-  // Only `npm run dev`: serve public/ from disk on every request, never kept (see the front-end handler).
+  // Only `npm run dev`: serve public/ from disk on every request, never kept (see the front-end handler in
+  // server/front-end-routes.js).
   frontEndFromDisk = false,
   // Where public/ is; a test points it at a copy it can edit.
   publicRoot = publicDir,
@@ -493,7 +494,8 @@ export function createApp({
     get isoOf() { return isoOf; }, get monthStart() { return monthStart; }, get program() { return program; }, get stamp() { return stamp; },
     get tickSaid() { return tickSaid; },
     // Declared below this line too, and read by registerEmailSignedOut (which reads DAY_MS too), but providerOf by
-    // registerEmailSignedIn; both are called after all of them:
+    // registerEmailSignedIn and registerAccountDeletion; throttle by registerGoogleWebsite and registerAccountName
+    // too. Each is called after all of them:
     get TAKEN_ADDRESS() { return TAKEN_ADDRESS; }, get providerOf() { return providerOf; }, get recent() { return recent; },
     get resetsUsedByAccount() { return resetsUsedByAccount; }, get throttle() { return throttle; },
     // Declared below this line too, and read by the provider routes (server/provider-routes.js), each called after
@@ -502,7 +504,7 @@ export function createApp({
     get SIGNUP_SECONDS() { return SIGNUP_SECONDS; }, get appleNonces() { return appleNonces; }, get googleNonces() { return googleNonces; },
     get hasWayInBesidesGoogle() { return hasWayInBesidesGoogle; }, get seconds() { return seconds; },
     // Declared below this line too, and read by registerAccountSignedOut, which is called after both. The account's other
-    // register functions read publicUser, throttle, providerOf and ADMIN_STAYS, above, each called after those it reads:
+    // register functions read publicUser and ADMIN_STAYS, above, each called after those it reads:
     get MAIL_OFF() { return MAIL_OFF; }, get mailOn() { return mailOn; },
   });
   // The front end and the static files, the admin screen's included (server/front-end-routes.js).
@@ -1159,8 +1161,9 @@ export function createApp({
 
   // ---------- deleting an account (issue #32 finding 12) ----------
   //
-  // At once and for good. A password account confirms with its password (DELETE /api/me); an
-  // account with only Google confirms by going to Google and back (POST /auth/google/delete). An
+  // At once and for good. A password account confirms with its password (DELETE /api/me, in
+  // server/account-routes.js); an account with only Google confirms by going to Google and back
+  // (POST /auth/google/delete, in server/provider-routes.js). An
   // admin cannot delete their own account here. Every row the person has goes by the foreign
   // keys' cascades; test/db.test.js fails if a table would be left out.
 
@@ -1183,7 +1186,8 @@ export function createApp({
   }
   const ADMIN_STAYS = "An admin account cannot be deleted here. The host has to take it off ADMIN_USER_IDS first.";
 
-  // The two Google cookies are named like the session cookie (issue #133): over https with the
+  // The two Google cookies (the sign-up cookie here, the flow cookie in server/provider-routes.js)
+  // are named like the session cookie (issue #133): over https with the
   // `__Host-` prefix, which a browser takes only from this exact host, over https, with Path=/
   // and no Domain, so nothing else under the domain can plant one. That needs Path=/ (they are
   // then sent on every request; they live 10 and 15 minutes). Plain http keeps the bare names
@@ -1232,7 +1236,8 @@ export function createApp({
     return origin === undefined || origin === (publicUrl ? new URL(publicUrl).origin : `${req.protocol}://${req.get("host")}`);
   }
 
-  // Sign-in with Google on the website, and the second half of its sign-up (server/provider-routes.js).
+  // Sign-in with Google on the website, linking and deleting with it, and the second half of its sign-up
+  // (server/provider-routes.js).
   registerGoogleWebsite(app, ctx);
 
   /** A half-finished sign-up through `provider`, found by its token, or null when there is none or it ran out. */
@@ -1477,7 +1482,8 @@ export function createApp({
   // Linking Google, and deleting an account with Google, from the iPhone app (server/provider-routes.js).
   registerGoogleAppSignedIn(app, ctx);
 
-  // Used here by GET /api/days/:day, and by the plan and weight routes (server/plan-weight-routes.js) through ctx.
+  // Used by GET /api/days/:day (server/meal-routes.js) and by the plan and weight routes (server/plan-weight-routes.js),
+  // through ctx.
   function allWeights(userId) {
     return db.prepare("SELECT day, weight_lb FROM weights WHERE user_id = ? ORDER BY day DESC").all(userId);
   }

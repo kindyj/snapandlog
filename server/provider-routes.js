@@ -10,8 +10,9 @@
 //   - registerGoogleUnlink, among the signed-in routes: DELETE /api/me/google, for the page and the app;
 //   - registerAppleSignedIn and registerGoogleAppSignedIn, there too: deleting an account with Apple, and
 //     linking Google and deleting an account with it, from the iPhone app.
-// Each is called at every start; the `if` on its switch (google, apple or googleApp) came here with its
-// routes, unchanged. These stay in server/app.js and come in ctx: the sign-up cookie (SIGNUP_COOKIE) and
+// Each is called at every start; the `if` on a switch (google, apple or googleApp) came here with the
+// routes under it, unchanged (GET and POST /api/signup and DELETE /api/me/google are under none).
+// These stay in server/app.js and come in ctx: the sign-up cookie (SIGNUP_COOKIE) and
 // its clearing, which signing out uses too; the sweep of half-finished sign-ups and its timer; finding
 // one (findPending) and finishing it (finishSignup), which the three providers share; each app
 // provider's check that a request is the app's, its nonces (made at their place in start-up) and its
@@ -60,7 +61,7 @@ export function registerGoogleWebsite(app, {
 
   /**
    * The visitor's throttle key, or null when their address has failed too often lately (see
-   * checkThrottle). These routes are pages, so a refusal is a word on the way back, not a 429.
+   * checkThrottle in server/app.js). These routes are pages, so a refusal is a word on the way back, not a 429.
    */
   function googleVisitor(req) {
     const { key } = clientAddress(req);

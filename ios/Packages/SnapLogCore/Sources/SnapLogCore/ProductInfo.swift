@@ -76,7 +76,7 @@ public enum ProductInfo {
         return ""
     }
 
-    /// `productProblem(p)`: what `ProductEdit` in server/app.js refuses besides what `per100Problem`
+    /// `productProblem(p)`: what `ProductEdit` in server/barcode-routes.js refuses besides what `per100Problem`
     /// says, in words, or "". For a food with no barcode, whose numbers never reach that route (#207).
     /// Lengths are counted in UTF-16 units, as the page and the server's zod count them.
     public static func productProblem(_ p: Product) -> String {

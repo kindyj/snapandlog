@@ -274,7 +274,7 @@ public struct MealDraft: Hashable, Sendable {
     }
 }
 
-/// The body of POST /api/meals and PUT /api/meals/:id (`Meal` in server/app.js), as `JSON.stringify`
+/// The body of POST /api/meals and PUT /api/meals/:id (`Meal` in server/meal-routes.js), as `JSON.stringify`
 /// writes the page's: a key whose value is `undefined` is left out, and `null` is written.
 public struct MealBody: Encodable, Equatable, Sendable {
     public var day: String

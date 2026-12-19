@@ -5,7 +5,7 @@
 // stopped the file growing until the share was full, and then every app on the plan would fail
 // its writes at once. So past a warning size an admin is told, and past a full size the app
 // refuses what would add data, while everything stored can still be read, changed, deleted and
-// downloaded. app.js decides which requests those are.
+// downloaded. app.js and the area modules (*-routes.js) decide which requests those are.
 //
 // What is measured is the bytes in use, (page_count - freelist_count) * page_size. Not the
 // file's size: SQLite never shrinks the file when rows are deleted. Their pages go on the
@@ -30,7 +30,7 @@ export const mb = (bytes) => `${(bytes / 1e6).toLocaleString("en-US", { maximumF
  * Watches the database's size.
  *
  * A measurement is trusted for `everyMs` only while the database is more than `nearBytes` from
- * both sizes. Nearer, and while full, every ask measures again, and app.js asks in the same
+ * both sizes. Nearer, and while full, every ask measures again, and every caller asks in the same
  * synchronous step as the write it guards, so near the line nothing can come between the check
  * and the write. A deletion near the line makes room at once, and nothing gets a minute's grace.
  *

@@ -255,7 +255,7 @@ test("an over-long estimate is cut to what a meal accepts, and saves", async () 
   assert.equal(e.items[0].name, `${"🍔".repeat(59)}…`, "an emoji is never cut in half");
   assert.equal(e.items[1].name, "Unnamed food", "a food with no name keeps its calories");
   assert.deepEqual([e.items[2].grams, e.items[2].protein_g, e.items[2].fat_g], [0, 0, 12.5], "below 0 is 0; in range is kept");
-  // Every limit a meal is saved with, reached, so lowering one in app.js alone fails the save below.
+  // Every limit a meal is saved with, reached, so lowering one in meal-routes.js alone fails the save below.
   assert.deepEqual(
     { ...e.items[3], name: e.items[3].name.length, portion: e.items[3].portion.length },
     { name: 120, portion: 120, grams: 20000, calories: 20000, protein_g: 2000, carbs_g: 2000, fat_g: 2000 },

@@ -2,7 +2,7 @@ import SnapLogCore
 import Testing
 
 // The app's version as the server reads Snaplog-App-Version (`appVersion` and `versionBefore` in
-// server/app.js). The rows are test/app-token.test.js's, in its order: "an app too old gets 403 ..."
+// server/app-helpers.js). The rows are test/app-token.test.js's, in its order: "an app too old gets 403 ..."
 // (with minAppVersion "2.1"), "with no minimum set, no app version is refused" (MIN_APP_VERSION "0"),
 // and "a version the server cannot read ... is a 400".
 

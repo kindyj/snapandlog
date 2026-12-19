@@ -1,4 +1,4 @@
-/// A packaged food as the server sends it: `productOut` in server/app.js, the `product` of
+/// A packaged food as the server sends it: `productOut` in server/barcode-routes.js, the `product` of
 /// `GET /api/foods/barcode/:code` (or its `question`, for a store's own number), and of the PUT,
 /// `POST …/keep` and `POST …/serving-guess` on the same address. The numbers are per 100 g, or per
 /// 100 ml when `unit` is "ml"; `servingG` is then millilitres too.
@@ -124,7 +124,7 @@ public struct Product: Codable, Equatable, Sendable {
     }
 }
 
-/// The AI's guess at one serving of a product (issue #213): `guessFor` in server/app.js.
+/// The AI's guess at one serving of a product (issue #213): `guessFor` in server/barcode-routes.js.
 public struct ServingGuess: Codable, Equatable, Sendable {
     public var servingG: Double
     /// "" when the AI gave no text.

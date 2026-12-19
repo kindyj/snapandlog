@@ -1,7 +1,8 @@
 import Foundation
 
 /// A request that did not give the answer asked for. `kind` is what the app does about it, read from
-/// the server's `{error, ...}` answer (`HttpError` and the error handler in server/app.js); `message`
+/// the server's `{error, ...}` answer (`HttpError` in server/app-helpers.js and the error handler in
+/// server/app.js); `message`
 /// is what the person is shown.
 public struct APIError: Error, Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
@@ -51,7 +52,7 @@ public struct APIError: Error, Equatable, Sendable {
     /// `label: true` (the barcode routes): the lookup failed, but photographing the label still works.
     public let label: Bool
     /// `store_barcode` on the 404 of GET /api/foods/barcode/:code: the barcode is a store's own number,
-    /// "weighed" or "store", that no food database can be said to know (`storeMiss` in server/app.js).
+    /// "weighed" or "store", that no food database can be said to know (`storeMiss` in server/barcode-routes.js).
     public let storeBarcode: String?
 
     public init(kind: Kind, status: Int?, message: String, retryAfter: Int? = nil, label: Bool = false, storeBarcode: String? = nil) {

@@ -6,7 +6,8 @@ import Testing
 // status, with `wrong_password` and `needs_email`; the message is the server's `error`, or
 // "Request failed (<status>)." as in `api()` in public/app.js. The first rows are the server's own
 // answers (ServerAnswers); those after it are its messages for answers that are hard to cause in a
-// test, copied from server/app.js and server/auth.js, and then answers from something in front of it.
+// test, copied from server/app.js, server/barcode-routes.js, server/analyze.js and server/auth.js, and
+// then answers from something in front of it.
 
 private struct Row {
     let status: Int

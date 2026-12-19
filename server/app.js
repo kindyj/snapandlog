@@ -551,9 +551,13 @@ export function createApp({
   //     not passed (the module would keep the value it read at its register call); it moves with
   //     the code that assigns it.
   // A helper that more than one area uses stays in createApp, and travels in ctx, until the last area
-  // that uses it moves, and then moves with that one. It, or the factory that makes it, may be put
-  // above a register call whose place in the stack is fixed only if putting it there runs nothing
-  // earlier: work done at start (a transaction, a first tick, a timer) stays where it is.
+  // that uses it moves, and then goes to that area's module. The areas that moved before it keep
+  // getting it under the same name: through ctx, which createApp then fills from that module (by
+  // calling a factory the module exports, before the first register call that takes the helper), or,
+  // for a helper that reads nothing of createApp, through an import from that module. It, or the
+  // factory that makes it, may be put above a register call whose place in the stack is fixed only if
+  // putting it there runs nothing earlier: work done at start (a transaction, a first tick, a timer)
+  // stays where it is.
   // An area whose routes sit in more than one place is brought under one register call only among
   // the routes after the general 16 kb reader, which test/route-order.test.js compares as a set. From
   // the first layer through that reader, and in the last two layers, the order is pinned exactly, so

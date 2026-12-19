@@ -56,7 +56,7 @@ The iPhone app is native Swift (SwiftUI), built with no Mac (Josh, 2026-12-06, #
   | `Numbers.round`, `round1`, `round2`, `num` | `round`, `round1`, `round2`, `num` |
   | `FoodWeight.units`, `maxGrams`, `weightInGrams`, `weightMismatch` | `WEIGHT_UNITS`, `WEIGHT_MAX_G`, `weightInGrams`, `weightMismatch` |
   | `Nutrients.totals` | `totals` |
-  | `AppVersion` (`init?` and `<`) | `appVersion` and `versionBefore` in `server/app.js` |
+  | `AppVersion` (`init?` and `<`) | `appVersion` and `versionBefore` in `server/app-helpers.js` |
   | `ScanCodes.readScannedCode`, `gtinOutcome`, `upcEToUpcA`, `noProductNote`, `barcodeFormats`, `moreFormats`, `codeTextMax`, `scanHint`, `noteClear` | `readScannedCode`, `gtinOutcome`, `upcEToUpcA`, `noProductNote`, `BARCODE_FORMATS`, `MORE_FORMATS`, `CODE_TEXT_MAX`, `SCAN_HINT`, `NOTE_CLEAR_MS` |
   | `ScanCodes.typedNumber`, `typedNumberError` | the check of a typed number in `viewScan` |
   | `GS1.gtinFromElementString`, `gtinFromDigitalLink`, and the AI table and checks behind them | `gtinFromElementString`, `gtinFromDigitalLink`, `gtinOfElements`, `gs1DataFits`, `gtinCheckDigitOk`, `GS1_AI_TABLE`, `GS1_AIS`, `GS1_AI_LENGTH`, `GS1_CHARSETS`, `GTIN_QUALIFIERS`, `GS1_SYMBOLOGY_IDS` |
@@ -68,7 +68,7 @@ The iPhone app is native Swift (SwiftUI), built with no Mac (Josh, 2026-12-06, #
   | `Photo.forAI`, `Photo.thumbnail`, `Photo.pixelSize` | the two `toJpeg` calls in `addPhoto`, and `toJpeg`'s canvas size |
   | `Photo.dataURL` | `canvas.toDataURL("image/jpeg", quality)`'s text |
   | `Photo.thumbURL` | `thumbUrl` |
-  | `Photo.problem(aiPhoto:field:)`, `Photo.problem(thumb:)` | `ImageDataUrl`, `bytesMatchType`, `MAX_IMAGE_BASE64` and `Meal.thumb` in `server/app.js`, in the server's words |
+  | `Photo.problem(aiPhoto:field:)`, `Photo.problem(thumb:)` | `ImageDataUrl`, `MAX_IMAGE_BASE64` and `Meal.thumb` in `server/app.js`, and `bytesMatchType` in `server/app-helpers.js`, in the server's words |
   | `JS.encodeURIComponent` (in `JavaScriptURIEncode.swift`) | `encodeURIComponent` |
   | `AccountName.limited` | the name field's `maxlength="30"` |
   | `AppleSignUpForm` (`missing`, `body`, `asksForTheCode`) | `viewSignup`'s `required` fields, its body and `askCode`; the name is not required for Apple (#336) |

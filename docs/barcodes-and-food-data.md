@@ -2,6 +2,8 @@
 
 Scanning a barcode, a store's own numbers, reading a label, the outside food databases (Open Food Facts and USDA) and the limits on asking them, the credit and the ODbL, and the vendored barcode reader with its licence notices. How these rules were arrived at is in `docs/history/barcodes-and-food-data.md`.
 
+The routes are in `server/barcode-routes.js` (`registerBarcodes`): the barcode routes, the answers held for a store's own number (`offers`), the limits on asking the outside databases, the AI's guess at a serving size and the label read. The lookups themselves, and the barcode arithmetic, are in `server/barcode.js`; the limits' numbers are in `LIMITS` in `server/app.js`.
+
 ## Files
 
 - `test/barcode.test.js` drives the USDA half of the barcode lookup with both food databases stubbed: `makeBarcodeLookup` takes a `fetch` for tests; the server never passes one.
@@ -44,7 +46,7 @@ Scanning a barcode, a store's own numbers, reading a label, the outside food dat
   - With no own row the outside databases are still asked, because a chain can print these on its own-brand food: in a sample of 100 Trader Joe's products on Open Food Facts (2026-12-01), 92 carry 8-digit numbers starting 00 (evidence: `docs/history/barcodes-and-food-data.md`).
 - **A database's answer for a `store` number is never cached and never shown as fact.** The GET answers `{ question }` in place of `{ product }`, and the page asks "Is this your food?", naming what the database lists, with its numbers per 100 g and its credit.
   - Yes (`POST /api/foods/barcode/:code/keep`) saves it as the person's own row with the database's source (`off` or `usda`), so the product screen and "Use up" still show the credit. Their next scan of it is answered from that row with no outside call.
-  - The numbers saved are the server's own copy of the answer, never what the page sends: `offers` in `server/app.js`, by person and barcode, for `pendingAnswerMs` (30 minutes), in memory. After a restart Yes answers 409 "Scan the barcode again".
+  - The numbers saved are the server's own copy of the answer, never what the page sends: `offers` in `server/barcode-routes.js`, by person and barcode, for `pendingAnswerMs` (30 minutes), in memory. After a restart Yes answers 409 "Scan the barcode again".
   - The question carries the answer's id (`offer`, a random UUID), and Yes must send it back. A new scan of the barcode, in another tab say, replaces the held answer and its id. Yes on the older screen then answers 409 "has changed since this screen was shown" and cannot save an answer the person never saw (Open Food Facts resting and USDA answering can give two answers for one number).
   - Yes never replaces a row the person already has. Saving their own numbers by any route drops the answer held for that barcode (`saveOwnProduct`, the one place an own row is saved).
   - `/keep` answers 409 "You already have your own numbers for this barcode, so nothing was changed" when they have one, as after Yes on a second tab or a label saved after No.
@@ -295,7 +297,7 @@ Scanning a barcode, a store's own numbers, reading a label, the outside food dat
 - **Where rows live.** Open Food Facts' shared rows are in `off_products` (barcode as the key, the same numbers as `products`, no person and no `source` on them).
   - People's own rows are in `products`: label reads, corrections, and answers kept for a store's own number.
   - USDA's shared rows stay in `products` with a NULL `user_id`, because USDA's data is public domain (CC0) and the decision is about Open Food Facts.
-  - `catalogueProduct` in `server/app.js` reads `off_products` first, then the shared row in `products`. That row is USDA's, or Open Food Facts' cached there by the code from before this, which cannot see `off_products`.
+  - `catalogueProduct` in `server/barcode-routes.js` reads `off_products` first, then the shared row in `products`. That row is USDA's, or Open Food Facts' cached there by the code from before this, which cannot see `off_products`.
   - That older code runs beside this during every deploy (two processes overlap, see `docs/accounts-and-sign-in.md`) and alone after a rollback, and its row is read until the next start moves it. Were it not read, a USDA answer for its barcode would fail on `products_barcode_user`, and every scan of it would answer 500 until that start.
   - A lookup caches into one table or the other by the answer's source, only when neither has the barcode yet (read and written with nothing awaited between).
   - Another process can still write between the two, so the insert gives way to a row already there (`ON CONFLICT DO NOTHING`), and the row read after it is the one served.

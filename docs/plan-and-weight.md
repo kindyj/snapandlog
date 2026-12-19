@@ -2,7 +2,7 @@
 
 The calorie goal and the calculated plan, the weight log and its averages, the projected clothing sizes, and the suggested goal weights.
 
-The routes are in `server/plan-weight-routes.js` (`registerPlanWeight`), and the arithmetic in `server/plan.js`.
+The routes are in `server/plan-weight-routes.js` (`registerPlanWeight`), apart from `GET /api/days/:day`, which is in `server/app.js`, and the arithmetic in `server/plan.js`.
 
 ## The goal and the plan
 

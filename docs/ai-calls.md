@@ -313,7 +313,7 @@ The rules are Josh's, on #65; what #65 did not say was chosen as the smallest sa
   - Each is only kept between 0 and 100,000 kcal or 10,000 g, more than the largest serving could hold.
   - Left as read, a misread pair is impossible per 100 g, and the label form refuses it (`per100Problem` in `public/app.js`) until the person corrects it; a number cut to its ceiling is impossible for every serving the app accepts, so that is refused too.
 - A food with no name becomes "Unnamed food", because the editor drops a nameless food, calories and all, on save. A label or lookup with no product name is left empty for the person to type.
-- The limits on what is saved are copies of those in `Meal`, `Item` and `ProductEdit` in `server/app.js`. `test/analyze.test.js` saves replies that reach every one of them through those routes (17 limits when counted on 2026-12-01), so lowering one in `app.js` alone fails it.
+- The limits on what is saved are copies of those in `Meal` and `Item` in `server/app.js` and `ProductEdit` in `server/barcode-routes.js`. `test/analyze.test.js` saves replies that reach every one of them through those routes (17 limits when counted on 2026-12-01), so lowering one there alone fails it.
 - Do not `.describe()` the estimate's `items` array: zod then sends the item schema as a `$ref` instead of inline.
 
 ## What is recorded

@@ -83,7 +83,7 @@ The iPhone app is native Swift (SwiftUI), built with no Mac (Josh, 2026-12-06, #
   | `ProductInfo.productName`, `sourceText`, `creditParts`, `creditSource`, `credit`, `per100Problem`, `productProblem` | the same names; `credit` is what `foodCredit` draws |
   | `ProductInfo.per100Line` | the "Per 100 g" line of `viewProduct` and `viewQuestion` |
   | `JS.toFixed` | `Number.prototype.toFixed` |
-  | `JS.min`, `JS.max` (in `JavaScriptMath.swift`) | `Math.min`, `Math.max`, which give NaN when either is NaN and put -0 below +0; Swift's `min` and `max` do neither |
+  | `JS.mathMin`, `JS.mathMax` (in `JavaScriptMath.swift`) | `Math.min`, `Math.max`, which give NaN when either is NaN and put -0 below +0; Swift's `min` and `max` do neither |
   | `UseUp.split`, `UseUp.typed` | `useUpSplit`, `useUpTyped` |
   | `UseUp.Several` (`answer`, `type`, `leave`, `keep`, `slide`, `sliderAt`) | `useUpAnswer`, `useUpSettle`, `useUpType`, `useUpLeave`, `useUpKeep`, `useUpSlide`, `useUpSliderAt` |
   | `UseUp.Several` (`shown`, `items`, `hint`, `slider`, `gramsLabel`, `keepLabel`), `UseUp.One` (`answer`, `ofName`, `detail`, `canAdd`, `items`, `title`), and the words | what `viewFinish`'s `refresh` draws and its Add saves, for several foods and for one |
@@ -622,7 +622,7 @@ Choosing, taking, shrinking and loading meal photos (F5 of #31). Today and the m
 
 C2a of #31: the arithmetic and the words of the page's "Use up what's left" (`useUpSplit`, the pins block and `viewFinish` in `public/app.js`; what the page does is in `docs/meals-photos-export.md`, "Use up the N left"). Core only. The screen, and the lookup, recent lookups, barcode and label that fill it, are C2b's.
 
-- **Where it is:** `UseUp.swift` (`UseUp.split`, `UseUp.typed`), `UseUpScreen.swift` (`UseUp.Several`, `UseUp.One`, `UseUp.offered`, `UseUp.button`, the words), `JavaScriptMath.swift` (`JS.min`, `JS.max`). Tested on Linux in `UseUpTests.swift` (the cases of `test/analyze.test.js`, and the walks of `test/use-up-page.test.js` driven a key at a time) and `UseUpDigestTests.swift`.
+- **Where it is:** `UseUp.swift` (`UseUp.split`, `UseUp.typed`), `UseUpScreen.swift` (`UseUp.Several`, `UseUp.One`, `UseUp.offered`, `UseUp.button`, the words), `JavaScriptMath.swift` (`JS.mathMin`, `JS.mathMax`). Tested on Linux in `UseUpTests.swift` (the cases of `test/analyze.test.js`, and the walks of `test/use-up-page.test.js` driven a key at a time) and `UseUpDigestTests.swift`.
 - **Proved against the page by digests:** `Scripts/use-up-digests.mjs` runs the page's own `useUpSplit` and pins block on seeded inputs: the six seeded tests of `test/analyze.test.js` (which check only that each answer keeps the rules), odd inputs (zeros of both signs, NaN, infinities, pins out of range), and walks over two to four foods. It writes out every answer, the unrounded grams and the weights and pins after each step included, and prints a digest per block for the Swift test to pin. So a port that adds the same numbers in another order fails. Run it after a change to the page's split or pins.
 - **How the screen uses it:**
   - Today offers the button when `UseUp.offered(left:)` is not nil, worded `UseUp.button(left:)` with the number written with grouping. "Calories to use" starts as `JS.string` of that number.

@@ -780,10 +780,10 @@ private let bananaYogurtGranola = [
 
 @Test func zerosOfBothSignsComeOutAsThePagesDo() throws {
     // Math.min and Math.max order -0 below +0 and pass NaN on, where Swift's min and max do neither.
-    #expect(JS.min(-0.0, 0).sign == .minus && JS.min(0, -0.0).sign == .minus)
-    #expect(JS.max(-0.0, 0).sign == .plus && JS.max(0, -0.0).sign == .plus)
-    #expect(JS.min(.nan, 1).isNaN && JS.min(1, .nan).isNaN && JS.max(.nan, 1).isNaN && JS.max(1, .nan).isNaN)
-    #expect(JS.min(-.infinity, 0) == -.infinity && JS.min(1, 2) == 1 && JS.max(1, 2) == 2)
+    #expect(JS.mathMin(-0.0, 0).sign == .minus && JS.mathMin(0, -0.0).sign == .minus)
+    #expect(JS.mathMax(-0.0, 0).sign == .plus && JS.mathMax(0, -0.0).sign == .plus)
+    #expect(JS.mathMin(.nan, 1).isNaN && JS.mathMin(1, .nan).isNaN && JS.mathMax(.nan, 1).isNaN && JS.mathMax(1, .nan).isNaN)
+    #expect(JS.mathMin(-.infinity, 0) == -.infinity && JS.mathMin(1, 2) == 1 && JS.mathMax(1, 2) == 2)
     // A pin typed as "-0" with "-0" to use: the pin's grams stay -0, the unused calories are +0.
     let typedZero = try #require(UseUp.typed("-0"))
     #expect(typedZero.sign == .minus)

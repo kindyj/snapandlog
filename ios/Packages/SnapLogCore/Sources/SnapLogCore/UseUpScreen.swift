@@ -125,7 +125,7 @@ extension UseUp {
         public mutating func leave(kcalToUse: String) {
             guard let i = typing else { return }
             if let r = answer(kcalToUse: kcalToUse), let pin = pins[i] {
-                pins[i] = JS.min(pin.rounded(.down), r.rows[i].grams)
+                pins[i] = JS.mathMin(pin.rounded(.down), r.rows[i].grams)
             }
             typing = nil
         }
@@ -147,7 +147,7 @@ extension UseUp {
         /// weight. Every food held is let go and the weights become the split, so a position gives the
         /// grams it always did. A value that is not finite is the middle.
         public mutating func slide(to v: Double) {
-            let at = v.isFinite ? JS.min(1000, JS.max(0, JS.round(v))) : 500
+            let at = v.isFinite ? JS.mathMin(1000, JS.mathMax(0, JS.round(v))) : 500
             pins = [:]
             typing = nil
             weights = [1000 - at, at]

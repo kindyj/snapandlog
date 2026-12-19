@@ -78,7 +78,7 @@ public enum UseUp {
     /// calories that is not pinned keeps its weight as grams once anything is pinned. Nil when no
     /// calories can be counted (nothing pinned, and no food with calories and a weight).
     public static func split(_ foods: [SplitFood], weights: [Double], kcalToUse: String, pins: [Pin] = []) -> Answer? {
-        let budget = JS.min(Numbers.num(kcalToUse), mostPerFood)
+        let budget = JS.mathMin(Numbers.num(kcalToUse), mostPerFood)
         let perGram = foods.map { Numbers.num($0.perGram) }
         var w = foods.indices.map { Numbers.num($0 < weights.count ? weights[$0] : nil) }
         if !w.contains(where: { $0 > 0 }) { w = w.map { _ in 1 } }
@@ -86,13 +86,13 @@ public enum UseUp {
         var typing = -1
         for p in pins {
             guard p.index >= 0 && p.index < foods.count else { continue }
-            let g = JS.min(Numbers.num(p.grams).rounded(.down), mostPerFood)
-            held.set(p.index, perGram[p.index] > 0 ? JS.min(g, (budget / perGram[p.index]).rounded(.down)) : g)
+            let g = JS.mathMin(Numbers.num(p.grams).rounded(.down), mostPerFood)
+            held.set(p.index, perGram[p.index] > 0 ? JS.mathMin(g, (budget / perGram[p.index]).rounded(.down)) : g)
             if p.typing { typing = p.index }
         }
         if typing >= 0 && perGram[typing] > 0, let typed = held[typing] {
-            let room = JS.max(0, budget - held.kcal(perGram, skipping: typing))
-            held.set(typing, JS.min(typed, (room / perGram[typing]).rounded(.down)))
+            let room = JS.mathMax(0, budget - held.kcal(perGram, skipping: typing))
+            held.set(typing, JS.mathMin(typed, (room / perGram[typing]).rounded(.down)))
         }
         if held.kcal(perGram) > budget {
             let scale = budget / held.kcal(perGram)
@@ -102,7 +102,7 @@ public enum UseUp {
         let exact: [Double]
         if !held.isEmpty {
             let free = foods.indices.filter { held[$0] == nil && perGram[$0] > 0 }
-            let rest = JS.max(0, budget - held.kcal(perGram))
+            let rest = JS.mathMax(0, budget - held.kcal(perGram))
             var denom = free.reduce(0.0) { $0 + w[$1] * perGram[$1] }
             let equal = !(denom > 0) // the foods left to refill all weigh nothing: share equally
             if equal { denom = free.reduce(0.0) { $0 + perGram[$1] } }
@@ -117,7 +117,7 @@ public enum UseUp {
             exact = w.map { budget * $0 / denom }
         }
 
-        let grams = exact.map { $0.isFinite ? JS.min($0.rounded(.down), mostPerFood) : 0 }
+        let grams = exact.map { $0.isFinite ? JS.mathMin($0.rounded(.down), mostPerFood) : 0 }
         let exactKcal = grams.indices.map { grams[$0] * perGram[$0] }
         var calories = exactKcal.map(JS.round)
         // Rounding each food's calories to the nearest could add up to more than was left (two foods at
@@ -134,7 +134,7 @@ public enum UseUp {
             calories[at] -= 1
             over -= 1
         }
-        func most(_ n: Double, _ i: Int) -> Double { JS.min(Numbers.round1(n * grams[i] / 100), mostMacro) }
+        func most(_ n: Double, _ i: Int) -> Double { JS.mathMin(Numbers.round1(n * grams[i] / 100), mostMacro) }
         let rows = grams.indices.map { i in
             Row(
                 grams: grams[i], calories: calories[i],
@@ -143,7 +143,7 @@ public enum UseUp {
         }
         func sum(_ key: KeyPath<Row, Double>) -> Double { rows.reduce(0) { $0 + $1[keyPath: key] } }
         let total = sum(\.calories)
-        let unused = JS.max(0, limit - total)
+        let unused = JS.mathMax(0, limit - total)
         let refilled = perGram.indices.filter { perGram[$0] > 0 && held[$0] == nil }.map { perGram[$0] }
         let noise = refilled.isEmpty ? 0 : refilled.reduce(0, +) + 0.5 * Double(refilled.count) + 1
         return Answer(

@@ -40,6 +40,10 @@ final class AppModel {
     /// What the sign-in screen says once the account was deleted (`AccountDeletion.goodbye`), until the
     /// next account begins, as the website's notice after a deletion.
     private(set) var goodbye: String?
+    /// What Today says once an account made with an email address begins: where the link went, or that
+    /// it could not be sent (`PasswordSignUpForm.notice`), as the page's `state.notice` after its sign-up.
+    /// Today takes it once (`takeStartNotice`).
+    private(set) var startNotice: String?
     @ObservationIgnored private var started = false
 
     /// `photoFolder` is where the photos are kept on disk; a test gives a folder of its own.
@@ -70,6 +74,28 @@ final class AppModel {
         signInNote = nil
         let user = try await api.signIn(name: name, password: password)
         begin(user)
+    }
+
+    /// Makes an account with a name and password (POST /api/register, #31 A1) and signs it in, as
+    /// `signIn` signs one in; when an address was given, Today then says where its link went. Throws what
+    /// the client throws, for the sign-up form (`PasswordSignUpRefusal`).
+    func signUp(_ body: PasswordSignUpBody) async throws {
+        signInNote = nil
+        let answer = try await api.signUp(body)
+        begin(answer.user)
+        startNotice = PasswordSignUpForm.notice(after: answer, sent: body)
+    }
+
+    /// What Today says when it first shows after a sign-up (`startNotice`), given once.
+    func takeStartNotice() -> String? {
+        defer { startNotice = nil }
+        return startNotice
+    }
+
+    /// Switching between signing in, making an account and "Forgot password?" clears what the screen
+    /// said, as the page's `state.error = ""` does: "Please sign in." too.
+    func clearSignInNote() {
+        signInNote = nil
     }
 
     /// Sign in with Apple's sign-in (POST /api/apple/signin): an account here with this Apple account is
@@ -172,6 +198,7 @@ final class AppModel {
     /// data a later screen keeps beyond its own view (a cache, a draft) is cleared here too.
     private func forgetAccount(keepingPhotos: Bool = false) {
         user = nil
+        startNotice = nil
         // At once: a photo asked for before this is kept nowhere, and memory and disk are emptied.
         if !keepingPhotos { photos.clear() }
     }

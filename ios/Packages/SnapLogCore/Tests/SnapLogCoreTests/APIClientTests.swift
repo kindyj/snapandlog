@@ -653,6 +653,70 @@ private func sentBody(_ request: URLRequest) -> String? {
     #expect(await server.sent.map { $0.url?.path } == ["/api/apple/signup", "/api/apple/signup"])
 }
 
+// ---- making an account with a password, and "Forgot password?" (#31, A1)
+
+@Test func aPasswordSignUpKeepsItsTokenAsASignInDoesAndARefusalKeepsNothing() async throws {
+    let server = FakeServer([
+        .status(409, ServerAnswers.registerOldConsent), .status(201, ServerAnswers.registerMadeWithEmail), .status(200, ServerAnswers.me),
+    ])
+    let store = MemoryTokenStore()
+    let events = Events()
+    let api = await client(server, store, events: events)
+    let body = PasswordSignUpBody(
+        name: "Sam", password: "longenough", adult: true, healthConsent: true, consentVersion: "2026-12-06",
+        familyCode: "pancakes", email: "sam@example.com"
+    )
+
+    let old = await #expect(throws: APIError.self) { try await api.signUp(body) }
+    #expect(old?.kind == .conflict)
+    #expect(await !api.isSignedIn)
+    #expect(store.saves == 0)
+    let made = try await api.signUp(body)
+    #expect(made.user.name == "Sam")
+    #expect(made.emailSent == true)
+    #expect(await api.isSignedIn)
+    // Kept in the store, so the next launch is still signed in.
+    #expect(store.token == ServerAnswers.token)
+    _ = try await api.me()
+    #expect(await events.seen.isEmpty)
+
+    let sent = await server.sent
+    #expect(sent.map { $0.url?.path } == ["/api/register", "/api/register", "/api/me"])
+    #expect(sent.map(\.httpMethod) == ["POST", "POST", "GET"])
+    #expect(sent.map(bearer) == [nil, nil, "Bearer \(ServerAnswers.token)"])
+    #expect(sent[1].value(forHTTPHeaderField: "Content-Type") == "application/json")
+    #expect(sent[1].value(forHTTPHeaderField: "Snaplog-App-Version") == "1.0")
+    #expect(sentBody(sent[1]) ==
+        #"{"adult":true,"consent_version":"2026-12-06","email":"sam@example.com","familyCode":"pancakes","health_consent":true,"name":"Sam","password":"longenough"}"#)
+}
+
+@Test func aPasswordSignUpWithNoAddressSaysNothingOfALink() async throws {
+    let server = FakeServer([.status(201, ServerAnswers.registerMade), .status(201, ServerAnswers.registerMadeLinkNotSent)])
+    let api = await client(server, MemoryTokenStore())
+    let body = PasswordSignUpBody(
+        name: "Pat", password: "longenough", adult: true, healthConsent: true, consentVersion: "2026-12-06", familyCode: nil, email: nil
+    )
+    #expect(try await api.signUp(body).emailSent == nil)
+    #expect(try await api.signUp(body).emailSent == false)
+}
+
+@Test func forgotPasswordAsksSignedOutAndAnAnswerWithoutATokenKeepsNothing() async throws {
+    let server = FakeServer([.status(429, ServerAnswers.forgotTooMany), .status(200, ServerAnswers.forgotTaken)])
+    let store = MemoryTokenStore()
+    let api = await client(server, store)
+    let ask = try APIRequest.post("/api/password/forgot", json: ForgotPassword.body(" sam@example.com "))
+
+    let tooMany = await #expect(throws: APIError.self) { try await api.send(ask) }
+    #expect(tooMany?.kind == .tooMany)
+    try await api.send(ask)
+    #expect(await !api.isSignedIn)
+    #expect(store.saves == 0)
+    let sent = await server.sent
+    #expect(sent.map { $0.url?.path } == ["/api/password/forgot", "/api/password/forgot"])
+    #expect(sent.map(bearer) == [nil, nil])
+    #expect(sent.map(sentBody) == [#"{"email":"sam@example.com"}"#, #"{"email":"sam@example.com"}"#])
+}
+
 @Test func deletingTheAccountLetsGoOfTheTokenAndTellsTheServerNothingMore() async throws {
     let server = FakeServer([.status(200, ServerAnswers.deleted), .status(200, ServerAnswers.configApple)])
     let store = MemoryTokenStore(ServerAnswers.token)

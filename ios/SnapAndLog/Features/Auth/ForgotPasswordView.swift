@@ -1,0 +1,108 @@
+import SnapLogCore
+import SwiftUI
+
+/// "Forgot password" (#31, A1): `viewForgot` in public/app.js, with its words. An email address, and
+/// "Email me a link", which asks POST /api/password/forgot to email a link to choose a new password; the
+/// link opens the website, where the new password is chosen. The answer is the same whether or not the
+/// address is on an account, so the screen says what happens if it is.
+///
+/// Shown from sign-in's "Forgot password?", only while the server can send email (`Config.mail`). What
+/// is typed goes with the screen, as the page empties `state.forgot` on "Back to sign-in".
+struct ForgotPasswordView: View {
+    @Environment(AppModel.self) private var model
+    /// Sign in with Apple is on (`Config.apple`): the line under the form names it.
+    private let apple: Bool
+    private let back: () -> Void
+    @State private var email = ""
+    /// The address the link was asked for, once the server has taken the ask.
+    @State private var sent: String?
+    @State private var error: String?
+    @State private var busy = false
+    @FocusState private var focused: Bool
+
+    init(apple: Bool, back: @escaping () -> Void) {
+        self.apple = apple
+        self.back = back
+    }
+
+    var body: some View {
+        Page {
+            ScreenTitle(ForgotPassword.title)
+            if let sent {
+                Card {
+                    Text(verbatim: ForgotPassword.sent(to: sent))
+                        .foregroundStyle(Theme.brand)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("forgot-sent")
+                }
+            } else {
+                Card {
+                    Text(verbatim: ForgotPassword.intro)
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    LabelledField(label: "Email address") {
+                        TextField("Email address", text: address, prompt: Text(""))
+                            .accessibilityLabel("Email address")
+                            .accessibilityIdentifier("forgot-email")
+                            .textContentType(.emailAddress)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.send)
+                            .focused($focused)
+                            .onSubmit { ask() }
+                    }
+                    if let error {
+                        ErrorLine(error)
+                    }
+                    PrimaryButton("Email me a link") { ask() }
+                }
+            }
+            Text(verbatim: ForgotPassword.noPassword(apple: apple))
+                .font(.footnote)
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            LinkButton("Back to sign-in") { back() }
+        }
+        .overlay {
+            if busy {
+                BusyOverlay("Sending…")
+            }
+        }
+    }
+
+    /// The address as typed, kept to the page's `maxlength` (`EmailField.limited`).
+    private var address: Binding<String> {
+        Binding(get: { email }, set: { email = EmailField.limited($0) })
+    }
+
+    private func ask() {
+        guard !busy else { return }
+        // As Safari holds the page's form back: nothing typed puts the cursor in the field, and what is
+        // not an address says so in Safari's words.
+        switch ForgotPassword.hold(email) {
+        case .empty?:
+            focused = true
+            return
+        case .say(let words, _)?:
+            error = words
+            focused = true
+            return
+        case nil:
+            break
+        }
+        busy = true
+        error = nil
+        focused = false
+        let body = ForgotPassword.body(email)
+        Task {
+            do {
+                try await model.api.forgotPassword(body)
+                sent = body.email
+            } catch {
+                if let message = APIError.message(for: error) { self.error = message }
+            }
+            busy = false
+        }
+    }
+}

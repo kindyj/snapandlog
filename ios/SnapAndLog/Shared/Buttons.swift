@@ -79,3 +79,22 @@ struct DangerButton: View {
         .opacity(isEnabled ? 1 : 0.5)
     }
 }
+
+/// An action in words alone: `button.link` in public/style.css, in the brand colour, the whole width of
+/// its column and at least 44 points tall, so it is easy to tap.
+struct LinkButton: View {
+    private let title: String
+    private let action: () -> Void
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button(title, action: action)
+            .foregroundStyle(Theme.brand)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 44)
+    }
+}

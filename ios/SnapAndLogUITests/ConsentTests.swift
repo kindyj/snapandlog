@@ -2,7 +2,7 @@ import XCTest
 
 /// "Before you go on" (issue #335) for an account that signs in only with Apple, which cannot sign in on
 /// the website and so can agree only here, on the real server's answers kept in Fixtures/consent-answers
-/// (and the config in Fixtures/apple-answers).
+/// (the config in Fixtures/apple-answers, and Settings' AI estimates in Fixtures/settings-answers).
 final class ConsentTests: ScreenshotTestCase {
     private let answers = "consent-answers"
     private let token = "a-made-up-token-for-the-ui-tests"
@@ -13,7 +13,7 @@ final class ConsentTests: ScreenshotTestCase {
     /// unticked; then agreed, and on to Today.
     @MainActor
     func testAnAppleAccountAgreesInTheAppAndGoesOnToToday() throws {
-        let server = try startServer(answers)
+        let server = try startServer(answers, "settings-answers")
         let today = TodayTests.day(0)
         let busy = StubAnswer.json(#"{"error":"The server is busy. Try again in a few seconds."}"#, status: 503)
         server.answer("GET", "/api/me", try .fixture("me-needs-consent.json", scenario: answers))
@@ -65,10 +65,14 @@ final class ConsentTests: ScreenshotTestCase {
         app.tabBars.buttons["Today"].tap()
         XCTAssertTrue(consent.waitForExistence(timeout: 10), "back on Today, Before you go on is not shown")
         pause(1)
-        // Apple does not document whether a tab's state is kept while another is shown: kept, the words
-        // are not asked for again; made anew, they are asked once more. Nothing else is asked.
+        // Settings asks for its AI estimates. Apple does not document whether a tab's state is kept while
+        // another is shown: kept, the words are not asked for again; made anew, they are asked once more.
+        // Nothing else is asked.
         let duringSettings = Array(sent(server).dropFirst(beforeSettings))
-        XCTAssertTrue(duringSettings == [] || duringSettings == ["GET /api/config 200"], "the visit to Settings asked for \(duringSettings)")
+        XCTAssertTrue(
+            duringSettings == ["GET /api/usage 200"] || duringSettings == ["GET /api/usage 200", "GET /api/config 200"],
+            "the visit to Settings asked for \(duringSettings)"
+        )
 
         // Neither box: the server's words for the first.
         agree(app)

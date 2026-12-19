@@ -264,7 +264,7 @@ I will put back one of Azure's hourly copies only as a last resort, when no dail
 - **Use the app without the AI:** you can log by barcode, by typing the numbers, or by logging a past meal again. The app sends nothing you type or photograph to Anthropic unless you ask the AI for something. The one request made without your asking is the serving-size guess for a scanned product, described under "Anthropic" above.
 - **Ask me anything else:** write to privacy@snapandlog.com. I answer within 45 days.
 
-The iPhone app can sign you out, link a Google account to yours and unlink it, and delete your account: an account with a password confirms with it, and one with no password by signing in again with Apple, or with Google if it has no Apple account linked. To download your data or sign out everywhere, use Settings on the website, snapandlog.com. An account that signs in only with Apple cannot be used on the website: write to me for a copy of its data, or to sign it out everywhere.
+The iPhone app can sign you out, sign you out everywhere, link a Google account to yours and unlink it, and delete your account: an account with a password confirms with it, and one with no password by signing in again with Apple, or with Google if it has no Apple account linked. To download your data, use Settings on the website, snapandlog.com. An account that signs in only with Apple cannot be used on the website: write to me for a copy of its data.
 
 You have these rights wherever you live. The [Consumer Health Data Privacy Policy](/health-data) says how to make a request about your health data, and how to appeal if I turn one down.
 

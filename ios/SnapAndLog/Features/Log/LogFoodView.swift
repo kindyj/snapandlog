@@ -87,7 +87,7 @@ struct LogFoodView: View {
             case .needsEmail:
                 notice(LogFood.lockedNotice(mail: config?.mail ?? false, google: config?.google ?? false), loaded: config != nil)
             case .out(let allowance):
-                notice(LogFood.outNotice(allowance, when: Self.localWhen), loaded: true)
+                notice(LogFood.outNotice(allowance, when: localWhen), loaded: true)
             case .estimate:
                 photoSection
                 wordsCard
@@ -407,11 +407,6 @@ struct LogFoodView: View {
     private func loadConfig() async {
         guard case .needsEmail = offer, config == nil else { return }
         config = try? await model.api.config()
-    }
-
-    /// `localWhen`: "December 31 at 7:00 PM", as the phone writes a long month, the day and the time.
-    private static func localWhen(_ date: Date) -> String {
-        date.formatted(.dateTime.month(.wide).day().hour().minute())
     }
 }
 

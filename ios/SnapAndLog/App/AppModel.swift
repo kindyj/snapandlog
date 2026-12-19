@@ -164,6 +164,18 @@ final class AppModel {
         phase = .signedOut
     }
 
+    /// Ends every session of the account, this phone's too (POST /api/logout/all, `SignOutEverywhere`).
+    /// Once the server says they are ended, the client has let go of the token, and everything here is
+    /// forgotten, the photos on disk too, as at a sign-out. Throws what the client throws, and then
+    /// nothing changes: the phone stays signed in, as the website does, as the other sessions may not
+    /// have ended either.
+    func signOutEverywhere() async throws {
+        try await api.signOutEverywhere()
+        forgetAccount()
+        signInNote = nil
+        phase = .signedOut
+    }
+
     /// Asks the server for the person again (GET /api/me), as after a refusal that says the account is not
     /// as the app last saw it.
     func refreshUser() async throws {

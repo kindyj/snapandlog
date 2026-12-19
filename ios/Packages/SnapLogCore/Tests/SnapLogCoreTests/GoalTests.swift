@@ -468,7 +468,7 @@ private func patForm() throws -> GoalForm {
     // The pace the server worked out for a date, said once the card starts again from its answer.
     let byDate = try decode(UserAnswer.self, ServerAnswers.goalKimByDate).user
     #expect(form(byDate).paceLine(user: byDate) == "That works out to losing 0.5% of your weight a week.")
-    // The day's goal follows the account's, so Today asks for the day again after a change.
+    // The day's goal follows the account's: Today shows the new one once it asks for the day again.
     #expect(try decode(DayAnswer.self, ServerAnswers.goalDayBefore).calorieGoal == 2000)
     #expect(try decode(DayAnswer.self, ServerAnswers.goalDayAfter).calorieGoal == 1800)
 }
@@ -482,19 +482,6 @@ private func patForm() throws -> GoalForm {
         let error = try #require(APIError.from(status: 400, body: Data(body.utf8), retryAfter: nil))
         #expect(APIError.message(for: error) == words)
     }
-}
-
-@Test func theDaysGoalsChangeWithTheGoalOnly() throws {
-    let sam = try decode(UserAnswer.self, ServerAnswers.goalSam).user
-    #expect(GoalSettings(sam) == GoalSettings(try decode(UserAnswer.self, ServerAnswers.goalSam).user))
-    #expect(GoalSettings(sam) != GoalSettings(try decode(UserAnswer.self, ServerAnswers.goalSamFixed1800).user))
-    let kim = try decode(UserAnswer.self, ServerAnswers.goalKimPlan).user
-    #expect(GoalSettings(kim) != GoalSettings(try decode(UserAnswer.self, ServerAnswers.goalKimByDate).user))
-    let fixed = try decode(UserAnswer.self, ServerAnswers.goalKimFixed1900).user
-    #expect(GoalSettings(fixed) != GoalSettings(try decode(UserAnswer.self, ServerAnswers.goalKimPlanEnded).user))
-    // A new name changes no goal.
-    #expect(GoalSettings(sam) == GoalSettings(try account(["name": "Sammy"])))
-    #expect(GoalSettings(sam) != GoalSettings(try account(["protein_goal_g": 120])))
 }
 
 private extension GoalForm.Check {

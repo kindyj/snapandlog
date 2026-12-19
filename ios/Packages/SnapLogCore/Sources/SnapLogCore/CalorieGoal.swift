@@ -343,35 +343,6 @@ public struct GoalWeightSuggestion: Equatable, Sendable {
     public var fatWords: String { "\(fat)% body fat" }
 }
 
-/// What a day's goals in GET /api/days/:day are worked out from: the fixed goal, the plan and the protein
-/// goal of the account. When the goal card saves, the page forgets the day it holds (`state.dayData =
-/// null`); the app's Today asks for its day again when these have changed since it last did.
-public struct GoalSettings: Equatable, Sendable {
-    let calorieGoal: Int
-    let sex: String?
-    let birthDate: String?
-    let heightIn: Double?
-    let activity: Double?
-    let pacePct: Double?
-    let goalWeightLb: Double?
-    let proteinGoalG: Int?
-    let goalDay: String?
-    let planStartDay: String?
-
-    public init(_ user: User) {
-        calorieGoal = user.calorieGoal
-        sex = user.sex
-        birthDate = user.birthDate
-        heightIn = user.heightIn
-        activity = user.activity
-        pacePct = user.pacePct
-        goalWeightLb = user.goalWeightLb
-        proteinGoalG = user.proteinGoalG
-        goalDay = user.goalDay
-        planStartDay = user.planStartDay
-    }
-}
-
 extension NumberField {
     /// What the page's number field gives as its `value` for what is typed: WebKit's sanitized value, the
     /// text made standard as Safari makes it (`fromVisible`), or "" when that is not a number. The app's

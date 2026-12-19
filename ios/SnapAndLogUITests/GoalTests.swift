@@ -55,7 +55,7 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertEqual(body(put)["calorie_goal"] as? Double, 1800)
         XCTAssertEqual(put?.header("Authorization"), "Bearer \(token)")
 
-        // Today asks for its day again, for the day's goal.
+        // Today asks for its day again each time its tab appears (`.task(id: day)`), with the day's goal.
         app.tabBars.buttons["Today"].tap()
         let newGoal = app.staticTexts["1,800 left of 1,800"].waitForExistence(timeout: 10)
         snap("today-goal-changed")
@@ -71,11 +71,11 @@ final class GoalTests: ScreenshotTestCase {
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(waitFor { calories.exists && calories.value as? String == "1800" }, "the card did not start again: \(String(describing: calories.value))")
 
-        // Today asked again only when the goal had changed.
-        XCTAssertEqual(sent(server), [
-            "GET /api/me 200", "GET /api/days/\(today) 200",
-            "PUT /api/me 200", "GET /api/days/\(today) 200",
-        ])
+        // After the save, only the day was asked for: once each time Today's tab appeared (seen in the
+        // simulator; Apple does not document when a tab's view appears again, so how often is not counted).
+        let asked = sent(server)
+        XCTAssertEqual(Array(asked.prefix(3)), ["GET /api/me 200", "GET /api/days/\(today) 200", "PUT /api/me 200"])
+        XCTAssertEqual(Set(asked.dropFirst(3)), ["GET /api/days/\(today) 200"], "Today did not ask for its day again, or something else was sent")
     }
 
     /// The calculated plan from nothing: each empty field in turn is where Save takes the person (the sex
@@ -99,7 +99,8 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertFalse(app.textFields["goal-calories"].exists)
         let intro = "The goal is what you burn in a day, less what it takes to lose weight at the pace you pick. "
             + "It follows your 7-day average weight, so log your weight on the Weight tab. For adults only."
-        XCTAssertTrue(app.staticTexts[intro].exists)
+        // By its label: a query by text longer than 128 characters throws.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", intro)).firstMatch.exists)
         XCTAssertEqual(app.textFields["goal-weight"].label, "Goal weight (lb, optional)")
         XCTAssertEqual(app.buttons["goal-birth-date"].value as? String, "Choose a day")
         XCTAssertEqual(app.buttons["goal-start-day"].value as? String, Self.written(today))
@@ -320,7 +321,10 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertTrue(app.textFields["goal-calories"].waitForExistence(timeout: 10), "Settings stayed on the plan")
         XCTAssertFalse(goalWeight.exists)
 
-        XCTAssertEqual(sent(server), ["GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/weights?today=\(today) 200"])
+        // Back on Today, its day may be asked for again (not counted).
+        let asked = sent(server)
+        XCTAssertEqual(Array(asked.prefix(3)), ["GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/weights?today=\(today) 200"])
+        XCTAssertTrue(Set(asked.dropFirst(3)).isSubset(of: ["GET /api/days/\(today) 200"]), "something else was sent: \(asked)")
     }
 
     // MARK: Helpers

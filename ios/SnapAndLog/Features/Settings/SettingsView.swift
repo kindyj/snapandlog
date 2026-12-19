@@ -1,6 +1,5 @@
 import SnapLogCore
 import SwiftUI
-import UIKit
 
 /// Settings: who is signed in, the daily calorie goal (`GoalCard`), changing the account's name
 /// (`RenameCard`), signing out, deleting the account (`DeleteAccountCard`), the policies, the
@@ -40,7 +39,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        // A navigation stack for the Done over the keyboard, which the number pads have no key for.
+        // A navigation stack for the Done over the goal card's number pads, which have no key to close them.
         NavigationStack {
             ScrollViewReader { scroller in
                 Page {
@@ -84,13 +83,13 @@ struct SettingsView: View {
             // No navigation bar: `Page` covers the clock with a strip of the page's colour.
             .toolbar(.hidden, for: .navigationBar)
             .toolbar {
+                // Only while the goal card has the cursor: the bar takes every tap across it, and on iOS 26
+                // it is see-through, so over the name's or the password's keyboard (each with its own
+                // return key) it would cover a button beneath it.
                 ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    // Over every keyboard here, the name's too, whose cursor is its card's own: content
-                    // that comes and goes in this bar is reported not to show reliably.
-                    Button("Done") {
-                        goalFocus = nil
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    if goalFocus != nil {
+                        Spacer()
+                        Button("Done") { goalFocus = nil }
                     }
                 }
             }

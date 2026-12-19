@@ -47,9 +47,6 @@ struct TodayView: View {
     @State private var freshness = TodayFreshness()
     /// The day is being loaded again after a return, until it is fresh.
     @State private var reloading = false
-    /// The account's goals as they were when the day shown was asked for: the day's goals are worked out
-    /// from them.
-    @State private var askedWith: GoalSettings?
     /// The tab shown. With an empty `path`, Today's own page is what the person sees. Read when a
     /// waiting tap's answer comes, from state the app sets, rather than kept with `onAppear` and
     /// `onDisappear`: Apple does not document when those are called around tabs and a trip to the
@@ -129,12 +126,6 @@ struct TodayView: View {
         // `go("today")` loads it.
         .onChange(of: path) { before, now in
             if !before.isEmpty, now.isEmpty { Task { await load() } }
-        }
-        // Back on Today after the goal card in Settings changed the goals: the day again, for its goals,
-        // as the page forgets the day it holds when the goal is saved (`state.dayData = null`).
-        .onChange(of: tab) { _, now in
-            guard now == .today, let user = model.user, let askedWith, askedWith != GoalSettings(user) else { return }
-            Task { await load() }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -226,12 +217,10 @@ struct TodayView: View {
     private func load() async -> Bool {
         let asked = day
         let since = freshness.asked
-        let goals = model.user.map(GoalSettings.init)
         do {
             let fresh = try await model.api.day(asked)
             guard asked == day else { return false }
             answer = fresh
-            askedWith = goals
             error = nil
             switch freshness.answered(asked: since, onToday: tab == .today && path.isEmpty) {
             case .open(let id):

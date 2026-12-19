@@ -122,8 +122,9 @@ final class BarcodeTests: ScreenshotTestCase {
         snap("barcode-not-known")
         XCTAssertTrue(notKnown, "a barcode nobody knows did not lead to New product")
         XCTAssertTrue(text(app, "No food database knows barcode 4006381333931. Photograph its nutrition label and the AI will read the numbers. You check them, and they are kept for the next time you scan it.").exists)
-        // No AI use left: said in place of the photos, and the label can still be typed in.
-        XCTAssertTrue(app.staticTexts["AI uses today"].exists, "the account's AI uses were not said")
+        // No AI use left: said in place of the photos (the page's `aiOutNotice`), and the label can still
+        // be typed in.
+        XCTAssertTrue(app.staticTexts["No AI uses left for now"].exists, "the account's AI uses were not said")
         XCTAssertFalse(app.buttons["Read the label with AI"].exists, "the AI is offered with no use left")
         XCTAssertFalse(app.buttons["label-pick-label"].exists, "the photos are offered with no use left")
         XCTAssertTrue(app.buttons["Skip the AI and type the label in myself"].exists)

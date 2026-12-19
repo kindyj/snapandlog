@@ -285,12 +285,14 @@ struct LabelFormView: View {
     }
 
     /// "One serving is" and "measured in" side by side, one under the other at the largest text sizes.
+    /// Side by side, the two boxes are as tall as each other, as on the amount screen: the menu's button is
+    /// taller than a line of text, so each box fills the row's height.
     private var servingRow: some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         return layout {
-            numberField(LabelForm.amountLabel, $form.servingAmount, .servingAmount, id: "label-amount", centred: false)
+            numberField(LabelForm.amountLabel, $form.servingAmount, .servingAmount, id: "label-amount", centred: false, fillsHeight: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             LabelledField(label: LabelForm.unitLabel) {
                 Picker(LabelForm.unitLabel, selection: $form.servingUnit) {
@@ -300,11 +302,12 @@ struct LabelFormView: View {
                 }
                 .pickerStyle(.menu)
                 .tint(Theme.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .accessibilityIdentifier("label-unit")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The four numbers in one serving: four across, as the page's `.nums`, two across at the largest text
@@ -328,10 +331,12 @@ struct LabelFormView: View {
         FormTextField(label, text: text, field: BarcodeView.Field.label(field), focus: focus, id: id, prompt: prompt)
     }
 
-    private func numberField(_ label: String, _ text: Binding<String>, _ field: LabelField, id: String, centred: Bool) -> some View {
+    private func numberField(
+        _ label: String, _ text: Binding<String>, _ field: LabelField, id: String, centred: Bool, fillsHeight: Bool = false
+    ) -> some View {
         FormNumberField(
             label, text: text, selection: Binding(get: { selections[field] }, set: { selections[field] = $0 }),
-            field: BarcodeView.Field.label(field), focus: focus, id: id, centred: centred
+            field: BarcodeView.Field.label(field), focus: focus, id: id, centred: centred, fillsHeight: fillsHeight
         )
     }
 

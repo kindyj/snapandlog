@@ -90,6 +90,44 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.goodbye)
     }
 
+    /// A sign-up is an account beginning: the photos on disk go, as at a sign-in. With an address given,
+    /// Today is told once where its link went; an account that ends first takes the words with it.
+    @MainActor
+    func testSigningUpEmptiesThemAndTodayIsToldOnceWhereTheLinkWent() async throws {
+        let server = AccountStandIn()
+        let place = newFolder()
+        try await anEarlierLaunchFetchedThePhoto(server, place)
+
+        let model = AppModel(api: client(server, KeptToken(outlivesTheLaunch: true)), photoFolder: place)
+        await model.start()
+        let body = PasswordSignUpBody(
+            name: "Sam", password: "longenough", adult: true, healthConsent: true, consentVersion: "2026-12-06",
+            familyCode: "pancakes", email: "sam@example.com"
+        )
+        try await model.signUp(body)
+        XCTAssertEqual(model.phase, .signedIn)
+        XCTAssertEqual(model.user?.email?.address, "sam@example.com")
+        _ = try await model.photos.photo(at: path)
+        let fetched = await server.photos
+        XCTAssertEqual(fetched, 2, "a sign-up is an account beginning: the photo was fetched again")
+
+        let link = "A link is on its way to sam@example.com; it can take a minute or two. Open it within 24 hours to confirm the address. If nothing comes, look in your spam folder."
+        XCTAssertEqual(model.takeStartNotice(), link)
+        XCTAssertNil(model.takeStartNotice(), "Today was told twice")
+
+        // Signed out before Today took it: gone with the account.
+        try await model.signUp(body)
+        await model.signOut()
+        XCTAssertNil(model.takeStartNotice(), "the next account would hear of the last one's link")
+
+        // No address given: nothing to say.
+        try await model.signUp(PasswordSignUpBody(
+            name: "Sam", password: "longenough", adult: true, healthConsent: true, consentVersion: "2026-12-06",
+            familyCode: "pancakes", email: nil
+        ))
+        XCTAssertNil(model.takeStartNotice())
+    }
+
     // MARK: - Helpers
 
     /// On the main actor, as the tests are: a nonisolated async method would take the test case off it.
@@ -113,8 +151,9 @@ final class AppModelTests: XCTestCase {
 }
 
 /// Answers /api/me and /api/login with the server's own answers (ServerAnswers.me and .login in the
-/// package's tests), /api/logout and /api/me/delete/apple with `{ ok: true }`, and anything else with a
-/// photo, which it counts.
+/// package's tests), /api/register with the same account given an address, its link sent (as
+/// ServerAnswers.registerMadeWithEmail), /api/logout and /api/me/delete/apple with `{ ok: true }`, and
+/// anything else with a photo, which it counts.
 private actor AccountStandIn: HTTPTransport {
     private(set) var photos = 0
     private let user = #"{"id":2,"name":"Sam","role":"user","calorie_goal":2000,"sex":null,"birth_date":null,"height_in":null,"activity":null,"pace_pct":null,"goal_weight_lb":null,"protein_goal_g":null,"goal_day":null,"plan_start_day":null,"waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":true,"google":null,"email":null,"health_consent":{"at":"2026-12-08 13:47:35","version":"2026-12-06"},"needs_consent":false,"ai_needs_email":false,"ai":null}"#
@@ -129,6 +168,12 @@ private actor AccountStandIn: HTTPTransport {
             return answer(Data(#"{"user":\#(user)}"#.utf8), type: "application/json")
         case "/api/login":
             return answer(Data(#"{"user":\#(user),"token":"a-made-up-token-for-the-swift-tests-0000000"}"#.utf8), type: "application/json")
+        case "/api/register":
+            let withEmail = user.replacingOccurrences(of: #""email":null"#, with: #""email":{"address":"sam@example.com","confirmed":false}"#)
+            return answer(
+                Data(#"{"user":\#(withEmail),"email_sent":true,"token":"a-made-up-token-for-the-swift-tests-0000000"}"#.utf8),
+                type: "application/json"
+            )
         case "/api/logout", "/api/me/delete/apple":
             return answer(Data(#"{"ok":true}"#.utf8), type: "application/json")
         default:

@@ -16,6 +16,10 @@ enum LaunchSetting {
     /// The codes the camera's stand-in shows, frame by frame: `ScanStandIn.setting` in
     /// ios/SnapAndLog/Features/Barcode/ScanStandIn.swift.
     static let scan = "SNAPLOG_TEST_SCAN"
+    /// Set for every launch: "Create a new account"'s password asks iOS for no strong password
+    /// (`NewPassword.testSetting` in ios/SnapAndLog/Features/Auth/NewPassword.swift). iOS's "Use Strong
+    /// Password?" sheet comes when it chooses, even after the first key, and takes the keys typed meanwhile.
+    static let noStrongPassword = "SNAPLOG_TEST_NO_STRONG_PASSWORD"
 }
 
 /// The base class for a UI test that feeds the app canned answers and keeps named screenshots
@@ -63,6 +67,7 @@ class ScreenshotTestCase: XCTestCase {
         // Always set, "" for signed out: with it set the app keeps its token in memory for this launch
         // and never touches the simulator's Keychain, so one test's sign-in cannot reach the next.
         settings[LaunchSetting.token] = token ?? ""
+        settings[LaunchSetting.noStrongPassword] = "1"
         app.launchEnvironment = settings
         app.launchArguments = arguments
         app.launch()

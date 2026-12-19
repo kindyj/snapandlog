@@ -4,8 +4,10 @@ import Testing
 // The split of "Use up the N left" (#31, C2a) run on seeded inputs and compared with the page's own
 // answers as digests. Scripts/use-up-digests.mjs runs public/app.js's useUpSplit and pins block on the
 // same inputs, built by the same generator in the same order, and prints the page's digests; after a
-// change to the page's split or pins, run it and paste them here. Each line writes out a whole answer,
-// the unrounded grams included, so a port that adds the same numbers in another order fails.
+// change to the page's split or pins, run it and paste them here (test/ios-core-digests.test.js, in
+// npm test, fails until they are). Each line writes out a whole answer, the unrounded grams included,
+// so a port that gives any other number on these inputs fails. A port that adds in another order can
+// still pass where the order gives the same Doubles on these inputs, so the Swift keeps the page's order.
 //
 // The first six sets are the seeded tests of test/analyze.test.js, each with the rules it checks; the
 // last two are the script's own: odd inputs, and walks over two to four foods.
@@ -357,6 +359,8 @@ private func twoFound(_ kcals: [Double], _ weights: [Double] = [60, 40]) -> UseU
     ])
 }
 
+/// The texts go to `UseUp.Several`, which reads each through `Numbers.withPoint` before the page's
+/// functions: "12,5" is 12.5 g here, as the script's walks read it too.
 @Test func walksOverTwoToFourFoodsLeaveThePagesState() {
     let kcals100: [Double] = [0, 52, 100, 200, 400, 540, 588, 884]
     let texts = ["0", "1", "10", "37.9", "50", "100", "450", "5000", "1e6", "", "-5", "abc", "  ", "-0", "0x20", " 60 ", "12,5", "1e-7", "Infinity"]
@@ -394,9 +398,9 @@ private func twoFound(_ kcals: [Double], _ weights: [Double] = [60, 40]) -> UseU
             lines.append("\(state(found)) \(line(found.answer(kcalToUse: budget))) \(s(thumb))")
         }
     }
-    #expect(lines.filter { $0.contains("null") }.count == 419)
+    #expect(lines.filter { $0.contains("null") }.count == 383)
     expectDigests("several", lines, blockSize: 5000, [
-        0x52DA192C, 0x7287D4A6, 0xB082C91A, 0x0931068F, 0xDE3406E9, 0x1DE35842, 0xCD3F748C, 0xC611E3C9, 0xACC55281, 0x429298C0,
-        0x3194CD71, 0x0AA66062,
+        0x5B7AEDF2, 0xABF5C901, 0x9AD56F6E, 0x097A759B, 0xA92C080B, 0x4BCAF590, 0xC429DDC6, 0xC350C56B, 0xA47693BB, 0x5C00FE23,
+        0x0F1B82FD, 0x4E435302,
     ])
 }

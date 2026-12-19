@@ -817,3 +817,31 @@ private let bananaYogurtGranola = [
     // A pin out of range is passed over by the split itself, as the page's is.
     #expect(UseUp.split(pinFoods, weights: [60, 30, 10], kcalToUse: "1000", pins: [pin(3, 100), pin(-1, 5)]) == UseUp.split(pinFoods, weights: [60, 30, 10], kcalToUse: "1000"))
 }
+
+@Test func aLoneCommaTypedIsTheDecimalPointAsInEveryNumberTheAppReads() throws {
+    // The page's own functions, which UseUp.typed and UseUp.split keep, read "12,5" as no number.
+    #expect(UseUp.typed("12,5") == nil)
+    #expect(UseUp.split(pinFoods, weights: [60, 30, 10], kcalToUse: "1000,5")?.calories == 0)
+    // Several reads each text through Numbers.withPoint first: the grams typed and the calories to use.
+    var found = freshFound()
+    found.type(1, "12,5", kcalToUse: "1000")
+    #expect(found.pins == [1: 12.5])
+    #expect(found.answer(kcalToUse: "740,5") == found.answer(kcalToUse: "740.5"))
+    #expect(found.shown(kcalToUse: "740,5") == found.shown(kcalToUse: "740.5"))
+    #expect(found.items(kcalToUse: "740,5") == found.items(kcalToUse: "740.5"))
+    // A comma is never a thousands separator: "1,500" is 1.5, as everywhere in the app.
+    var big = freshFound()
+    big.type(0, "1,500", kcalToUse: "2000")
+    #expect(big.pins == [0: 1.5])
+    // One reads its calories, its grams and the calories to use the same way: a label's 190 kcal in 32,5 g.
+    func label(_ kcal: String, _ grams: String) -> UseUp.One {
+        UseUp.One(name: "Crunchy peanut butter", kcal: kcal, grams: grams, protein: 0, carbs: 0, fat: 0)
+    }
+    let comma = try #require(label("190", "32,5").answer(kcalToUse: "500"))
+    #expect(comma == label("190", "32.5").answer(kcalToUse: "500"))
+    #expect(comma.grams == 85) // 500 kcal at 190 / 32.5 a gram
+    #expect(label("190,5", "32").answer(kcalToUse: "500") == label("190.5", "32").answer(kcalToUse: "500"))
+    #expect(label("190", "32").answer(kcalToUse: "500,5") == label("190", "32").answer(kcalToUse: "500.5"))
+    #expect(label("190", "32,5").canAdd(kcalToUse: "500"))
+    #expect(label("190", "32,5").items(kcalToUse: "500") == label("190", "32.5").items(kcalToUse: "500"))
+}

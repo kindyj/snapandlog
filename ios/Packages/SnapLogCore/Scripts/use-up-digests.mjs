@@ -188,6 +188,16 @@ function oddLines() {
   return lines;
 }
 
+/**
+ * The app's own reading of a number typed (`Numbers.withPoint` in Sources/SnapLogCore/Numbers.swift, not
+ * the page's): a lone comma, with no point, is the decimal point. `UseUp.Several` reads every text through
+ * it before the page's functions see it, so the walks below do the same. The other sets' texts hold no
+ * comma, which it leaves as they are.
+ */
+function withPoint(text) {
+  return text.split(",").length === 2 && !text.includes(".") ? text.replace(",", ".") : text;
+}
+
 /** Walks over two, three and four foods: typing, leaving, Keep, clearing, the budget, and the slider for two. Seed 4343. */
 function severalLines() {
   const KCALS100 = [0, 52, 100, 200, 400, 540, 588, 884];
@@ -202,16 +212,16 @@ function severalLines() {
       kcal: pick(KCALS100), protein: Math.floor(rnd() * 300) / 10, carbs: Math.floor(rnd() * 300) / 10, fat: Math.floor(rnd() * 300) / 10,
     }));
     const found = { foods, weights: Array.from({ length: n }, () => (rnd() < 0.2 ? 0 : rnd())), pins: {}, typing: -1 };
-    let budget = pick(BUDGET_TEXTS);
+    let budget = withPoint(pick(BUDGET_TEXTS));
     let thumb = 500;
     for (let s = 0; s < 12; s++) {
       const op = Math.floor(rnd() * 8);
       const i = Math.floor(rnd() * n);
-      if (op === 0 || op === 1) P.useUpType(found, budget, i, pick(TEXTS));
+      if (op === 0 || op === 1) P.useUpType(found, budget, i, withPoint(pick(TEXTS)));
       else if (op === 2) P.useUpLeave(found, budget);
       else if (op === 3 || op === 4) P.useUpKeep(found, budget, i);
       else if (op === 5) P.useUpType(found, budget, i, "");
-      else if (op === 6) budget = pick(BUDGET_TEXTS);
+      else if (op === 6) budget = withPoint(pick(BUDGET_TEXTS));
       else if (n === 2) P.useUpSlide(found, Math.floor(rnd() * 1001));
       else P.useUpLeave(found, budget);
       thumb = n === 2 ? P.useUpSliderAt(found, budget, thumb) : -1;

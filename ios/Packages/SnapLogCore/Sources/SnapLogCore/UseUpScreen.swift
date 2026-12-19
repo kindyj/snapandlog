@@ -69,8 +69,11 @@ extension UseUp {
     /// Two, three or four foods eaten together, with their split: the page's `found` with `foods`. Each
     /// food has a grams field and Keep; two foods have a slider too. Every change goes through the methods
     /// here, which are the page's handlers' calls; `kcalToUse` is always the text of "Calories to use" as it
-    /// is now. What to draw is `shown(kcalToUse:)`, and what Add saves is `items(kcalToUse:)`: both come
-    /// from `answer(kcalToUse:)`, so what is saved is what is shown, the field left or not.
+    /// is now, as typed. What to draw is `shown(kcalToUse:)`, and what Add saves is `items(kcalToUse:)`:
+    /// both come from `answer(kcalToUse:)`, so what is saved is what is shown, the field left or not.
+    /// Every text is read through `Numbers.withPoint` first, as every number the app reads is, so a lone
+    /// comma is the decimal point ("12,5" is 12.5 g, where the page lets the food go); after that it is
+    /// the page's functions exactly.
     public struct Several: Equatable, Sendable {
         /// The meal's title: the lookup's title, or its name when it has none (`food.title || food.name`).
         public let title: String
@@ -96,7 +99,7 @@ extension UseUp {
             let split = foods.map { SplitFood(perGram: Numbers.num($0.kcal) / 100, protein: $0.protein, carbs: $0.carbs, fat: $0.fat) }
             // Object.entries gives a food index's key in ascending order.
             let held = pins.keys.sorted().map { Pin(index: $0, grams: pins[$0]!, typing: $0 == typing) }
-            return UseUp.split(split, weights: weights, kcalToUse: kcalToUse, pins: held)
+            return UseUp.split(split, weights: weights, kcalToUse: Numbers.withPoint(kcalToUse), pins: held)
         }
 
         /// `useUpSettle`: the weights become what is shown, so a food kept now, or let go later, starts from
@@ -116,7 +119,7 @@ extension UseUp {
         public mutating func type(_ i: Int, _ text: String, kcalToUse: String) {
             guard foods.indices.contains(i) else { return }
             settle(kcalToUse: kcalToUse)
-            pins[i] = UseUp.typed(text)
+            pins[i] = UseUp.typed(Numbers.withPoint(text))
             typing = i
         }
 
@@ -267,13 +270,21 @@ extension UseUp {
 
     /// One food: the page's `found` without `foods`, from a lookup of one food, a barcode, or a label typed
     /// in. Its name, calories and grams are the three fields under the answer, held as typed; the calories
-    /// to use are shared by `useUpSplit` with this one food.
+    /// to use are shared by `useUpSplit` with this one food. What the fields start as depends on where the
+    /// food came from:
+    /// - a lookup of one food (`foundFromLookup`): the lookup's name, its `kcal_per_100g` written by
+    ///   `JS.string`, and "100";
+    /// - a barcode's product (`showProduct` from this screen): the product's name (`productName`), its
+    ///   `kcal_100g` written by `JS.string`, and "100";
+    /// - a label typed in (`fromLabel`, "I have the label, so I will enter its calories"): the text typed in
+    ///   Food, trimmed, and "" and "", so the person types the label's calories and the grams they are in.
+    ///   Never "100" here: a serving's calories would be read as the calories in 100 g.
     public struct One: Equatable, Sendable {
         /// "Food name" (at most 120 characters, `nameMax`).
         public var name: String
-        /// "Calories", as typed: at first the food's calories in `grams`, written by `JS.string`.
+        /// "Calories", as typed: the calories in `grams`.
         public var kcal: String
-        /// "in this many grams", as typed: at first "100".
+        /// "in this many grams", as typed.
         public var grams: String
         /// Grams of each macro in 100 g: the lookup's or the product's, 0 from a label typed in.
         public let protein: Double
@@ -301,10 +312,13 @@ extension UseUp {
         }
 
         /// The answer for what is typed now: `useUpSplit([{ perGram: num(kcal) / num(grams), … }], [1],
-        /// kcalToUse)`. Nil while the calories or the grams give no calories in a gram.
+        /// kcalToUse)`. Nil while the calories or the grams give no calories in a gram. Each of the three
+        /// texts is read through `Numbers.withPoint` first, so "32,5" g is 32.5 g, where the page reads no
+        /// number.
         public func answer(kcalToUse: String) -> Answer? {
-            let food = SplitFood(perGram: Numbers.num(kcal) / Numbers.num(grams), protein: protein, carbs: carbs, fat: fat)
-            return UseUp.split([food], weights: [1], kcalToUse: kcalToUse)
+            let perGram = Numbers.num(Numbers.withPoint(kcal)) / Numbers.num(Numbers.withPoint(grams))
+            let food = SplitFood(perGram: perGram, protein: protein, carbs: carbs, fat: fat)
+            return UseUp.split([food], weights: [1], kcalToUse: Numbers.withPoint(kcalToUse))
         }
 
         /// After the big grams ("85 g"): " of Peanut butter", or "" with no name. The name is as typed,

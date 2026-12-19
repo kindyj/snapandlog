@@ -4,7 +4,7 @@ Snap and Log is a calorie tracker. You photograph a meal on your phone, Claude (
 
 ## Layout
 
-- `server/`: the Node.js server (Express, and SQLite through `node:sqlite`); `server/app.js` registers every route, itself or through an area's module (`server/*-routes.js`).
+- `server/`: the Node.js server (Express, and SQLite through `node:sqlite`); `server/app.js` builds the app (`createApp`) and calls each area's module (`server/*-routes.js`), which holds that area's routes.
 - `public/`: the whole website, plain HTML, CSS and one JavaScript module, with no build step and no framework.
 - `ios/`: the iPhone app (SwiftUI), with its pure logic and tests in `ios/Packages/SnapLogCore`.
 - `test/`: the server's tests. `scripts/`: helpers run by hand, most of them for the live site's Azure hosting.

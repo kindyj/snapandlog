@@ -276,9 +276,11 @@ window.addEventListener("pageshow", () => versionWatch.check());
  * A new slot of `state` that holds anything of an account's is cleared here too. When an account
  * was held, an answer to a request sent before this is thrown away when it arrives (`accountEpoch`
  * in `api`). With none held (a page that was never signed in whose start-up check fails), nothing
- * is thrown away here: a sign-in sent while that check was out keeps its answer. A sign-in or
- * sign-up moves the generation in any case (`beginAccount`). A link from an email (`mailLink`) is
- * kept: it names its own account, whoever is signed in.
+ * is thrown away here: a request sent from the sign-in screen and still out (such as "Forgot
+ * password?") keeps its answer. A sign-in or sign-up waits for the start-up check (`startCheck`),
+ * so it is never out while that check fails, and moves the generation in any case
+ * (`beginAccount`). A link from an email (`mailLink`) is kept: it names its own account, whoever
+ * is signed in.
  */
 function forgetAccountData() {
   if (state.user) accountEpoch += 1;
@@ -296,14 +298,23 @@ function forgetAccountData() {
 /**
  * The account that has just signed in or up takes the page, in place of whatever it held. The
  * generation moves even when no account was held: a request sent before this went with the session
- * the browser had then, so its answer is not this account's. The start-up check is one: a link's
- * Continue, Not now or Cancel draws the sign-in screen while it may still be out (issue #272).
+ * the browser had then, so its answer is not this account's. The start-up's `/api/me` is answered
+ * before a sign-in is sent (`startCheck`), but what the start-up asks next is not: once it says
+ * Lou, Lou's day may still be out when Nia signs in (issue #272).
  */
 function beginAccount(user) {
   forgetAccountData();
   accountEpoch += 1;
   state.user = user;
 }
+/**
+ * Settles when the start-up's `GET /api/me` has been answered or has failed. A sign-in or sign-up
+ * waits for it before it sends: that answer may be a 401 that carries the server's removal of a
+ * dead cookie (`Set-Cookie: sid=; Max-Age=0`), which the browser applies whenever it lands, so
+ * landing after the sign-in's own cookie it would wipe the new session. Already settled when the
+ * start-up code has not run (the tests) or is over.
+ */
+let startCheck = Promise.resolve();
 let accountEpoch = 0; // moves when the page forgets an account it held, and when one signs in or up
 let adminModule = null; // the admin screen's module (adminModuleCard), once an admin has opened Settings
 
@@ -759,6 +770,7 @@ function viewAuth() {
     e.preventDefault();
     state.goodbye = "";
     run("Signing in…", async () => {
+      await startCheck; // a late 401 to the start-up's check would clear this sign-in's cookie
       const body = { name: name.value, password: password.value };
       if (register) Object.assign(body, signupBoxesBody(boxes), askCode ? { familyCode: code.value } : {});
       if (register && heldAdTag()) body.tag = heldAdTag();
@@ -5751,6 +5763,8 @@ addEventListener("hashchange", () => {
 
 (async () => {
   takeMailLink();
+  let checked; // set in the same synchronous run as the line above, before any screen can be used
+  startCheck = new Promise((resolve) => (checked = resolve));
   // Back from Google, the address says what came of it. Read it once and take it off the
   // address, so a refresh does not say it again.
   const word = new URLSearchParams(location.search).get("auth");
@@ -5761,8 +5775,11 @@ addEventListener("hashchange", () => {
   // from Settings, so whatever came of it is said there. "deleted" is said only on the sign-in
   // screen: an address carrying it opened while someone is signed in deleted nothing.
   const said = Object.hasOwn(AUTH_WORDS, word ?? "") && word !== "deleted";
+  const me = api("GET", "/api/me");
+  // First to hear, so the start-up's own handling below runs before a waiting sign-in goes on.
+  me.then(checked, checked);
   try {
-    state.user = (await api("GET", "/api/me")).user;
+    state.user = (await me).user;
     if (said) {
       state.view = "settings";
       state.usage = await api("GET", "/api/usage");
@@ -5770,7 +5787,8 @@ addEventListener("hashchange", () => {
       await loadDay();
     }
   } catch (err) {
-    // Someone signed in, or the account was let go, while it was out (#272): the page is not the start-up's.
+    // Someone signed in, or the account was let go, while Lou's day or usage was out (#272): the
+    // page is not the start-up's.
     if (err.stale) return;
     forgetAccountData(); // whatever loaded before the failure goes too
   }

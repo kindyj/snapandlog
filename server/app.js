@@ -535,8 +535,11 @@ export function createApp({
   //   - a binding that is assigned again, whatever declared it (a let, a parameter, a function):
   //     not passed (the module would keep the value it read at its register call); it moves with
   //     the code that assigns it.
-  // A helper that more than one area uses stays in createApp, and travels in ctx, until the last area
-  // that uses it moves, and then goes to that area's module. The areas that moved before it keep
+  // What stays in server/app.js whoever uses it, by decision, as CLAUDE.md's rules name it there:
+  // createApp itself, LIMITS, HEALTH_CONSENT, MIN_APP_VERSION and transaction(). An area that needs one
+  // gets it through ctx (LIMITS as `limits`, this app's own), never by importing server/app.js. Any
+  // other helper that more than one area uses stays in createApp, and travels in ctx, until the last
+  // area that uses it moves, and then goes to that area's module. The areas that moved before it keep
   // getting it under the same name: through ctx, which createApp then fills from that module (by
   // calling a factory the module exports, before the first register call that takes the helper), or,
   // for a helper that reads nothing of createApp, through an import from that module. It, or the

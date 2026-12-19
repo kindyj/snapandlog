@@ -94,8 +94,15 @@ jobs:
           build=$(read_key CFBundleVersion)
           encryption=$(read_key ITSAppUsesNonExemptEncryption)
           icon=$(read_key CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)
-          echo "$bundle_id $version ($build), ITSAppUsesNonExemptEncryption=$encryption, icon=$icon"
+          # Sign in with Google comes back through this scheme (ios/SnapAndLog-Info.plist, #351); the
+          # Debug build's plain http to 127.0.0.1 must not be in a Release build.
+          scheme=$(read_key CFBundleURLTypes:0:CFBundleURLSchemes:0)
+          want_scheme=$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" ios/SnapAndLog-Info.plist 2>/dev/null || true)
+          ats=$(read_key NSAppTransportSecurity)
+          echo "$bundle_id $version ($build), ITSAppUsesNonExemptEncryption=$encryption, icon=$icon, URL scheme=$scheme"
           ok=true
+          [ -n "$want_scheme" ] && [ "$scheme" = "$want_scheme" ] || { echo "::error::The URL scheme is '$scheme', not '$want_scheme'."; ok=false; }
+          [ -z "$ats" ] || { echo "::error::The Release build has an NSAppTransportSecurity entry."; ok=false; }
           [ "$bundle_id" = com.snapandlog.app ] || { echo "::error::The bundle ID is '$bundle_id', not com.snapandlog.app."; ok=false; }
           [ "$build" = "$BUILD_NUMBER" ] || { echo "::error::The build number is '$build', not $BUILD_NUMBER."; ok=false; }
           [ "$encryption" = false ] || { echo "::error::ITSAppUsesNonExemptEncryption is '$encryption', not false."; ok=false; }

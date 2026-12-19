@@ -9,7 +9,7 @@ public struct APIError: Error, Equatable, Sendable {
         /// `app_too_old`, on any status: the server refuses this version of the app. Show "Update the app".
         /// The minimum is nil if the answer did not say it.
         case appTooOld(minAppVersion: String?)
-        /// 401 without `wrong_password` or `apple_failed`: the session is over ("Please sign in."), or
+        /// 401 without `wrong_password`, `apple_failed` or `google_failed`: the session is over ("Please sign in."), or
         /// signing in failed ("Wrong name or password."). The client forgets a token the request carried,
         /// except at sign-in (`APIClient.signIn`), where the session held goes on.
         case notSignedIn
@@ -19,6 +19,10 @@ public struct APIError: Error, Equatable, Sendable {
         /// 401 with `apple_failed`: the server could not check a Sign in with Apple, at sign-in or at the
         /// one that confirms deleting the account. The session goes on; a new nonce is needed to try again.
         case appleFailed
+        /// 401 with `google_failed`: the server could not check a Sign in with Google, at sign-in, at
+        /// linking a Google account, or at the one that confirms deleting the account (#351). The session
+        /// goes on; a new nonce is needed to try again.
+        case googleFailed
         /// 403 with `needs_email`: the AI needs a confirmed email address or a linked Google account first.
         case needsEmail
         /// 409: a name or address taken, the consent's wording changed since it was shown, an admin
@@ -85,7 +89,8 @@ public struct APIError: Error, Equatable, Sendable {
             return nil
         } else {
             switch status {
-            case 401: kind = said.wrongPassword ? .wrongPassword : said.appleFailed ? .appleFailed : .notSignedIn
+            case 401:
+                kind = said.wrongPassword ? .wrongPassword : said.appleFailed ? .appleFailed : said.googleFailed ? .googleFailed : .notSignedIn
             case 403: kind = said.needsEmail ? .needsEmail : .refused
             case 409: kind = .conflict
             case 413: kind = .tooLarge
@@ -136,6 +141,7 @@ private struct ErrorBody: Decodable {
     var minAppVersion: String?
     var wrongPassword = false
     var appleFailed = false
+    var googleFailed = false
     var needsEmail = false
     var label = false
     var storeBarcode: String?
@@ -147,6 +153,7 @@ private struct ErrorBody: Decodable {
         case minAppVersion = "min_app_version"
         case wrongPassword = "wrong_password"
         case appleFailed = "apple_failed"
+        case googleFailed = "google_failed"
         case needsEmail = "needs_email"
     }
 
@@ -159,6 +166,7 @@ private struct ErrorBody: Decodable {
         minAppVersion = try? c.decode(String.self, forKey: .minAppVersion)
         wrongPassword = (try? c.decode(Bool.self, forKey: .wrongPassword)) == true
         appleFailed = (try? c.decode(Bool.self, forKey: .appleFailed)) == true
+        googleFailed = (try? c.decode(Bool.self, forKey: .googleFailed)) == true
         needsEmail = (try? c.decode(Bool.self, forKey: .needsEmail)) == true
         label = (try? c.decode(Bool.self, forKey: .label)) == true
         storeBarcode = try? c.decode(String.self, forKey: .storeBarcode)

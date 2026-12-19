@@ -7,18 +7,18 @@ import SwiftUI
 /// password sign in. Making an account asks a name and a password of 8 or more characters, an optional
 /// email address while the server can send email, the invite code unless sign-up is open, and the two
 /// boxes, the consent in the server's own words and version (`/api/config`), never words kept in the
-/// app. When the server has it on (`/api/config`'s `apple`), Apple signs in too, and makes an account: an
-/// Apple account nobody here has goes on to "Finish signing up" (`AppleSignUpView`). Google is on the
-/// website only: its button goes beside Apple's (`providers`).
+/// app. When the server has them on (`/api/config`'s `apple` and `google_app`), Apple and Google sign in
+/// too, and make an account: an Apple or Google account nobody here has goes on to "Finish signing up"
+/// (`AppleSignUpView`, `GoogleSignUpView`), #51 and #351.
 ///
 /// What is typed is kept from one half to the other, as the page keeps it in `state`. What a failure
 /// says is the server's own message: "Wrong name or password.", the throttle's 429 with its wait ("Too
 /// many wrong tries for that name. Wait 4 seconds and try again.", "Too many tries. Wait 15 minutes."),
 /// the busy 503, a refusal of the sign-up ("That name is taken.", "That invite code is not right."), an
-/// Apple sign-in it could not check, or "No connection to the server.". What Safari says before the
+/// Apple or Google sign-in it could not check, or "No connection to the server.". What Safari says before the
 /// page sends anything (a password too short, an address that is not one) is said in its words under
 /// that field, where Safari shows its bubble, and the field is scrolled to (`PasswordSignUpForm.hold`).
-/// Closing Apple's sheet says nothing.
+/// Closing Apple's sheet or Google's says nothing.
 struct SignInView: View {
     /// Which of the page's `state.authMode` is shown.
     private nonisolated enum Mode: Equatable {
@@ -27,6 +27,7 @@ struct SignInView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.authorizationController) private var authorizationController
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     @Environment(\.scenePhase) private var scenePhase
     @State private var mode = Mode.signIn
     /// The name, the password, the address and the invite code as typed.
@@ -42,15 +43,20 @@ struct SignInView: View {
     @State private var scrollTarget: PasswordSignUpForm.Field?
     /// A failure of Sign in with Apple, said under its button.
     @State private var appleError: String?
+    /// A failure of Sign in with Google, said under its button.
+    @State private var googleError: String?
     /// What the busy screen says, while something is under way.
     @State private var busy: String?
-    /// /api/config, once it has come: whether Apple's button shows, and what making an account asks.
+    /// /api/config, once it has come: whether Apple's and Google's buttons show, and what making an
+    /// account asks.
     @State private var config: Config?
     /// Why /api/config could not be had, shown only where it is needed: making an account.
     @State private var configError: String?
     @State private var loadingConfig = false
     /// The sign-up an Apple sign-in began, while "Finish signing up" is shown.
     @State private var signUp: AppleSignUpPending?
+    /// The sign-up a Google sign-in began, while "Finish signing up" is shown.
+    @State private var googleSignUp: GoogleSignUpPending?
     /// The given name Apple handed over, kept for a sign-up started again: Apple hands it over at the
     /// first authorization only.
     @State private var givenName: String?
@@ -64,15 +70,21 @@ struct SignInView: View {
                     self.signUp = nil
                     appleError = message
                 }
+            } else if let googleSignUp, let config {
+                GoogleSignUpView(pending: googleSignUp, config: config) { message in
+                    // Back here, to start again from Google's button: with the reason when there is one.
+                    self.googleSignUp = nil
+                    googleError = message
+                }
             } else if mode == .forgot {
-                ForgotPasswordView(apple: config?.apple == true) { show(.signIn) }
+                ForgotPasswordView(apple: config?.apple == true, google: config?.googleApp == true) { show(.signIn) }
             } else {
                 authPage
             }
         }
         .task { await loadConfig() }
         // Asked for again when the app comes back, if it could not be had before: a phone that had no
-        // signal at launch then shows Apple's button once it has one.
+        // signal at launch then shows Apple's and Google's buttons once it has one.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, config == nil {
                 Task { await loadConfig() }
@@ -231,26 +243,37 @@ struct SignInView: View {
         }
     }
 
-    /// The other ways to sign in and make an account, under the form: Apple's button when the server has
-    /// it on. Google's goes here too, once the app has it.
+    /// The other ways to sign in and make an account, under the form: Apple's button and Google's, each
+    /// when the server has it on, each with its failure under it.
     @ViewBuilder private var providers: some View {
-        if config?.apple == true {
+        let apple = config?.apple == true
+        let google = config?.googleApp == true
+        if apple || google {
             Text("or")
                 .font(.callout)
                 .foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity)
-            AppleButton { continueWithApple() }
-            if creating, let config {
+            if apple {
+                AppleButton { continueWithApple() }
+                if let appleError {
+                    ErrorLine(appleError)
+                }
+            }
+            if google {
+                GoogleButton("Continue with Google", id: "google-sign-in") { continueWithGoogle() }
+                if let googleError {
+                    ErrorLine(googleError)
+                }
+            }
+            if creating, let config,
+               let note = PasswordSignUpForm.providersNote(askingForTheCode: PasswordSignUpForm.asksForTheCode(config), apple: apple, google: google) {
                 // As the page says under Google's button: what the sign-up after it asks.
-                Text(verbatim: PasswordSignUpForm.appleNote(askingForTheCode: PasswordSignUpForm.asksForTheCode(config)))
+                Text(verbatim: note)
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
-            }
-            if let appleError {
-                ErrorLine(appleError)
             }
         }
     }
@@ -282,6 +305,7 @@ struct SignInView: View {
         error = nil
         held = nil
         appleError = nil
+        googleError = nil
         model.clearSignInNote()
         focus = nil
         if next == .create, config == nil {
@@ -300,8 +324,8 @@ struct SignInView: View {
                 boxes = ConsentForm(wording: fresh.consent)
             }
         } catch {
-            // Signing in shows no Apple button and says nothing: a password needs no config. Making an
-            // account says it, with "Try again".
+            // Signing in shows no Apple or Google button and says nothing: a password needs no config.
+            // Making an account says it, with "Try again".
             configError = APIError.message(for: error)
         }
         loadingConfig = false
@@ -322,6 +346,7 @@ struct SignInView: View {
         busy = "Signing in…"
         error = nil
         appleError = nil
+        googleError = nil
         focus = nil
         let name = form.name
         let password = form.password
@@ -357,6 +382,7 @@ struct SignInView: View {
         busy = "Signing in…"
         error = nil
         appleError = nil
+        googleError = nil
         focus = nil
         let sent = form.body(boxes: boxes, askingForTheCode: askCode, withEmail: withEmail)
         Task {
@@ -398,6 +424,7 @@ struct SignInView: View {
         busy = "Waiting for Apple…"
         error = nil
         appleError = nil
+        googleError = nil
         focus = nil
         Task {
             do {
@@ -419,6 +446,34 @@ struct SignInView: View {
                 appleError = AppleSheetError.sentence
             } catch {
                 appleError = APIError.message(for: error)
+            }
+            busy = nil
+        }
+    }
+
+    /// A nonce from the server, Google's page with its claim, then the sign-in: an account here signs in;
+    /// a Google account nobody has goes on to "Finish signing up".
+    private func continueWithGoogle() {
+        guard busy == nil else { return }
+        busy = "Waiting for Google…"
+        error = nil
+        appleError = nil
+        googleError = nil
+        focus = nil
+        Task {
+            do {
+                let nonce = try await model.api.googleNonce()
+                let idToken = try await GoogleAuthorization.current.authorize(nonceClaim: nonce.claim, session: webAuthenticationSession)
+                busy = "Signing in…"
+                if let pending = try await model.signInWithGoogle(GoogleTokenBody(idToken: idToken, nonce: nonce.nonce)) {
+                    googleSignUp = pending
+                }
+            } catch GoogleSignInError.cancelled {
+                // Closing Google's sheet, or saying no on its page, is not an error.
+            } catch GoogleSignInError.failed {
+                googleError = GoogleSignInError.sentence
+            } catch {
+                googleError = APIError.message(for: error)
             }
             busy = nil
         }

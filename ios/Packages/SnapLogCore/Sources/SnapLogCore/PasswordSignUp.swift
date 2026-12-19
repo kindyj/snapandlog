@@ -41,14 +41,16 @@ public struct PasswordSignUpForm: Equatable, Sendable {
 
     /// What holds the form back, or nil when it may be sent: the first field, in the page's order, that
     /// Safari finds not valid. The name and the password are `required`; the password must be at least 8
-    /// UTF-16 code units, as WebKit counts it (`HTMLInputElement::tooShort`, `value.length()`) and as the
-    /// server does; an address, when offered and typed, must be one by `type="email"`'s pattern
-    /// (`EmailField.mismatch`); the invite code is `required` when asked for. The boxes are not checked:
-    /// the server's refusal of an unticked one is a plain sentence, as on "Finish signing up".
+    /// Unicode code points, as the server counts it (zod's `min`, which counts code points). WebKit's
+    /// `minlength` counts UTF-16 code units (`HTMLInputElement::tooShort`, `value.length()`), so four
+    /// emoji pass in Safari and the server then refuses them in words for developers; the app holds them
+    /// back in WebKit's words instead. An address, when offered and typed, must be one by `type="email"`'s
+    /// pattern (`EmailField.mismatch`); the invite code is `required` when asked for. The boxes are not
+    /// checked: the server's refusal of an unticked one is a plain sentence, as on "Finish signing up".
     public func hold(askingForTheCode: Bool, withEmail: Bool) -> Hold? {
         if name.isEmpty { return .empty(.name) }
         if password.isEmpty { return .empty(.password) }
-        if password.utf16.count < Self.passwordMinimum { return .say(Self.passwordTooShort, .password) }
+        if password.unicodeScalars.count < Self.passwordMinimum { return .say(Self.passwordTooShort, .password) }
         if withEmail && EmailField.mismatch(email) { return .say(EmailField.notAnAddress, .email) }
         if askingForTheCode && code.isEmpty { return .empty(.code) }
         return nil
@@ -96,13 +98,21 @@ public struct PasswordSignUpForm: Equatable, Sendable {
         return #"Your email address is saved, but no link can be sent just now: too many emails have been asked for. Press "Send the link again" in Settings later."#
     }
 
-    /// Under Apple's button on "Create a new account", as the page says under Google's there: what the
-    /// sign-up after Apple's sheet asks ("Finish signing up", `AppleSignUpView`). The app's own words in
-    /// the page's pattern; its name may be left empty.
-    public static func appleNote(askingForTheCode: Bool) -> String {
-        askingForTheCode
-            ? "After you continue with Apple, you will be asked for a name and the invite code, and to tick two boxes."
-            : "After you continue with Apple, you will be asked for a name, and to tick two boxes."
+    /// Under the buttons of the providers that are on, on "Create a new account", as the page says under
+    /// Google's button there: what "Finish signing up" asks after Apple's sheet or Google's page
+    /// (`AppleSignUpView`, `GoogleSignUpView`), one line for both, naming the buttons shown. Nil when
+    /// neither is on.
+    public static func providersNote(askingForTheCode: Bool, apple: Bool, google: Bool) -> String? {
+        let after: String
+        switch (apple, google) {
+        case (true, true): after = "After you continue with Apple or Google"
+        case (true, false): after = "After you continue with Apple"
+        case (false, true): after = "After you continue with Google"
+        case (false, false): return nil
+        }
+        return askingForTheCode
+            ? "\(after), you will be asked for a name and the invite code, and to tick two boxes."
+            : "\(after), you will be asked for a name, and to tick two boxes."
     }
 }
 
@@ -226,11 +236,19 @@ public enum ForgotPassword {
     }
 
     /// The line under the form. The page's says "An account made with Google has no password: sign in
-    /// with Google."; the app cannot sign in with Google yet (B2 of #31), and an account made with Sign in
-    /// with Apple has no password either, so the app names where each signs in.
-    public static func noPassword(apple: Bool) -> String {
-        apple
-            ? "Only an account with a confirmed email address can be reset this way. An account made with Google or Apple has no password: sign in with Google on the website, or with Apple here."
-            : "Only an account with a confirmed email address can be reset this way. An account made with Google has no password: sign in with Google on the website."
+    /// with Google."; an account made with Sign in with Apple has no password either. With Sign in with
+    /// Google off for the app (`Config.googleApp`), a Google account signs in on the website only.
+    public static func noPassword(apple: Bool, google: Bool) -> String {
+        let start = "Only an account with a confirmed email address can be reset this way."
+        switch (apple, google) {
+        case (true, true):
+            return "\(start) An account made with Google or Apple has no password: sign in with Google or Apple."
+        case (true, false):
+            return "\(start) An account made with Google or Apple has no password: sign in with Google on the website, or with Apple here."
+        case (false, true):
+            return "\(start) An account made with Google has no password: sign in with Google."
+        case (false, false):
+            return "\(start) An account made with Google has no password: sign in with Google on the website."
+        }
     }
 }

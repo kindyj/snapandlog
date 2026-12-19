@@ -80,7 +80,7 @@ jobs:
             pull_request) wanted=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -n 's/^ios-tests:[[:space:]]*//p' | head -n 1) ;;
             *) wanted="" ;;
           esac
-          methods=$(find ios/SnapAndLogUITests -name '*.swift' | LC_ALL=C sort | xargs awk '
+          found=$(find ios/SnapAndLogUITests -name '*.swift' | LC_ALL=C sort | xargs awk '
             FNR == 1 { type = "" }
             /^[[:space:]]*([A-Za-z@]+[[:space:]]+)*(class|extension)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*/ {
               match($0, /(class|extension)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*/)
@@ -92,9 +92,24 @@ jobs:
               match($0, /func[[:space:]]+test[A-Za-z0-9_]*/)
               method = substr($0, RSTART, RLENGTH)
               sub(/^func[[:space:]]+/, "", method)
-              if (type != "") print type "/" method
+              if (type != "") print FILENAME "\t" type "/" method
             }')
+          methods=$(printf '%s\n' "$found" | cut -f2)
           echo "UI test methods found: $(printf '%s\n' "$methods" | grep -c . || true)"
+          # The guard on that reading: each file's count of "func test...(" outside comments, in any form,
+          # against the reading's. A method written in a form it does not read (an attribute such as
+          # nonisolated on the same line, say) would not run when its class is named, so a difference
+          # fails a run that names tests; when every test runs, the last shard runs it anyway.
+          loose=$(find ios/SnapAndLogUITests -name '*.swift' | LC_ALL=C sort | xargs awk '
+            { sub(/\/\/.*/, "") } /(^|[^A-Za-z0-9_])func[[:space:]]+test[A-Za-z0-9_]*[[:space:]]*\(/ { print FILENAME }' | uniq -c)
+          strict=$(printf '%s\n' "$found" | cut -f1 | grep . | uniq -c || true)
+          if [ "$loose" != "$strict" ]; then
+            echo "Test methods in each file, by a looser search:"; printf '%s\n' "$loose"
+            echo "Test methods in each file, as read:"; printf '%s\n' "$strict"
+            message="A file in ios/SnapAndLogUITests has a test method the reading of test methods does not find (the two counts above differ); change the method's form or the reading"
+            if [ -n "$wanted" ]; then echo "::error::$message"; exit 1; fi
+            echo "::warning::$message; the last shard still runs it"
+          fi
           units=""
           named=""
           set -f # split $wanted on spaces, but expand no "*" in it against the files here
@@ -157,22 +172,24 @@ jobs:
     # A simulator's first boot keeps the runner busy for minutes after it says it has booted: it migrates
     # its data, then renders widgets and wallpapers and indexes, with a load average of several hundred on
     # three cores, and the UI tests that run meanwhile crawl or time out in XCTest itself. This job boots
-    # one simulator, twice, waits for each boot to settle, and keeps its data folder in the Actions cache; each
-    # shard copies the folder into its own new simulator, so its boot is not a first one. The key names
-    # the runtime's build, the device type and CoreSimulator's version, so an image that changes one of
-    # them warms a new folder. Most runs find the folder there and end in seconds. The shards do not wait
-    # for this job: without the folder they boot cold, as before. It waits for plan, so a refused name
-    # starts no macOS job. A run by hand on a branch other than main skips it: on a miss it would spend
-    # half an hour of a macOS runner making a folder only that branch could read. Its shards still read
-    # main's folder.
+    # one simulator, twice, waits for each boot to settle, and keeps its data folder in the Actions cache;
+    # each shard copies the folder into its own new simulator, so its boot is not a first one. The key
+    # names the runtime's build, the device type and CoreSimulator's version, so an image that changes one
+    # of them warms a new folder. Most runs find the folder there and end in seconds; one that makes it
+    # takes about half an hour, and the shards wait for it, since every run whose shards booted cold had
+    # tests fail on those timeouts. It waits for plan, so a refused name starts no macOS job. A run by hand
+    # on a branch other than main skips it: on a miss it would spend half an hour of a macOS runner making
+    # a folder only that branch could read. Its shards still read main's folder.
     name: Warm the simulator
     needs: plan
     if: ${{ github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
     runs-on: macos-26
-    timeout-minutes: 45
+    # Two boots of at most SETTLE_MAX_S each, the boots themselves (up to 4 minutes for a first one), the
+    # tar and the save: about 50 minutes at worst. Making the folder took 27 minutes on 2026-12-18.
+    timeout-minutes: 60
     env:
       SETTLED_LOAD: 25
-      SETTLE_MAX_S: 900
+      SETTLE_MAX_S: 1200
     steps:
       - &choose-simulator
         name: Choose the simulator
@@ -221,8 +238,9 @@ jobs:
         # The first boot migrates the simulator's data and sets up its apps. The second starts the work
         # held back until then: copied after one boot only, the folder set mediaanalysisd going at two
         # cores for three minutes at the start of every shard. Each boot waits until the one-minute load
-        # average is under SETTLED_LOAD four readings in a row, 15 s apart, or SETTLE_MAX_S after the
-        # boot began, whichever comes first.
+        # average is under SETTLED_LOAD four readings in a row, 15 s apart. A boot that has not settled
+        # SETTLE_MAX_S after it began fails the job, and nothing is saved: a folder kept mid-burst would
+        # carry the burst into every shard until the key changes. The next run tries again.
         run: |
           udid=$(xcrun simctl create "$SIMULATOR" "$TYPE" "$RUNTIME")
           settle() {
@@ -237,6 +255,10 @@ jobs:
               if awk -v l="$load" -v max="$SETTLED_LOAD" 'BEGIN { exit !(l < max) }'; then calm=$((calm + 1)); else calm=0; fi
             done
             xcrun simctl shutdown "$udid"
+            if [ "$calm" -lt 4 ]; then
+              echo "::error::Boot $1 had not settled after $SETTLE_MAX_S s (load average under $SETTLED_LOAD four readings in a row); the folder is not kept"
+              exit 1
+            fi
           }
           settle 1
           settle 2
@@ -307,7 +329,10 @@ jobs:
 
   test:
     name: Tests ${{ matrix.shard }} of ${{ matrix.of }}
-    needs: [plan, build]
+    # After warm, so a run that has to make the folder uses it; whatever warm's result, though: skipped
+    # (a run by hand off main) or failed, the shards still run, booting cold if no folder is in the cache.
+    needs: [plan, build, warm]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result == 'success' }}
     runs-on: macos-26
     # A shard took 12 to 21 minutes on 2026-12-18 (docs/ios.md, "Time limits"), and the same shard's time
     # varied by half from run to run; the steps' own limits below stop a hung boot or test sooner.
@@ -335,6 +360,7 @@ jobs:
         env:
           RUNTIME: ${{ steps.simulator.outputs.runtime }}
           TYPE: ${{ steps.simulator.outputs.type }}
+          WARM: ${{ needs.warm.result }}
         run: |
           uptime
           udid=$(xcrun simctl create "$SIMULATOR" "$TYPE" "$RUNTIME")
@@ -342,7 +368,7 @@ jobs:
             tar -xf "$RUNNER_TEMP/simulator-data.tar" -C "$HOME/Library/Developer/CoreSimulator/Devices/$udid"
             echo "$udid starts from the warmed data folder"
           else
-            echo "$udid boots for the first time: no warmed data folder in the cache"
+            echo "::warning::No warmed data folder in the cache (Warm the simulator: $WARM), so this simulator boots for the first time. Its first boot keeps the runner busy for 10 to 15 minutes, and early tests may fail on XCTest's own timeouts (\"Failed to get screenshot\", kAXErrorIPCTimeout): see \"What used the processor\" at the end of this job, and docs/ios.md."
           fi
           echo "SIMULATOR_ID=$udid" >> "$GITHUB_ENV"
           date +%s > "$RUNNER_TEMP/boot-started"

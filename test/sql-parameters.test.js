@@ -9,36 +9,58 @@ import { POINT_AT } from "../server/photo-move.js";
 // no name, and SQLite names a numbered parameter ("?1") by its text. So on Node 22.13, the lowest
 // `engines` allows, a numbered parameter bound by position is skipped, the bind runs past the last
 // parameter, and the statement throws "column index out of range"; on 22.20 and later it binds.
-// The server's SQL therefore uses `?` for a value used once and a named parameter (":user_id"),
-// bound by an object, for a value used more than once. Named parameters bind alike on both.
+// The server's SQL therefore binds by position only plain `?`, and a statement that uses a value
+// more than once names its parameters (":user_id") and is bound by an object, which binds alike on
+// both Nodes.
 
-// A numbered parameter as SQL writes one: "?" and digits, after a space or an operator or
-// separator, and not followed by a letter, digit or "=". So a URL's query ("/?01=..."), a ternary
-// ("a ? 1 : 2"), "??" and a regular expression's "\d?1" are not one.
-const NUMBERED = /(?<=[\s(,=<>!+\-*|])\?\d+(?![\w=])/g;
-// A line that is all comment is prose, not SQL.
-const COMMENT_LINE = /^\s*(\/\/|\/\*|\*)/;
+// A numbered parameter as SQL writes one: "?" and digits, not followed by a letter or digit, after
+// a space, an operator, a separator or the quote that opens a string or template. After "/" it
+// counts only when "=" does not follow, so a URL's query ("/?01=...") is not one; nor is "?" after
+// a letter or digit ("ABC?17="), a ternary ("a ? 1 : 2"), "??", or a regular expression's "\d?1".
+// What this does not catch: a numbered parameter built in pieces (`?${i}`, "?" + i), one after a
+// character not listed here (such as ")" or "]"), and one on a line after a comment that opens
+// mid-line and runs on.
+const NUMBERED = /(?<=[\s(,=<>!+\-*|%&~;'"`])\?\d+(?!\w)|(?<=\/)\?\d+(?![\w=])/g;
 
+/**
+ * The numbered parameters in `source`, as { line, text }. Comments are not SQL: a line that starts
+ * with "//" is skipped, and so is a block comment that starts a line ("/*", "/**"), up to its
+ * close; what follows the close on that line is read.
+ */
 function numberedIn(source) {
   const found = [];
-  source.split("\n").forEach((line, i) => {
-    if (COMMENT_LINE.test(line)) return;
+  let inBlock = false;
+  source.split("\n").forEach((raw, i) => {
+    let line = raw;
+    if (!inBlock && /^\s*\/\*/.test(line)) inBlock = true;
+    if (inBlock) {
+      const close = line.indexOf("*/");
+      if (close === -1) return;
+      inBlock = false;
+      line = line.slice(close + 2);
+    }
+    if (/^\s*\/\//.test(line)) return;
     for (const m of line.matchAll(NUMBERED)) found.push({ line: i + 1, text: m[0] });
   });
   return found;
 }
 
-test("the numbered-parameter check finds them in SQL and nowhere else", () => {
+test("the numbered-parameter check finds them in SQL and not in text that is not SQL", () => {
   const sql = [
     "SELECT COUNT(*) FROM photo_blobs WHERE user_id = ?1) + d.n AS n,",
     "SELECT m.id, m.user_id, ?1, ?2 FROM meals m",
     "WHERE m.id = ?3 AND length(m.thumb) = ?2",
     "WHERE id=?12",
+    "WHERE ?3=a",
     "VALUES (?1, ?2)",
+    "SELECT a/?1, a %?2, a&?3",
+    'db.prepare("?1")',
+    "`?1 AS a`",
+    "/* a note */ db.prepare(\"SELECT ?1\")",
   ];
   assert.deepEqual(
     sql.map((s) => numberedIn(s).map((f) => f.text)),
-    [["?1"], ["?1", "?2"], ["?3", "?2"], ["?12"], ["?1", "?2"]],
+    [["?1"], ["?1", "?2"], ["?3", "?2"], ["?12"], ["?3"], ["?1", "?2"], ["?1", "?2", "?3"], ["?1"], ["?1"], ["?1"]],
   );
   const notSql = [
     "[`https://example.com/01/${GTIN}/10/ABC?17=261231`, \"9506000134352\"],",
@@ -49,7 +71,8 @@ test("the numbered-parameter check finds them in SQL and nowhere else", () => {
     "WHERE user_id = ? AND day = ?",
     "WHERE user_id = :user_id AND id != :keep_id",
     "  // with ?1 the person's id",
-    "   * with ?1 the person's id",
+    "/* with ?1 the person's id */",
+    "/**\n * with ?1 the person's id\n */",
   ];
   for (const s of notSql) assert.deepEqual(numberedIn(s), [], s);
 });
@@ -69,30 +92,40 @@ test("the server's SQL has no numbered parameter, which Node 22.13 cannot bind b
   }
   // So a walk that read nothing could not pass by finding nothing.
   assert.ok(files >= 40, `read only ${files} files`);
-  assert.deepEqual(found, [], "use a named parameter bound by an object, or a plain ?, instead");
+  assert.deepEqual(found, [], "bind these by position with a plain ?, or name them and bind an object");
 });
 
-// The statements that had numbered parameters, back in that form: each name, in the order it first
-// appears, becomes ?1, ?2 and so on, as they were.
-function numbered(sql) {
-  const names = [...new Set(sql.match(/:[a-z_]+\b/g))];
-  return names.reduce((s, name, i) => s.replace(new RegExp(`${name}\\b`, "g"), `?${i + 1}`), sql);
-}
+// The three statements as they were with numbered parameters, bound by position. Each named one
+// must compile to the same SQLite program, opcode by opcode and operand by operand: the same
+// program reads the same parameter numbers, so it returns the same rows for the same values.
+// Comparing programs binds nothing, so this runs on every Node. A change to one of these
+// statements that changes what it does fails here; write its new numbered form here with it.
+const AS_THEY_WERE = {
+  PHOTO_TOTALS: `
+  SELECT (SELECT COUNT(*) FROM photo_blobs WHERE user_id = ?1) + d.n AS n,
+         (SELECT COALESCE(SUM(bytes), 0) FROM photo_blobs WHERE user_id = ?1) + d.bytes AS bytes
+    FROM (SELECT COUNT(*) AS n, COALESCE(SUM(length(m.thumb)), 0) AS bytes FROM meals m
+           WHERE m.user_id = ?1 AND length(m.thumb) > 0 AND NOT EXISTS (SELECT 1 FROM photo_blobs b WHERE b.meal_id = m.id)) d`,
+  OLDEST_PHOTOS: `SELECT id, bytes FROM (
+         SELECT id, day, length(thumb) AS bytes FROM meals WHERE user_id = ?1 AND length(thumb) > 0 AND id != ?2
+         UNION ALL
+         SELECT m.id, m.day, b.bytes FROM photo_blobs b JOIN meals m ON m.id = b.meal_id
+          WHERE b.user_id = ?1 AND m.id != ?2 AND COALESCE(length(m.thumb), 0) = 0
+       ) ORDER BY day, id LIMIT 20`,
+  POINT_AT: `INSERT INTO photo_blobs (meal_id, user_id, name, bytes)
+     SELECT m.id, m.user_id, ?1, ?2 FROM meals m JOIN photo_tags t ON t.meal_id = m.id
+      WHERE m.id = ?3 AND m.user_id = ?4 AND t.v = ?5 AND length(m.thumb) = ?2
+        AND NOT EXISTS (SELECT 1 FROM photo_blobs b WHERE b.meal_id = m.id)`,
+};
 
-test("each statement that had numbered parameters compiles to the same program with named ones", () => {
-  // The same program, opcode by opcode and operand by operand, reads the same parameter numbers,
-  // so it returns the same rows for the same values. Comparing programs needs no value bound, so
-  // this runs on every Node.
+test("the statements that had numbered parameters compile to the same programs as they did with them", () => {
   const db = openDb(":memory:");
   try {
-    for (const [what, sql] of Object.entries({ PHOTO_TOTALS, OLDEST_PHOTOS, POINT_AT })) {
-      const before = numbered(sql);
-      assert.match(before, /\?1\b/, what);
-      assert.doesNotMatch(before, /:[a-z_]+\b/, what);
-      const program = (text) => db.prepare(`EXPLAIN ${text}`).all().map((row) => ({ ...row }));
-      const named = program(sql);
+    const program = (text) => db.prepare(`EXPLAIN ${text}`).all().map((row) => ({ ...row }));
+    for (const [what, now] of Object.entries({ PHOTO_TOTALS, OLDEST_PHOTOS, POINT_AT })) {
+      const named = program(now);
       assert.ok(named.some((row) => row.opcode === "Variable"), `${what} reads no parameter`);
-      assert.deepEqual(named, program(before), what);
+      assert.deepEqual(named, program(AS_THEY_WERE[what]), what);
     }
   } finally {
     db.close();

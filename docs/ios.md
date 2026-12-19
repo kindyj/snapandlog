@@ -83,6 +83,11 @@ The iPhone app is native Swift (SwiftUI), built with no Mac (Josh, 2026-12-06, #
   | `ProductInfo.productName`, `sourceText`, `creditParts`, `creditSource`, `credit`, `per100Problem`, `productProblem` | the same names; `credit` is what `foodCredit` draws |
   | `ProductInfo.per100Line` | the "Per 100 g" line of `viewProduct` and `viewQuestion` |
   | `JS.toFixed` | `Number.prototype.toFixed` |
+  | `JS.min`, `JS.max` (in `JavaScriptMath.swift`) | `Math.min`, `Math.max`, which give NaN when either is NaN and put -0 below +0; Swift's `min` and `max` do neither |
+  | `UseUp.split`, `UseUp.typed` | `useUpSplit`, `useUpTyped` |
+  | `UseUp.Several` (`answer`, `type`, `leave`, `keep`, `slide`, `sliderAt`) | `useUpAnswer`, `useUpSettle`, `useUpType`, `useUpLeave`, `useUpKeep`, `useUpSlide`, `useUpSliderAt` |
+  | `UseUp.Several` (`shown`, `items`, `hint`, `slider`, `gramsLabel`, `keepLabel`), `UseUp.One` (`answer`, `ofName`, `detail`, `canAdd`, `items`, `title`), and the words | what `viewFinish`'s `refresh` draws and its Add saves, for several foods and for one |
+  | `UseUp.offered`, `UseUp.button` | Today's `round(left) > 0` and "Use up the N left" |
   | `Product`, `ServingGuess` | `productOut` and `guessFor` in `server/barcode-routes.js` |
   | `WeightsAnswer`, `WeighIn`, `WeightSummary` | `loadWeights`'s reading of GET /api/weights, and `weightReport` in `server/plan.js` |
   | `WeightsAnswer.waist`, `shirt`, `specialDates`; `WaistPair`, `ShirtPair`, `SpecialDate` | `state.waist`, `state.shirt` and `state.specialDates` from GET /api/weights (`waistProjection` and `shirtProjection` in `server/plan.js`) |
@@ -612,6 +617,24 @@ Choosing, taking, shrinking and loading meal photos (F5 of #31). Today and the m
 - The camera: its permission prompt, the "camera off" message, and a photo taken.
 - A real library photo: a 48-megapixel HEIC, an HDR photo, a Live Photo, a photo still in iCloud with no connection. Their orientation and colour, and the time and memory shrinking takes.
 - Whether ImageIO reports a HEIC's orientation as `PhotoShrink` expects. If it ever disagrees with the turned picture about which side is longer, `PhotoShrink` goes by the picture.
+
+## Use up the N left: the split
+
+C2a of #31: the arithmetic and the words of the page's "Use up what's left" (`useUpSplit`, the pins block and `viewFinish` in `public/app.js`; what the page does is in `docs/meals-photos-export.md`, "Use up the N left"). Core only. The screen, and the lookup, recent lookups, barcode and label that fill it, are C2b's.
+
+- **Where it is:** `UseUp.swift` (`UseUp.split`, `UseUp.typed`), `UseUpScreen.swift` (`UseUp.Several`, `UseUp.One`, `UseUp.offered`, `UseUp.button`, the words), `JavaScriptMath.swift` (`JS.min`, `JS.max`). Tested on Linux in `UseUpTests.swift` (the cases of `test/analyze.test.js`, and the walks of `test/use-up-page.test.js` driven a key at a time) and `UseUpDigestTests.swift`.
+- **Proved against the page by digests:** `Scripts/use-up-digests.mjs` runs the page's own `useUpSplit` and pins block on seeded inputs: the six seeded tests of `test/analyze.test.js` (which check only that each answer keeps the rules), odd inputs (zeros of both signs, NaN, infinities, pins out of range), and walks over two to four foods. It writes out every answer, the unrounded grams and the weights and pins after each step included, and prints a digest per block for the Swift test to pin. So a port that adds the same numbers in another order fails. Run it after a change to the page's split or pins.
+- **How the screen uses it:**
+  - Today offers the button when `UseUp.offered(left:)` is not nil, worded `UseUp.button(left:)` with the number written with grouping. "Calories to use" starts as `JS.string` of that number.
+  - Every function takes `kcalToUse`, the text of "Calories to use" as it is now, read as the page's `num` reads it ("" and "abc" are 0). The screen passes `Numbers.withPoint(text)`, for it and for each grams field's text, so a lone comma is the decimal point, as in every number the app reads.
+  - Several foods: `UseUp.Several(title:foods:weights:)` from a lookup's answer, the title `title`, or `name` when it has none; each food its name, its calories, protein, carbs and fat per 100 g, and `unit_plural` and `unit_g`; the weights its foods' `share`s through `Numbers.num`. Every change is one call: `type(i, text)` at each key in food `i`'s grams field, `leave()` when that field loses the cursor, `keep(i)` on Keep (the cursor may still be in a field: `keep` leaves it), `slide(to:)` while the slider is dragged. After each, draw `shown(kcalToUse:)`: a row's `field` is nil while its field has the cursor, which then keeps what was typed. Set the slider to `sliderAt(kcalToUse:current:)` after every change but a drag. The slider and its words are there only for two foods (`slider`).
+  - One food (a lookup of one, a barcode's product, a label typed in): `UseUp.One`, whose three fields hold what is typed. Food name is the name; Calories is `JS.string` of the calories in Grams, which is "100" for a lookup's numbers per 100 g. Draw the grams with `ofName`, then `detail(answer, calories:)` with the calories written with grouping, or `UseUp.One.noAnswer` with no answer.
+  - Add saves `items(kcalToUse:)` (each food at 1 g or more, from the answer the screen shows) titled `Several.title` trimmed or `One.title`, with `source` "manual", `note` "", and the lookup's `lookup_id`, which `MealBody` does not carry yet: C2b adds it. `canAdd` says whether there is anything to save; the page greys Add out otherwise.
+  - The page writes some numbers with `toLocaleString`: a card's grams and calories, the unused calories, Today's button. Here they are numbers, for the app to write with grouping.
+- **Where the core differs from the page,** decided by Claude in C2a (Josh may overturn each):
+  - `type` and `keep` given an index that is not a food's do nothing. The page is never asked for one.
+  - `Several` drops a weight past its last food, and `typing` is nil, not -1, when no field has the cursor.
+  - The page's `useUpSplit` also takes one pin as an object; `UseUp.split` takes a list.
 
 ## Default main-actor isolation in the app target
 

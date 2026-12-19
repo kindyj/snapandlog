@@ -26,7 +26,7 @@ How Claude is called: the model, who may call it, the admin's comparison of mode
 
 ## The free AI program (issue #65)
 
-The rules are Josh's, on #65; what #65 did not say was chosen as the smallest safe thing and is marked "chosen" here. The code is the section "the free AI program" in `server/app.js`; the admin screen is `admin/admin.js`.
+The rules are Josh's, on #65; what #65 did not say was chosen as the smallest safe thing and is marked "chosen" here. The code is the section "the free AI program" in `server/app.js`, and its routes (the admin screen's, and `POST /api/me/ai-notice`) are in `server/ai-routes.js`; the admin screen is `admin/admin.js`.
 
 - **When it starts.** The first start of the server with `OPEN_SIGNUP=1` on a database is the launch: `ai_program.launched_at` is set and every account then, admins aside, is given a seat (`how = 'launch'`) whose 30 days start then.
   - That can be more than the seat count, as #65 says ("every other account that exists on launch day starts in a seat").

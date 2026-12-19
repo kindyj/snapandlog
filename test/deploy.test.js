@@ -5,13 +5,14 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  TIMING, aclIsPrivate, checkBackupPath, checkClock, readBackupAnswer, readBlobList, requestId, chooseOurs, checkDeployments, checkGit, checkQuiet, checkSite, classifyHostFiles,
+  KUDU_READ_MS, TIMING, aclIsPrivate, checkBackupPath, checkClock, readBackupAnswer, readBlobList, requestId, chooseOurs, checkDeployments, checkGit, checkQuiet, checkSite, classifyHostFiles,
   copiesToDelete, copyName, copyWasQuiet, ended, firstBuild, inProgress, isTemporary, judgeBuild, judgeObserved, lookSince, sinceOurSend, sinceSend, judgeSite, lockIsStale, parseArgs, parseTime,
-  describeRecord, kuduNotAnswering, pickOurDeployment, printable, redact, resendProblems, sendVerdict, siteDistance, withoutAges,
+  describeRecord, fetchErrorText, isLocalFetchFault, kuduNotAnswering, pickOurDeployment, printable, redact, resendProblems, sendVerdict, siteDistance, thisMachineFault, withoutAges,
 } from "../scripts/deploy-rules.mjs";
 
 const at = (s) => Date.parse(s);
@@ -159,6 +160,42 @@ test("Kudu not answering before the send is said plainly, with the status, how l
     assert.match(text, /Try again over about an hour; if Kudu still does not answer, write what was seen on an issue and stop\./);
     assert.match(text, /Do not restart the app, restart or rescale the plan, or change a setting to bring Kudu back unless Josh says so at the time/);
     assert.match(text, /\(docs\/deploy\.md, "When Kudu is not answering"\)\.$/);
+  }
+});
+
+test("with the site not answering 200 too, the line does not advise waiting an hour", () => {
+  for (const site of [null, 502, 503]) {
+    const text = kuduNotAnswering({ where: "x", status: 502, ms: 1000, site });
+    assert.match(text, new RegExp(`The site answers ${site ?? "nothing"}\\. The site is not answering 200 either, and waiting about an hour is for a site that is up: tell Josh now\\. Do not restart the app`));
+    assert.doesNotMatch(text, /Try again over about an hour/);
+  }
+});
+
+test("a fetch that fails for want of a name, a route or a trusted certificate is this machine's fault, not Kudu's", () => {
+  const failed = (code, message) => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error(message), { code }) });
+  for (const code of ["ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "ENETDOWN", "CERT_HAS_EXPIRED", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "DEPTH_ZERO_SELF_SIGNED_CERT", "ERR_TLS_CERT_ALTNAME_INVALID"]) {
+    assert.equal(isLocalFetchFault(failed(code, "x")), true, code);
+  }
+  for (const code of ["ECONNRESET", "ECONNREFUSED", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT"]) assert.equal(isLocalFetchFault(failed(code, "x")), false, code);
+  assert.equal(isLocalFetchFault(new DOMException("The operation was aborted due to timeout", "TimeoutError")), false);
+  assert.equal(isLocalFetchFault(new Error("boom")), false);
+  assert.equal(fetchErrorText(failed("ENOTFOUND", "getaddrinfo ENOTFOUND h")), "fetch failed (ENOTFOUND: getaddrinfo ENOTFOUND h)");
+  assert.equal(fetchErrorText(failed("ECONNRESET", "read ECONNRESET")), "fetch failed: ECONNRESET");
+  assert.equal(fetchErrorText(new Error("boom")), "boom");
+  const text = thisMachineFault({ where: "h/api/x", error: "fetch failed (ENOTFOUND: getaddrinfo ENOTFOUND h)", site: 200 });
+  assert.match(text, /^This machine could not reach Kudu: h\/api\/x failed with fetch failed \(ENOTFOUND: getaddrinfo ENOTFOUND h\)\. .*not to Kudu.* The site answers 200\.$/);
+});
+
+test("the lines docs/deploy.md gives as what the script says are ones it can print: a read is given up at the limit", () => {
+  const doc = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "docs", "deploy.md"), "utf8");
+  const lines = [...doc.matchAll(/Kudu is not answering: (\S+) (?:gave no answer in (\d+) s|answered (\d{3}) after (\d+) s)/g)];
+  assert.ok(lines.length >= 2, "the doc's examples were not found");
+  for (const [line, where, none, status, after] of lines) {
+    const secs = Number(none ?? after);
+    assert.ok(secs * 1000 <= KUDU_READ_MS, `${line}: a request is given up at ${KUDU_READ_MS / 1000} s`);
+    if (none) assert.equal(secs * 1000, KUDU_READ_MS, `${line}: no answer is only after the limit`);
+    const printed = kuduNotAnswering({ where, status: status ? Number(status) : null, ms: secs * 1000, site: 200 });
+    assert.ok(printed.startsWith(line), `${line} is not what the script prints`);
   }
 });
 

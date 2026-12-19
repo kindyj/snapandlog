@@ -48,10 +48,10 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  BYTE_COPY_ADVICE, TIMING, USAGE, aclIsPrivate, checkBackupPath, checkClock, checkDeployments, checkGit, checkQuiet, checkSite,
+  BYTE_COPY_ADVICE, KUDU_READ_MS, TIMING, USAGE, aclIsPrivate, checkBackupPath, checkClock, checkDeployments, checkGit, checkQuiet, checkSite,
   classifyHostFiles, copiesToDelete, copyName, copyWasQuiet, firstBuild, judgeBuild, judgeSite, lockIsStale, parseArgs, parseTime,
   chooseOurs, describeRecord, isTemporary, judgeObserved, kuduNotAnswering, lookSince, printable, readBackupAnswer, readBlobList, redact, requestId,
-  resendProblems, sendVerdict, siteDistance, sinceOurSend, sinceSend, utc, withoutAges,
+  fetchErrorText, isLocalFetchFault, resendProblems, sendVerdict, siteDistance, sinceOurSend, sinceSend, thisMachineFault, utc, withoutAges,
 } from "./deploy-rules.mjs";
 
 export const ENDPOINTS = {
@@ -85,9 +85,11 @@ export class Refused extends Error {}
  * from the rest (kuduNotAnswering in deploy-rules.mjs), not a stack trace.
  */
 class KuduNotAnswering extends Error {
-  constructor(message, { url, status = null, ms, cause }) {
+  constructor(message, { url, status = null, ms, cause, local = false }) {
     super(message, cause ? { cause } : undefined);
-    Object.assign(this, { url, status, ms });
+    // local: the fetch never reached Kudu because of this machine (isLocalFetchFault), so the run
+    // says that, not that Kudu is not answering.
+    Object.assign(this, { url, status, ms, local });
   }
 }
 
@@ -366,7 +368,7 @@ export async function deploy(argv, io) {
     }
   }
   /** A request with the right token, to Kudu or to Azure Resource Manager. Gets a new token once on a 401. */
-  async function call(url, { method = "GET", headers = {}, body, timeoutMs = 30_000, duringStop = false, beforeFetch } = {}) {
+  async function call(url, { method = "GET", headers = {}, body, timeoutMs = KUDU_READ_MS, duringStop = false, beforeFetch } = {}) {
     // The one choke point for everything that changes the host (#180): every POST, PUT and DELETE
     // goes through here, and once a Ctrl-C has begun none may start, but the stop's own DELETE of
     // the backup request (duringStop). The main flow's call never returns (a throw would be caught
@@ -387,8 +389,9 @@ export async function deploy(argv, io) {
         res = await io.fetch(url, { method, body, signal: AbortSignal.timeout(timeoutMs), headers: { authorization: auth, "cache-control": "no-cache", ...version, ...headers } });
       } catch (e) {
         if (audience === KUDU_AUDIENCE) {
-          kuduFailed(`no answer: ${e.message}`);
-          throw new KuduNotAnswering(e.message, { url, ms: io.now() - asked.at, cause: e });
+          const local = isLocalFetchFault(e);
+          kuduFailed(local ? `this machine could not reach it: ${fetchErrorText(e)}` : `no answer: ${fetchErrorText(e)}`);
+          throw new KuduNotAnswering(fetchErrorText(e), { url, ms: io.now() - asked.at, cause: e, local });
         }
         throw e;
       } finally {
@@ -666,7 +669,10 @@ export async function deploy(argv, io) {
     await put.body?.cancel();
     if (!put.ok) {
       request = null; // Kudu refused it: there is no file to take away
-      throw new Refused(`Kudu answered ${put.status} when asked to write the backup request. ${BYTE_COPY_ADVICE}`);
+      const text = `Kudu answered ${put.status} when asked to write the backup request.`;
+      // A 5xx is Kudu not answering, and the copy of the file's bytes goes through Kudu too.
+      if (put.status >= 500) throw new KuduNotAnswering(text, { url: vfs(`${folder}${id}.request`), status: put.status, ms: io.now() - askedAt });
+      throw new Refused(`${text} ${BYTE_COPY_ADVICE}`);
     }
     request.landed = true;
     say(`  Asked the running app for a backup at ${utc(askedAt)} (${folder}${id}.request).`);
@@ -906,7 +912,7 @@ export async function deploy(argv, io) {
         records = await deployments();
         lastHeard = io.now();
       } catch (e) {
-        if (shown !== "unreachable") say(`  Kudu is not answering (${e.message}); still watching.`);
+        if (shown !== "unreachable") say(e.local ? `  This machine could not reach Kudu (${e.message}); still watching.` : `  Kudu is not answering (${e.message}); still watching.`);
         shown = "unreachable";
         // A failed read breaks a run of misses: "gone" takes two reads in a row that answered
         // and left the record out (#174: a miss, a 502 and a miss once made "has gone").
@@ -1430,6 +1436,7 @@ export async function deploy(argv, io) {
     const site = kuduDown ? await siteStatus() : null;
     if (stopping) { await stopping; return 130; }
     const why = e instanceof Refused ? e.message
+      : kuduDown && e.local ? thisMachineFault({ where: where(e.url), error: e.message, site })
       : kuduDown ? kuduNotAnswering({ where: where(e.url), status: e.status, ms: e.ms, error: e.status ? "" : e.message, site })
       : e.stack || e.message;
     if (!sent) say(`\nRefused. Nothing was sent:\n  - ${why}`);

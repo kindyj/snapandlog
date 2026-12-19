@@ -225,21 +225,64 @@ export function checkSite(status, flags = {}) {
   return [`https://snapandlog.com/ answered ${status ?? "nothing"} instead of 200 before anything was sent. If the site is down and this deploy is the fix, pass --site-down-ok.`];
 }
 
+/** How long a request to Kudu may take before it counts as no answer (unless its caller sets another). */
+export const KUDU_READ_MS = 30_000;
+
+/**
+ * The code a failed fetch carries in its `cause` (Node's fetch throws TypeError "fetch failed" and
+ * puts the reason there), or "".
+ */
+function fetchCode(e) {
+  return typeof e?.cause?.code === "string" ? e.cause.code : "";
+}
+
+// A fetch that fails with one of these never got as far as Kudu: this machine has no name for the
+// address, no route to it, or does not trust the certificate it was shown.
+const LOCAL_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "EAI_FAIL", "ENETUNREACH", "ENETDOWN"]);
+const TLS_CODES = /^(ERR_TLS_|ERR_SSL_|ERR_OSSL_|CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_(VERIFY|GET)_)/;
+
+/** Whether a failed fetch points at this machine (network, DNS, TLS) rather than at the server it asked. */
+export function isLocalFetchFault(e) {
+  const code = fetchCode(e);
+  return LOCAL_CODES.has(code) || TLS_CODES.test(code);
+}
+
+/** What a failed fetch says: "fetch failed" alone says nothing, so the reason in its cause is added. */
+export function fetchErrorText(e) {
+  const code = fetchCode(e);
+  if (!code) return e.message;
+  return isLocalFetchFault(e) ? `${e.message} (${code}: ${e.cause.message})` : `${e.message}: ${code}`;
+}
+
 /**
  * What a run says when Kudu gives no answer, or a 5xx, before anything is sent (#245). On
  * 2026-12-03 Kudu answered 500 after 43 s, or nothing within 30, for hours while the site
  * answered 200, and each run ended in a bare TimeoutError stack trace. Josh's rule (2026-12-06):
- * wait and report. `where` is the address as printed, `status` Kudu's answer (null for none),
- * `ms` how long the request took, `error` the request's own error when there was no answer, and
- * `site` what https://snapandlog.com/ answered just after (null for nothing).
+ * wait and report, while the site is up. `where` is the address as printed, `status` Kudu's
+ * answer (null for none), `ms` how long the request took, `error` the request's own error when
+ * there was no answer, and `site` what https://snapandlog.com/ answered just after (null for
+ * nothing). A request is given up at KUDU_READ_MS, so an answer that slow is printed as no answer.
+ * With the site not answering 200 the rule does not apply: the wait is not advised.
  */
 export function kuduNotAnswering({ where, status = null, ms, error = "", site = null }) {
   const took = `${Math.round(ms / SECOND)} s`;
   const how = status ? `answered ${status} after ${took}` : `gave no answer in ${took}${error ? ` (${error})` : ""}`;
-  return `Kudu is not answering: ${where} ${how}. The site answers ${site ?? "nothing"}. ` +
-    "Try again over about an hour; if Kudu still does not answer, write what was seen on an issue and stop. " +
+  const next = site === 200
+    ? "Try again over about an hour; if Kudu still does not answer, write what was seen on an issue and stop. "
+    : "The site is not answering 200 either, and waiting about an hour is for a site that is up: tell Josh now. ";
+  return `Kudu is not answering: ${where} ${how}. The site answers ${site ?? "nothing"}. ${next}` +
     "Do not restart the app, restart or rescale the plan, or change a setting to bring Kudu back unless Josh says so at the time " +
     '(docs/deploy.md, "When Kudu is not answering").';
+}
+
+/**
+ * What a run says when a request to Kudu failed before it reached anything (isLocalFetchFault):
+ * the fault is this machine's, so nothing is said about Kudu, and the rule of "When Kudu is not
+ * answering" does not apply. `error` is fetchErrorText of the failure.
+ */
+export function thisMachineFault({ where, error, site = null }) {
+  return `This machine could not reach Kudu: ${where} failed with ${error}. That points to this machine's network, DNS or TLS, not to Kudu: ` +
+    `check them, then run again. The site answers ${site ?? "nothing"}.`;
 }
 
 /**

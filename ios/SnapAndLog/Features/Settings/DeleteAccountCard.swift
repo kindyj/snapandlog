@@ -9,9 +9,10 @@ import SwiftUI
 /// - With Apple and no password: "Delete my account…" asks first, in an alert that says everything goes
 ///   and cannot be undone; then Apple's sheet, and POST /api/me/delete/apple with its identity token
 ///   and a nonce asked for just before (issue #51).
+/// - With Google and no password (and no Apple): the same question, then Google's page, and POST
+///   /api/me/delete/google with its ID token and a nonce asked for just before (#351).
 /// - With a password: "Delete my account…" opens the website's second step in the card, the password
 ///   and "Delete everything for good", which sends DELETE /api/me.
-/// - Only Google: deleted on the website, which can go to Google; the app cannot yet.
 /// - An admin: not here, as on the website.
 ///
 /// Once deleted, `AppModel.deleteAccount` forgets the token and everything held of the account, its
@@ -19,6 +20,7 @@ import SwiftUI
 struct DeleteAccountCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.authorizationController) private var authorizationController
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     private let user: User
     /// What the busy screen over Settings says, while a deletion is under way.
     @Binding private var busy: String?
@@ -49,11 +51,7 @@ struct DeleteAccountCard: View {
             case .admin:
                 Text("An admin account cannot be deleted here.")
                     .foregroundStyle(Theme.ink)
-            case .website:
-                Text("This account signs in with Google, which the app cannot do yet, so it is deleted in Settings on the website, at [snapandlog.com](https://snapandlog.com).")
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            case .apple:
+            case .apple, .google:
                 errorLine
                 DangerButton("Delete my account…") {
                     guard busy == nil else { return }
@@ -89,12 +87,17 @@ struct DeleteAccountCard: View {
         // An alert, not a confirmation dialog: on iOS 26 that is a popover whose only way out is a tap
         // outside it, and this question should say plainly what each choice does.
         .alert("Delete your account?", isPresented: $confirming) {
-            Button("Delete", role: .destructive) { deleteWithApple() }
+            Button("Delete", role: .destructive) {
+                if google { deleteWithGoogle() } else { deleteWithApple() }
+            }
             Button("Keep my account", role: .cancel) {}
         } message: {
-            Text("Everything in it is deleted: your meals and their photos, your weigh-ins, your goal and sizes, and the barcode numbers you saved. It cannot be undone. Apple then asks you to confirm it is you.")
+            Text(verbatim: "Everything in it is deleted: your meals and their photos, your weigh-ins, your goal and sizes, and the barcode numbers you saved. It cannot be undone. \(google ? "Google" : "Apple") then asks you to confirm it is you.")
         }
     }
+
+    /// The account confirms with Google, not Apple.
+    private var google: Bool { AccountDeletion.way(for: user) == .google }
 
     @ViewBuilder
     private var errorLine: some View {
@@ -124,6 +127,30 @@ struct DeleteAccountCard: View {
                 // Closing Apple's sheet is not an error, and nothing was deleted.
             } catch AppleSheetError.failed {
                 error = AppleSheetError.sentence
+            } catch {
+                await refused(error)
+            }
+            busy = nil
+        }
+    }
+
+    private func deleteWithGoogle() {
+        guard busy == nil else { return }
+        busy = "Waiting for Google…"
+        error = nil
+        Task {
+            do {
+                let nonce = try await model.api.googleDeletionNonce()
+                let idToken = try await GoogleAuthorization.current.authorize(nonceClaim: nonce.claim, session: webAuthenticationSession)
+                busy = "Deleting your account…"
+                let request = try APIRequest.post("/api/me/delete/google", json: GoogleTokenBody(idToken: idToken, nonce: nonce.nonce))
+                try await withTimeInTheBackground("Delete the account") {
+                    try await model.deleteAccount(request)
+                }
+            } catch GoogleSignInError.cancelled {
+                // Closing Google's sheet, or saying no on its page, is not an error, and nothing was deleted.
+            } catch GoogleSignInError.failed {
+                error = GoogleSignInError.sentence
             } catch {
                 await refused(error)
             }

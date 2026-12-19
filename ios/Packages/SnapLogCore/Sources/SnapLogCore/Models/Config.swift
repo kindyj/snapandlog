@@ -1,7 +1,10 @@
 /// What the sign-in screen needs before anyone has signed in: GET /api/config in server/app.js.
 public struct Config: Decodable, Equatable, Sendable {
-    /// Google sign-in is set up on this server.
+    /// Google sign-in is set up on this server for the website.
     public let google: Bool
+    /// Sign in with Google is on for the iPhone app (`GOOGLE_IOS_CLIENT_ID`, #351): the sign-in screen
+    /// shows its button. False when the server does not say, as one from before it does not.
+    public let googleApp: Bool
     /// Sign in with Apple is set up on this server (`APPLE_CLIENT_ID`, issue #51): the sign-in screen
     /// shows its button. False when the server does not say, as one from before it does not.
     public let apple: Bool
@@ -30,11 +33,13 @@ public struct Config: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case google, apple, mail, signup, consent
+        case googleApp = "google_app"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         google = try c.decode(Bool.self, forKey: .google)
+        googleApp = try c.decodeIfPresent(Bool.self, forKey: .googleApp) ?? false
         apple = try c.decodeIfPresent(Bool.self, forKey: .apple) ?? false
         mail = try c.decode(Bool.self, forKey: .mail)
         signup = try c.decode(SignupMode.self, forKey: .signup)

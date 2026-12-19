@@ -36,13 +36,6 @@ private func creditText(_ p: Product) -> String? {
     }.joined()
 }
 
-/// The page's lines on the serving with the clause that points at "Type the serving size" and
-/// "Photograph the label" taken off, as the app says them until C3 and C4.
-private func withoutTheButtons(_ line: String) -> String {
-    line.replacingOccurrences(of: ", or give the real one.", with: ".")
-        .replacingOccurrences(of: ", or give the serving size from the package.", with: ".")
-}
-
 /// The calories as the page writes them, "23,520 kcal", as a number.
 private func calories(_ kcal: String) -> Double? {
     guard kcal.hasSuffix(" kcal") else { return nil }
@@ -67,8 +60,9 @@ private func dayName(_ day: String) -> String {
         #expect(Serving.unitChoices(p).map(\.label) == row.choices, "\(p.name)")
 
         let note = Serving.unitNote(p, start.mode)
-        let lines = (note.isEmpty ? [] : [note]) + [ProductAmount.servingLine(p)].compactMap { $0 }
-        #expect(lines == row.lines.map(withoutTheButtons), "\(p.name)")
+        // As the page drew it before the AI was asked (`asking: false`), as for a product it is not asked about.
+        let lines = (note.isEmpty ? [] : [note]) + [ProductAmount.servingLine(p, asking: false)].compactMap { $0 }
+        #expect(lines == row.lines, "\(p.name)")
 
         if let e = Serving.eaten(p, start) {
             #expect(e.calories == calories(row.kcal), "\(p.name)")
@@ -87,16 +81,20 @@ private func dayName(_ day: String) -> String {
     }
 }
 
-@Test func theServingLineLeavesOutWhatTheAppCannotDoYet() throws {
-    #expect(ProductAmount.servingLine(try product(ServerAnswers.amountPeanutButter)) == nil)
-    #expect(ProductAmount.servingLine(try product(ServerAnswers.amountNoServing))
-        == "No serving size is known for this product, so there is no amount to start from. Type how much you ate.")
-    #expect(ProductAmount.servingLine(try product(ServerAnswers.amountGuess))
-        == "This serving size is the AI's guess, not what is printed: 3 cookies (35g). Check it against the package.")
+@Test func theServingLineIsThePages() throws {
+    #expect(ProductAmount.servingLine(try product(ServerAnswers.amountPeanutButter), asking: false) == nil)
+    #expect(ProductAmount.servingLine(try product(ServerAnswers.amountPeanutButter), asking: true) == nil)
+    #expect(ProductAmount.servingLine(try product(ServerAnswers.amountNoServing), asking: false)
+        == "No serving size is known for this product, so there is no amount to start from. Type how much you ate, or give the serving size from the package.")
+    #expect(ProductAmount.servingLine(try product(ServerAnswers.amountNoServing), asking: true)
+        == "No serving size is known for this product. Asking the AI for the usual one…")
+    #expect(ProductAmount.servingLine(try product(ServerAnswers.amountGuess), asking: false)
+        == "This serving size is the AI's guess, not what is printed: 3 cookies (35g). Check it against the package, or give the real one.")
     // ---- not in the page's runs: a guess with no words of its own is said by its weight.
     var bare = try product(ServerAnswers.amountGuess)
     bare.servingGuess = ServingGuess(servingG: 35, servingText: "")
-    #expect(ProductAmount.servingLine(bare) == "This serving size is the AI's guess, not what is printed: 35 g. Check it against the package.")
+    #expect(ProductAmount.servingLine(bare, asking: false)
+        == "This serving size is the AI's guess, not what is printed: 35 g. Check it against the package, or give the real one.")
 }
 
 // ---- an amount entered, and what "Add it" sends
@@ -187,6 +185,19 @@ private func dayName(_ day: String) -> String {
     // Typing keeps the unit and drops the exact grams of a unit change and the note, as `typeAmount` does.
     let typed = ProductAmount.typed(Serving.Amount(mode: .oz, amount: "2.258", exact: 64, note: "Moved."), "2,5")
     #expect(typed == Serving.Amount(mode: .oz, amount: "2.5", exact: nil, note: ""))
+}
+
+@Test func aPointAtTheEndIsReadAsSafariReadsIt() throws {
+    // "1." is one serving, as Safari gives the page's number field: WebKit drops a point at the end
+    // before it reads the number. The HTML standard's own rule gives no amount for it until a digit
+    // follows. docs/ios.md lists it beside the lone comma.
+    let p = try product(ServerAnswers.amountPeanutButter)
+    let point = ProductAmount.typed(Serving.productStart(p), "1.")
+    let one = ProductAmount.typed(Serving.productStart(p), "1")
+    #expect(point.amount == "1.")
+    #expect(Serving.eaten(p, point) == Serving.eaten(p, one))
+    #expect(try sent(try #require(ProductAmount.body(p, point, day: "2026-12-09", slot: "lunch")))
+        == sent(try #require(ProductAmount.body(p, one, day: "2026-12-09", slot: "lunch"))))
 }
 
 // ---- "Is this your food?"

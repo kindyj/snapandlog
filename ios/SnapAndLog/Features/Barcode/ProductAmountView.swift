@@ -13,10 +13,15 @@ import SwiftUI
 /// - A change of unit converts the amount and keeps the grams behind it (`Serving.switchUnit`).
 /// - "Add it" with no amount sends nothing and puts the cursor in the field, where the page disables it.
 /// - A refusal is said in the server's words, above the part of the day.
-/// - Not here until C3 and C4: asking the AI for a serving the product lacks, "Type the serving size",
-///   "Photograph the label", and "These numbers are wrong".
+/// - A product a food database gave with no serving has the AI asked for the usual one as the screen opens
+///   (`Serving.asksForGuess`, POST …/serving-guess), with nothing over the screen; the serving line says so
+///   meanwhile. A guess that comes starts an amount still empty at one serving of it (`Serving.afterGuess`);
+///   no guess, a refusal or a failure leaves the screen as it was, as on the page.
+/// - "Type the serving size", under the line on a serving not known or guessed, and "These numbers are
+///   wrong", under the card, open "Fix the numbers" (`ProductEditView`); saved, the screen shows the
+///   person's own numbers and keeps the amount as `Serving.afterServingChange` says.
+/// - Not here until C3: "Photograph the label" beside "Type the serving size".
 struct ProductAmountView: View {
-    let product: Product
     let day: String
     /// What the scan screen's overlay says while the meal is saved; while it shows, neither Back nor a
     /// swipe leaves the screen.
@@ -28,6 +33,14 @@ struct ProductAmountView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var bigSize: CGFloat = 52
+    /// The product as the server last gave it: from the lookup, with the AI's guess, or saved by "Fix the
+    /// numbers".
+    @State private var product: Product
+    /// The AI is being asked for a serving (the page's `s.asking`). True from the first frame when it will
+    /// be, as the page asks before it draws the screen.
+    @State private var asking: Bool
+    @State private var askedForGuess = false
+    @State private var editing = false
     @State private var amount: Serving.Amount
     /// The field's text as typed. `amount.amount` is the same with a lone comma read as the point.
     @State private var shown: String
@@ -40,7 +53,8 @@ struct ProductAmountView: View {
         product: Product, day: String, slot: String?, busy: Binding<String?>, focus: FocusState<BarcodeView.Field?>.Binding,
         onAdded: @escaping () -> Void
     ) {
-        self.product = product
+        _product = State(initialValue: product)
+        _asking = State(initialValue: Serving.asksForGuess(product))
         self.day = day
         _busy = busy
         self.focus = focus
@@ -68,12 +82,14 @@ struct ProductAmountView: View {
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let servingLine = ProductAmount.servingLine(product) {
+            if let servingLine = ProductAmount.servingLine(product, asking: asking) {
                 Text(servingLine)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("amount-serving")
+                // C3 puts "Photograph the label" beside it, for a product with a barcode.
+                WideButton(ProductAmount.typeTheServing) { openEdit() }
             }
             caloriesLines
             if let error {
@@ -89,6 +105,22 @@ struct ProductAmountView: View {
             Task { @MainActor in
                 selection = TextSelection(range: shown.startIndex..<shown.endIndex)
             }
+        }
+        .sheet(isPresented: $editing) {
+            // Every product here has a barcode until C3 brings a label's food with none.
+            if let barcode = product.barcode {
+                ProductEditView(product: product, barcode: barcode) { before, saved in
+                    took(saved, before: before)
+                }
+                .environment(model)
+            }
+        }
+        .task { await askForGuess() }
+        // C3 shows "Check the numbers again" here for a food with no barcode.
+        if product.barcode != nil {
+            Button(ProductAmount.theseNumbersAreWrong) { openEdit() }
+                .foregroundStyle(Theme.brand)
+                .frame(minHeight: 44)
         }
     }
 
@@ -167,6 +199,55 @@ struct ProductAmountView: View {
             selection = nil
             shown = amount.amount
         })
+    }
+
+    /// "Type the serving size" and "These numbers are wrong" (`openEdit`): "Fix the numbers", filled from the
+    /// product, with the keyboard put away and the screen's refusal cleared, as the page clears it.
+    private func openEdit() {
+        guard busy == nil else { return }
+        focus.wrappedValue = nil
+        error = nil
+        editing = true
+    }
+
+    /// The numbers saved: the person's own row from now on. Grams and ounces typed stay as typed, a count of
+    /// servings stays and its grams follow (the note says so), and a serving just given starts an empty
+    /// amount at one (`Serving.afterServingChange`, from the product the form was for).
+    private func took(_ saved: Product, before: Product) {
+        let next = Serving.afterServingChange(before: before, product: saved, amount)
+        product = saved
+        show(next)
+    }
+
+    /// The AI's guess at a serving (`askServingGuess`), asked once, as the screen opens, for a product
+    /// `Serving.asksForGuess` names. Its answer is taken only while this screen is open; no guess, a
+    /// refusal or a failure leaves it as it was, saying nothing, as the page does.
+    private func askForGuess() async {
+        guard !askedForGuess else { return }
+        askedForGuess = true
+        guard asking, let barcode = product.barcode else { return }
+        let answer = try? await model.api.askServingGuess(barcode)
+        // Gone from the screen before the answer, which is not taken: the screen asks again should it come back.
+        guard !Task.isCancelled else {
+            askedForGuess = false
+            return
+        }
+        asking = false
+        guard let answer else { return }
+        let next = Serving.afterGuess(product, amount, answer: answer)
+        product = next.product
+        show(next.amount)
+    }
+
+    /// The amount as worked out again, with its text in the field when that changed (a lone comma typed
+    /// stays as typed otherwise).
+    private func show(_ next: Serving.Amount) {
+        if next.amount != amount.amount {
+            // A selection in the old text is no place in the new one.
+            selection = nil
+            shown = next.amount
+        }
+        amount = next
     }
 
     /// "Add it": the food as a meal of its own on the day, then Today. With no amount, nothing is sent and

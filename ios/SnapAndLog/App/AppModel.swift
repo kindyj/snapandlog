@@ -143,7 +143,8 @@ final class AppModel {
     /// Deletes the account with `request`, DELETE /api/me with the password, or POST
     /// /api/me/delete/apple or /api/me/delete/google with a fresh Apple or Google sign-in. Once the
     /// server says it is done, the client has let go of the token, everything held of the account goes,
-    /// its photos on disk too, and sign-in says it was deleted. A refusal throws and changes nothing (`AccountDeletion.refusal`).
+    /// its photos on disk too, and sign-in says it was deleted. A refusal throws and changes nothing
+    /// (`AccountDeletion.refusal`).
     func deleteAccount(_ request: APIRequest) async throws {
         try await api.deleteAccount(request)
         forgetAccount()

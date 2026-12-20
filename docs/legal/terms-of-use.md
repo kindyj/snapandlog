@@ -18,7 +18,7 @@ By making an account or using the app, you agree to these terms. If you do not a
 ## Your account
 
 - Keep your password to yourself. You are responsible for what is done with your account.
-- If you think someone else has got into your account, use "Sign out everywhere" in Settings, on the website or in the iPhone app, and tell me.
+- If you think someone else has got into your account, use "Sign out everywhere" in Settings, on the website or in the iPhone app, and tell me. An account that signs in only with Apple cannot be used on the website: if you cannot get into the app, tell me, and I will sign it out everywhere.
 - If you forget your password, the app can email you a link to choose a new one, but only if your account has a confirmed email address; without one, the app cannot reset it. If your account has no password because you sign in with Google or with Apple, losing that Google or Apple account means losing your way in.
 
 ## The app is not medical advice

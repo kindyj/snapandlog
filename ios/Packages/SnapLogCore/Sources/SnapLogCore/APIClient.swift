@@ -206,6 +206,19 @@ public actor APIClient {
         try? tokens.save(nil)
     }
 
+    /// Ends every session of the account, this one too: POST /api/logout/all (`SignOutEverywhere`).
+    /// Throws as `send(_:as:)`, and a refusal or no answer ends nothing here: the other sessions may not
+    /// have ended either, so the phone stays signed in, as the website does.
+    ///
+    /// Once the server says they are ended, the client lets go of the token and the store forgets it, in
+    /// the same turn of the actor as the answer is read, and tells the server nothing more, as after a
+    /// deletion: a logout would only be refused.
+    public func signOutEverywhere() async throws {
+        _ = try await exchange(.post("/api/logout/all"))
+        letGoOfToken()
+        try? tokens.save(nil)
+    }
+
     /// Signs this phone out: forgets the token at once, so an answer still out for the session is thrown
     /// away and the next request carries no token. Then it tells the server (POST /api/logout with the
     /// token it forgot), so the session ends there too, without waiting for the answer: whatever the

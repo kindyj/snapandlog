@@ -1,0 +1,4 @@
+{
+  "status": 200,
+  "body": {"month":"2026-12","estimates":3,"cost_usd":0.05399999999999999,"unpriced":0,"recent":[{"utc_day":"2026-12-19","model":"claude-opus-5-5","input_tokens":2000,"output_tokens":500,"cost_usd":0.018},{"utc_day":"2026-12-19","model":"claude-opus-5-5","input_tokens":2000,"output_tokens":500,"cost_usd":0.018},{"utc_day":"2026-12-19","model":"claude-opus-5-5","input_tokens":2000,"output_tokens":500,"cost_usd":0.018}]}
+}

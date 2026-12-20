@@ -37,11 +37,17 @@ enum AppTab: Hashable {
 /// stays open past it. A new tab goes here, behind the same gate unless it is Settings. Today is told
 /// which tab is shown, so a meal tapped while the day was loading opens only if Today still is.
 /// Weight's "Set a goal weight" selects Settings with its goal card at the goal weight.
+///
+/// Settings' busy screen is drawn here, over the tab bar as well as the page, as the page's overlay
+/// covers its whole window: while a save or a send of a Settings card is out, no tab can be selected,
+/// so Settings is never started again under it and the answer reaches the card that sent it.
 private struct SignedInView: View {
     @Environment(AppModel.self) private var model
     @State private var tab = AppTab.today
     /// Weight's "Set a goal weight" was tapped; Settings takes it when its card starts again.
     @State private var goalWeightAsked = false
+    /// What Settings' busy screen says while one of its cards' requests is out, or nil.
+    @State private var settingsBusy: String?
 
     var body: some View {
         TabView(selection: $tab) {
@@ -63,9 +69,14 @@ private struct SignedInView: View {
                     }
                 }
             }
-            // Settings starts its goal card again each time it is selected, as `go("settings")` does.
+            // Settings starts its cards again each time it is selected, as `go("settings")` does.
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                SettingsView(tab: $tab, goalWeightAsked: $goalWeightAsked)
+                SettingsView(tab: $tab, goalWeightAsked: $goalWeightAsked, busy: $settingsBusy)
+            }
+        }
+        .overlay {
+            if let settingsBusy {
+                BusyOverlay(settingsBusy)
             }
         }
     }

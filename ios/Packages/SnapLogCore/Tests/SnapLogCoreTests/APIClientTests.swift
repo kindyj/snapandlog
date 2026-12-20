@@ -891,3 +891,50 @@ private func sentBody(_ request: URLRequest) -> String? {
     #expect(await !api.isSignedIn)
     #expect(await events.seen == [.sessionEnded])
 }
+
+// ---- signing out everywhere
+
+@Test func signingOutEverywhereLetsGoOfTheTokenOnceTheServerSaysEverySessionEnded() async throws {
+    let server = FakeServer([.status(200, ServerAnswers.loggedOutEverywhere), .status(200, ServerAnswers.config)])
+    let store = MemoryTokenStore(ServerAnswers.token)
+    let events = Events()
+    let api = await client(server, store, events: events)
+
+    try await api.signOutEverywhere()
+    #expect(await !api.isSignedIn)
+    #expect(store.token == nil)
+    #expect(await events.seen.isEmpty)
+    _ = try await api.config()
+
+    let sent = await server.sent
+    // No POST /api/logout after it: this session ended with the others.
+    #expect(sent.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" } == ["POST /api/logout/all", "GET /api/config"])
+    #expect(sent.map(bearer) == ["Bearer \(ServerAnswers.token)", nil])
+    #expect(sentBody(sent[0]) == nil, "a body was sent")
+}
+
+@Test func signingOutEverywhereWithNoAnswerOrARefusalStaysSignedIn() async throws {
+    let server = FakeServer([
+        .fails(Offline()),
+        .status(500, #"{"error":"Something went wrong on the server."}"#),
+        .status(401, ServerAnswers.pleaseSignIn),
+    ])
+    let store = MemoryTokenStore(ServerAnswers.token)
+    let events = Events()
+    let api = await client(server, store, events: events)
+
+    // The other sessions may not have ended: this one stays, and the card says why.
+    await #expect(throws: APIError.noConnection) { try await api.signOutEverywhere() }
+    #expect(await api.isSignedIn)
+    let refused = await #expect(throws: APIError.self) { try await api.signOutEverywhere() }
+    #expect(refused?.message == "Something went wrong on the server.")
+    #expect(await api.isSignedIn)
+    #expect(store.token == ServerAnswers.token)
+    #expect(await events.seen.isEmpty)
+
+    // A session already over ends here as for any request.
+    let over = await #expect(throws: APIError.self) { try await api.signOutEverywhere() }
+    #expect(over?.kind == .notSignedIn)
+    #expect(await !api.isSignedIn)
+    #expect(await events.seen == [.sessionEnded])
+}

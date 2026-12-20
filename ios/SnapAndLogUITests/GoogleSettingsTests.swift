@@ -3,7 +3,8 @@ import XCTest
 /// Settings' "Signing in" card (`SigningInCard`, #351): linking a Google account, unlinking it, and
 /// deleting an account that only Google opens, on the real server's answers kept in
 /// Fixtures/google-answers, with Google's page stood in for by `GoogleStandIn` (`LaunchSetting.google`).
-/// Settings sends nothing when it appears.
+/// Settings asks for nothing but its AI estimates when it appears (GET /api/usage, from
+/// Fixtures/settings-answers).
 final class GoogleSettingsTests: ScreenshotTestCase {
     private let answers = "google-answers"
     private let token = "a-made-up-token-for-the-ui-tests"
@@ -20,7 +21,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
     /// Unlink, and unlinked.
     @MainActor
     func testAPasswordAccountLinksAndUnlinksGoogle() throws {
-        let server = try startServer(answers)
+        let server = try startServer(answers, "settings-answers")
         let today = TodayTests.day(0)
         server.answer(
             "GET", "/api/me",
@@ -47,11 +48,11 @@ final class GoogleSettingsTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["With your name and password."].exists)
         XCTAssertEqual(link.label, "Link a Google account")
         XCTAssertFalse(app.buttons["Unlink"].exists, "Unlink shows with no Google account linked")
-        XCTAssertEqual(sent(server), ["GET /api/me 200", "GET /api/days/\(today) 200"], "Settings sent something when it appeared")
+        XCTAssertEqual(sent(server), ["GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200"], "Settings sent more than its AI estimates when it appeared")
 
         // Closed: nothing said, nothing linked.
         link.tap()
-        XCTAssertTrue(waitFor { server.answered.count == 3 }, "no nonce was asked for")
+        XCTAssertTrue(waitFor { server.answered.count == 4 }, "no nonce was asked for")
         pause(1)
         XCTAssertFalse(app.staticTexts["Sign in with Google did not finish. Try again."].exists, "closing the page said something")
         XCTAssertTrue(server.requests("POST", "/api/me/google").isEmpty, "a closed page linked")
@@ -101,7 +102,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
         XCTAssertFalse(linked.exists)
 
         XCTAssertEqual(sent(server), [
-            "GET /api/me 200", "GET /api/days/\(today) 200",
+            "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200",
             "POST /api/me/google/nonce 200",
             "POST /api/me/google/nonce 200",
             "POST /api/me/google/nonce 200", "POST /api/me/google 401",
@@ -122,7 +123,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
     /// is unlinked only Apple will.
     @MainActor
     func testAnAppleAccountLinksGoogle() throws {
-        let server = try startServer(answers)
+        let server = try startServer(answers, "settings-answers")
         let today = TodayTests.day(0)
         server.answer("GET", "/api/me", try .fixture("me-apple.json", scenario: answers))
         server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: "today-answers"))
@@ -150,7 +151,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
         XCTAssertTrue(app.buttons["Unlink"].exists, "Unlink does not show though the server says it can")
 
         XCTAssertEqual(sent(server), [
-            "GET /api/me 200", "GET /api/days/\(today) 200",
+            "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200",
             "POST /api/me/google/nonce 200", "POST /api/me/google 200",
         ])
         XCTAssertEqual(body(server.requests("POST", "/api/me/google").first)["id_token"] as? String, "fake:ann:\(linkClaim)")
@@ -161,7 +162,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
     /// account each refused, still signed in; then deleted, and on sign-in with no token.
     @MainActor
     func testAGoogleOnlyAccountIsDeletedAfterItsConfirmation() throws {
-        let server = try startServer(answers)
+        let server = try startServer(answers, "settings-answers")
         let today = TodayTests.day(0)
         server.answer("GET", "/api/me", try .fixture("me-google.json", scenario: answers))
         server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: "today-answers"))
@@ -228,7 +229,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
         XCTAssertTrue(goodbye, "sign-in does not say the account was deleted")
 
         XCTAssertEqual(sent(server), [
-            "GET /api/me 200", "GET /api/days/\(today) 200",
+            "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200",
             "POST /api/me/delete/google/nonce 200",
             "POST /api/me/delete/google/nonce 200", "POST /api/me/delete/google 401",
             "POST /api/me/delete/google/nonce 200", "POST /api/me/delete/google 403",
@@ -244,11 +245,11 @@ final class GoogleSettingsTests: ScreenshotTestCase {
         XCTAssertNil(server.requests("GET", "/api/config").first?.header("Authorization"), "the token was kept after the deletion")
     }
 
-    /// A server with Sign in with Google off for the app: Link is offered, as Settings asks nothing when
-    /// it appears, and pressed it says Google is not on here.
+    /// A server with Sign in with Google off for the app: Link is offered, as Settings does not ask whether
+    /// Google is on when it appears, and pressed it says Google is not on here.
     @MainActor
     func testLinkingWithGoogleOffForTheAppSaysSo() throws {
-        let server = try startServer(answers)
+        let server = try startServer(answers, "settings-answers")
         let today = TodayTests.day(0)
         server.answer("GET", "/api/me", try .fixture("me-password.json", scenario: answers))
         server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: "today-answers"))
@@ -266,7 +267,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
         XCTAssertTrue(said, "the 404 was not said in the app's words")
         XCTAssertTrue(app.tabBars.buttons["Settings"].exists, "a 404 signed out")
         XCTAssertEqual(sent(server), [
-            "GET /api/me 200", "GET /api/days/\(today) 200",
+            "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200",
             "POST /api/me/google/nonce 404",
         ])
     }

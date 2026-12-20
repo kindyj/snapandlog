@@ -147,7 +147,7 @@ private let flow = GoogleOAuth.Flow(nonceClaim: ServerAnswers.googleNonceClaim, 
         "https://accounts.google.com/o/oauth2/v2/auth" +
         "?client_id=854526565255-javn1g0fj06j7pf8jcpr83ahlu77upv1.apps.googleusercontent.com" +
         "&response_type=code" +
-        "&scope=openid%20email%20profile" +
+        "&scope=openid%20profile" +
         "&redirect_uri=com.googleusercontent.apps.854526565255-javn1g0fj06j7pf8jcpr83ahlu77upv1%3A%2Foauth2callback" +
         "&state=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8" +
         "&nonce=\(ServerAnswers.googleNonceClaim)" +

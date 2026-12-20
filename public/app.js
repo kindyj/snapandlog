@@ -790,6 +790,7 @@ function viewAuth() {
         "data-form-type": register ? "register" : "login",
       },
       h("label", {}, "Name", name),
+      register && h("p", { class: "muted small" }, "It does not have to be your real name."),
       h("label", {}, register ? "Password (8 or more characters)" : "Password", password),
       withEmail && [
         h("label", {}, "Email address (optional)", email),
@@ -1313,6 +1314,7 @@ const AUTH_WORDS = {
   expired: "That sign-in took too long, or was started in another browser. Try again.",
   cancelled: "The Google sign-in was cancelled.",
   failed: "Google could not confirm who you are. Try again.",
+  unavailable: "Sign-in with Google is not available just now. Sign in another way, or try again later.",
   signin: "Sign in first. You can then link your Google account from Settings.",
   linked: "Your Google account is linked. You can sign in with it from now on.",
   taken: "That Google account already opens a different account here, so it was not linked.",
@@ -1367,6 +1369,7 @@ function viewSignup() {
       { class: "card stack", onsubmit: submit },
       h("p", { class: "muted" }, `You are signing up with your Google account${s.email ? ` (${s.email})` : ""}. A few more things and you are in.`),
       h("label", {}, "Name (what the app calls you)", name),
+      h("p", { class: "muted small" }, "It does not have to be your real name."),
       askCode && h("label", {}, "Invite code", code),
       signupBoxes(s),
       legalLinks(),

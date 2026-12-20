@@ -82,7 +82,8 @@ public enum GoogleOAuth {
             let query: [(String, String)] = [
                 ("client_id", GoogleOAuth.clientID),
                 ("response_type", "code"),
-                ("scope", "openid email profile"),
+                // No "email", as on the website: the app keeps no Google address, so it asks for none.
+                ("scope", "openid profile"),
                 ("redirect_uri", GoogleOAuth.redirectURI),
                 ("state", state),
                 ("nonce", nonceClaim),

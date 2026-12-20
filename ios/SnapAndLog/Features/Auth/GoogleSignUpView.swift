@@ -48,6 +48,10 @@ struct GoogleSignUpView: View {
                         .focused($focus, equals: .name)
                         .onSubmit { focus = askCode ? .code : nil }
                 }
+                Text(verbatim: SignUpName.note)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                 if askCode {
                     LabelledField(label: "Invite code") {
                         TextField("Invite code", text: $form.code, prompt: Text(""))

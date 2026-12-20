@@ -312,8 +312,10 @@ export function openDb(path, journalMode = "WAL") {
 
     -- Added 2026-11-30: an account at a sign-in provider ('google', or since 2026-12-08 'apple',
     -- issue #51) that opens one of ours, at most one per provider per account.
-    -- subject is the provider's own id for the account, which never changes; the email can,
-    -- so it is kept only to show the person which account is linked, never to find them by.
+    -- subject is the provider's own id for the account, which never changes (Google's is kept as a
+    -- keyed hash once GOOGLE_ID_KEY is set: server/google-ids.js). The email is Apple's, kept only to
+    -- show the person which account is linked, never to find them by; Google's is '' (since
+    -- 2026-12-20: not kept, forgetGoogleEmails).
     -- A person made by a provider sign-in has no password: users.pass_hash is ''.
     CREATE TABLE IF NOT EXISTS identities (
       provider   TEXT NOT NULL,
@@ -527,6 +529,7 @@ export function openDb(path, journalMode = "WAL") {
     makeSignupDays(db);
     tagPhotos(db);
     keepOffApart(db);
+    forgetGoogleEmails(db);
   } catch (err) {
     db.close();
     throw err;
@@ -628,6 +631,25 @@ function makeSignupDays(db) {
  *   photo_tags_follow does for photos. A start could not put it right afterwards: once that code
  *   has corrected the label too, the row cannot be told from a correction of the database's numbers.
  */
+/**
+ * Since 2026-12-20 the app keeps no Google address: every linked Google account's identities.email,
+ * and every half-finished Google sign-up's pending_signups.email, is blanked to ''. In one transaction;
+ * a later start finds nothing to blank, unless the code before this wrote one during a deploy's
+ * overlap. secure_delete (above) overwrites the old text in the file. Apple's rows are left as they are.
+ */
+function forgetGoogleEmails(db, log = console.log) {
+  db.exec("BEGIN");
+  try {
+    const linked = db.prepare("UPDATE identities SET email = '' WHERE provider = 'google' AND email != ''").run().changes;
+    const pending = db.prepare("UPDATE pending_signups SET email = '' WHERE provider = 'google' AND email != ''").run().changes;
+    db.exec("COMMIT");
+    if (linked || pending) log(`Google addresses no longer kept: blanked on ${linked} linked accounts and ${pending} half-finished sign-ups.`);
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
 function keepOffApart(db, log = console.log) {
   const addOrigin = !db.prepare("PRAGMA table_info(products)").all().some((c) => c.name === "origin");
   let moved;

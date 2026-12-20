@@ -344,8 +344,9 @@ export function endAllSessions(db, res, userId, secure) {
 }
 
 // What the app knows about a person. has_password is 0 for an account that can only be
-// reached through Google or Apple; google_email is NULL unless a Google account is linked (and ''
-// when Google gave no email for it), and apple_email the same for an Apple account (issue #51).
+// reached through Google or Apple; google_email is NULL unless a Google account is linked, and then
+// '' (Google's address is not kept), and apple_email is NULL unless an Apple account is linked, and
+// then its address, or '' when Apple gave none (issue #51).
 // email is the address the person gave (issue #5), and
 // email_verified_at when its link was opened; both NULL until then. health_consent_version and
 // health_consent_at are the newest of the person's consents to the collection of their health data

@@ -566,7 +566,7 @@ test("a linked Google account lets the AI in, and unlinking it shuts it again", 
   const ann = await env.register("Ann");
   await refusedEverywhere(env, ann, BOTH_WAYS);
   assert.match(await ann.google("ann", { link: true }), /^\/\?/);
-  assert.equal((await ann("GET", "/api/me")).body.user.google.email, "ann@example.com");
+  assert.deepEqual((await ann("GET", "/api/me")).body.user.google, { email: "" }, "linked, and no address kept");
   await allowedEverywhere(env, ann);
   assert.equal((await ann("DELETE", "/api/me/google")).status, 200);
   await refusedEverywhere(env, ann, BOTH_WAYS);

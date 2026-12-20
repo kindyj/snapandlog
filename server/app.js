@@ -24,6 +24,7 @@ import { registerExport } from "./export-routes.js";
 import { registerFeedback } from "./feedback-routes.js";
 import { registerFrontEnd } from "./front-end-routes.js";
 import { GOOGLE_ORIGIN, GoogleError } from "./google.js";
+import { makeGoogleIds } from "./google-ids.js";
 import { mailFor, makeAskList, makeOutbox } from "./mail.js";
 import { registerMeals } from "./meal-routes.js";
 import { makeOriginCheck, originValueCarried } from "./origin.js";
@@ -294,6 +295,8 @@ export function createApp({
   // Google for its iOS client (makeGoogleApp in google.js), or null for none, when its routes do not
   // exist. Apart from `google`, the website's, which may be on or off beside it.
   googleApp = null,
+  // GOOGLE_ID_KEY (server/google-ids.js): with it, Google's ids are kept only as keyed hashes; "" for none.
+  googleIdKey = "",
   // The clock the sign-in throttle reads, so a test can move it.
   now = Date.now,
   // How many accounts may be made per UTC day: by everyone together, and by one visitor.
@@ -485,7 +488,7 @@ export function createApp({
     checkNameFree, checkPassword, checkSignupBoxes, checkSignupRoom, checkThrottle, clearBrowserCache, clearSignupCookie, compareAnalyzers,
     confirmWithPassword, countSignup, csp, current, db, deleteAccount, ended, extraAiCall, findMailToken, findPending, finish, finishSignup,
     freeSpend, frontEndFromDisk, fromThisSite, giveBack, giveSeat, google, googleApp, googleAppIdentity, googleAppOnly, guessServing, heldSeat,
-    jsonOnly, limits, lookupBarcode, lookupFood, mailAskRefusal, makeAccount, markSaved, now, photoCleaner, photoStore, publicRoot, publicUrl,
+    jsonOnly, keptGoogle, limits, lookupBarcode, lookupFood, mailAskRefusal, makeAccount, markSaved, now, photoCleaner, photoStore, publicRoot, publicUrl,
     readLabel, recordUsage, refuseDomainWithoutMail, refuseWhenFull, runAiCall, saveUser, seatTick, secureCookies, signOutBrowser, smallBody,
     startAiCall, storage, tickSeats, tinyBody, transaction, twoAtATime, utcToday,
     get publicUser() { return publicUser; }, // declared below this line
@@ -606,7 +609,9 @@ export function createApp({
     shirt_weight_lb: u.shirt_weight_lb ?? null,
     // The ways into the account: a password, a linked Google account, a linked Apple account (#51).
     has_password: Boolean(u.has_password),
-    google: u.google_email == null ? null : { email: u.google_email },
+    // A linked Google account shows no address, which is not kept (keptGoogle). `email` stays, as "",
+    // for the iPhone apps already installed, which read it as text.
+    google: u.google_email == null ? null : { email: "" },
     apple: u.apple_email == null ? null : { email: u.apple_email },
     // Whether Google can be unlinked: only when another way in works now (hasWayInBesidesGoogle; #337).
     can_unlink_google: u.google_email != null && hasWayInBesidesGoogle(u),
@@ -1222,6 +1227,34 @@ export function createApp({
   }
   setInterval(sweepPendingSignups, 60 * 1000).unref();
 
+  // Google's ids, kept as keyed hashes once GOOGLE_ID_KEY is set (server/google-ids.js). At start with
+  // the key, every id still kept as Google gave it is hashed, in one transaction; a second start finds
+  // none. BEGIN IMMEDIATE, so a process still running beside this one (a restart's overlap) writes
+  // nothing between the read and the writes.
+  const googleIds = makeGoogleIds(googleIdKey);
+  const googleIdsHashed = transaction(() => googleIds.convertAll(db), "BEGIN IMMEDIATE");
+  if (googleIdsHashed) console.log(`GOOGLE_ID_KEY: ${googleIdsHashed} Google ids kept as Google gave them are now kept as keyed hashes.`);
+  if (googleIds.unmatched(db)) {
+    console.error(
+      "GOOGLE ACCOUNTS ARE KEPT UNDER A GOOGLE_ID_KEY THIS SERVER DOES NOT HAVE, so Google sign-in is refused for everyone. " +
+        "Put the key that was set back (docs/accounts-and-sign-in.md).",
+    );
+  }
+  const GOOGLE_UNMATCHED = "Sign-in with Google is not available just now. Sign in another way, or try again later.";
+
+  /**
+   * Who a Google sign-in names, as the database keeps it: `subject` in its kept form (hashed under the
+   * key, and any row still holding it as Google gave it hashed now), and the name Google gave, the
+   * sign-up's suggestion. Google's address for the person is never kept, so it is not passed on. Null
+   * while a linked Google account is kept under a key this server does not have: nobody's own account
+   * can then be told from a new one, so the caller refuses rather than offer a sign-up. Synchronous:
+   * call it in the step that then reads and writes, after the last await.
+   */
+  function keptGoogle(who) {
+    if (googleIds.unmatched(db)) return null;
+    return { subject: googleIds.adopt(db, who.subject), name: who.name };
+  }
+
   /**
    * False when the browser says this request came from another site: a Sec-Fetch-Site that is
    * not same-origin, or an Origin that is not this site's own (PUBLIC_URL's, or with none, the
@@ -1258,6 +1291,13 @@ export function createApp({
    * and counts nothing against the visitor; a typed one is held to everything, as before.
    */
   function finishSignup(req, res, pending, address, { nameOptional = false } = {}) {
+    if (pending.provider === "google") {
+      // Held to what a Google sign-in is held to (keptGoogle). A row a process without the key wrote
+      // during a restart holds the id as Google gave it, and is hashed here like any other.
+      const kept = googleIds.unmatchable(pending.subject) ? null : keptGoogle(pending);
+      if (!kept) throw new HttpError(503, GOOGLE_UNMATCHED);
+      pending = { ...pending, subject: kept.subject, email: "" };
+    }
     const typed = parse(z.object({ name: nameOptional ? Name.nullish() : Name }), req.body).name;
     const makeName = nameOptional && nameLeftEmpty(typed);
     const name = makeName ? null : accountName(typed);
@@ -1394,7 +1434,10 @@ export function createApp({
       throw new HttpError(401, GOOGLE_FAILED, { google_failed: true });
     }
     throttle.addressForgiven(address);
-    return who;
+    // Nothing is awaited from here, nor by the routes after this returns.
+    const kept = keptGoogle(who);
+    if (!kept) throw new HttpError(503, GOOGLE_UNMATCHED);
+    return kept;
   }
 
   // Sign in with Google in the iPhone app: the nonce, the sign-in and the second half of its sign-up

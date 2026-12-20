@@ -44,7 +44,7 @@ export const pkceChallenge = (verifier) => crypto.createHash("sha256").update(ve
  * person is sent; `identify` turns the code Google sends them back with into who they are.
  *
  * The person is known by `subject`, Google's own id for the account, which never changes
- * and is never reused. The email can change and must never be what an account is found by.
+ * and is never reused. Google is not asked for the address, and the app keeps none.
  */
 export function makeGoogle({ clientId, clientSecret, fetch = globalThis.fetch, now = Date.now }) {
   let keys = new Map();
@@ -104,7 +104,9 @@ export function makeGoogle({ clientId, clientSecret, fetch = globalThis.fetch, n
       const query = new URLSearchParams({
         client_id: clientId,
         response_type: "code",
-        scope: "openid email profile",
+        // No "email": the app keeps no Google address, so it does not ask for one. Google takes "openid"
+        // with "profile", "email" or both; "profile" gives the name the sign-up suggests.
+        scope: "openid profile",
         redirect_uri: redirectUri,
         state,
         nonce,
@@ -148,11 +150,7 @@ export function makeGoogle({ clientId, clientSecret, fetch = globalThis.fetch, n
       if (body === null) throw new GoogleError("Google's answer to the code could not be read.", { outage: true });
       const claims = await verifyIdToken(body?.id_token, nonce);
       const text = (v) => (typeof v === "string" ? v.trim() : "");
-      return {
-        subject: claims.sub,
-        email: text(claims.email).slice(0, 254),
-        name: text(claims.given_name) || text(claims.name),
-      };
+      return { subject: claims.sub, name: text(claims.given_name) || text(claims.name) };
     },
   };
 }
@@ -160,7 +158,8 @@ export function makeGoogle({ clientId, clientSecret, fetch = globalThis.fetch, n
 /**
  * For trying the app without a Google client (FAKE_GOOGLE=1), and for the tests. It sends
  * the person straight back as though Google had, and whatever code comes back is who they
- * are. Anyone can be anyone, so it must never run on a real site.
+ * are. Anyone can be anyone, so it must never run on a real site. It also gives an address, as
+ * Google does when asked for one, so the tests show that none is kept.
  */
 export const fakeGoogle = {
   authUrl: ({ state, redirectUri }) => `${redirectUri}?${new URLSearchParams({ code: "pat", state })}`,
@@ -272,7 +271,7 @@ export function makeGoogleApp({ clientId, fetch = globalThis.fetch, now = Date.n
     /**
      * Checks an ID token is Google's, made for the iPhone app's client, still valid, and carries
      * `nonce` (the claim the server expects: the SHA-256 hex of the raw nonce it handed out).
-     * Returns who it names: { subject, email, name }. Throws a GoogleError: with `outage` when
+     * Returns who it names: { subject, name }. Throws a GoogleError: with `outage` when
      * Google's keys could not be had, without it for anything a made-up token comes to.
      */
     async verifyIdToken(idToken, nonce) {
@@ -299,7 +298,8 @@ export function makeGoogleApp({ clientId, fetch = globalThis.fetch, now = Date.n
       }
       if (typeof claims.sub !== "string" || !claims.sub || claims.sub.length > 255) throw new GoogleError("The ID token names nobody.");
       const text = (v) => (typeof v === "string" ? v.trim() : "");
-      return { subject: claims.sub, email: text(claims.email).slice(0, 254), name: text(claims.given_name) || text(claims.name) };
+      // An app that still asks Google for the address gets it in the token; it is not read.
+      return { subject: claims.sub, name: text(claims.given_name) || text(claims.name) };
     },
   };
 }
@@ -308,7 +308,8 @@ export function makeGoogleApp({ clientId, fetch = globalThis.fetch, now = Date.n
  * The iPhone app's Google sign-in for FAKE_GOOGLE=1, and for the tests: its ID token is the text
  * `fake:<who>:<nonce claim>` (fakeGoogleAppToken), and whoever it names is who the person is, the
  * Google account `fake-<who>`, the same one the website's fake Google signs in as with the code
- * `<who>`. It still wants the nonce claim the server expects. Never on a real site.
+ * `<who>`. It still wants the nonce claim the server expects. Never on a real site. Like the
+ * website's fake it also gives an address, as Google does for an app that asks for one.
  */
 export const fakeGoogleApp = {
   verifyIdToken: async (idToken, nonce) => {

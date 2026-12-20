@@ -73,15 +73,15 @@ const refusedWith = (why, outage = false) => (err) => {
   return true;
 };
 
-test("a good ID token from the iOS client becomes Google's id for the person, their email and first name", async () => {
+test("a good ID token from the iOS client becomes Google's id for the person and their first name; the address in it is not read", async () => {
   const g = googleAppWith();
-  assert.deepEqual(await g.verify(idToken()), { subject: "110169484474386276334", email: "pat@gmail.com", name: "Pat" });
+  assert.deepEqual(await g.verify(idToken()), { subject: "110169484474386276334", name: "Pat" });
   assert.equal(g.asked, 1);
   // Google's shorter issuer; no azp; no first name; no address: still someone.
   assert.equal((await g.verify(idToken({ iss: "accounts.google.com" }))).subject, "110169484474386276334");
   assert.equal((await g.verify(idToken({ azp: undefined }))).subject, "110169484474386276334");
   assert.equal((await g.verify(idToken({ given_name: undefined }))).name, "Pat Example");
-  assert.deepEqual(await g.verify(idToken({ email: undefined, name: undefined, given_name: undefined })), { subject: "110169484474386276334", email: "", name: "" });
+  assert.deepEqual(await g.verify(idToken({ email: undefined, name: undefined, given_name: undefined })), { subject: "110169484474386276334", name: "" });
   assert.equal(g.asked, 1, "the key list is kept, not fetched for each token");
 });
 
@@ -354,13 +354,13 @@ test("a new Google account in the app owes a name, both boxes and the invite cod
     assert.equal(first.status, 200, JSON.stringify(first.body));
     assert.deepEqual(Object.keys(first.body).sort(), ["email", "expires_in", "name", "needs_signup", "signup_token"]);
     assert.match(first.body.signup_token, /^[\w-]{43}$/);
-    assert.deepEqual([first.body.email, first.body.name, first.body.expires_in], ["pat@example.com", "Pat", 900]);
+    assert.deepEqual([first.body.email, first.body.name, first.body.expires_in], ["", "Pat", 900]);
     assert.deepEqual(first.set, [], "no cookie, ever");
     assert.equal(count("users"), 0, "no account yet");
     const pending = db.prepare("SELECT * FROM pending_signups").get();
     assert.deepEqual(
       { ...pending, expires_at: typeof pending.expires_at },
-      { token_hash: sha(first.body.signup_token), provider: "google", subject: "fake-pat", email: "pat@example.com", name: "Pat", expires_at: "number" },
+      { token_hash: sha(first.body.signup_token), provider: "google", subject: "fake-pat", email: "", name: "Pat", expires_at: "number" },
     );
 
     const signUp = (more) =>
@@ -386,11 +386,11 @@ test("a new Google account in the app owes a name, both boxes and the invite cod
     const user = made.body.user;
     assert.deepEqual(
       [user.name, user.has_password, user.google, user.apple, user.email, user.needs_consent],
-      ["Pat", false, { email: "pat@example.com" }, null, null, false],
+      ["Pat", false, { email: "" }, null, null, false],
     );
     assert.deepEqual(
       db.prepare("SELECT provider, subject, user_id, email FROM identities").all().map((r) => ({ ...r })),
-      [{ provider: "google", subject: "fake-pat", user_id: user.id, email: "pat@example.com" }],
+      [{ provider: "google", subject: "fake-pat", user_id: user.id, email: "" }],
     );
     assert.equal(db.prepare("SELECT signup_tag FROM users").get().signup_tag, "reddit|spring|ad-a");
     assert.equal(count("pending_signups"), 0);
@@ -443,7 +443,7 @@ test("an account is never found by its email: a Google account whose address ano
     db.prepare("UPDATE users SET email = 'pam@example.com', email_verified_at = '2026-12-09 00:00:00' WHERE id = ?").run(pw.body.user.id);
     const g = await googleSignIn("pam");
     assert.equal(g.body.needs_signup, true, "pam@example.com from Google does not open the account that has it");
-    assert.equal(g.body.email, "pam@example.com");
+    assert.equal(g.body.email, "");
     const made = await ask("POST", "/api/google/signup", { body: { signup_token: g.body.signup_token, name: "Pam G", familyCode: "pancakes", ...BOXES } });
     assert.equal(made.status, 201);
     assert.notEqual(made.body.user.id, pw.body.user.id);
@@ -583,7 +583,7 @@ test("Google's own trouble is not counted against the visitor; a token for the w
     const ok = await signIn();
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
     assert.equal(ok.body.needs_signup, true);
-    assert.equal(ok.body.email, "pat@gmail.com");
+    assert.equal(ok.body.email, "");
     for (let i = 0; i < 5; i++) assert.deepEqual((await signIn({ aud: WEB_ID, azp: WEB_ID })).body, FAILED, "the website's client");
     for (let i = 0; i < 4; i++) assert.equal((await signIn({ aud: "other.apps.googleusercontent.com" })).status, 401);
     assert.equal((await signIn({ exp: Math.floor(time / 1000) - 1 })).status, 401, "run out");
@@ -649,7 +649,7 @@ test("a password account links Google from the app's Settings, signs in with it,
 
     const linked = await link("pam", await nonce("/api/me/google/nonce", { bearer }));
     assert.equal(linked.status, 200, JSON.stringify(linked.body));
-    assert.deepEqual([linked.body.user.google, linked.body.user.has_password], [{ email: "pam@example.com" }, true]);
+    assert.deepEqual([linked.body.user.google, linked.body.user.has_password], [{ email: "" }, true]);
     assert.deepEqual(linked.set, []);
     // Linking it again is no change; another Google account is refused while one is linked.
     assert.equal((await link("pam", await nonce("/api/me/google/nonce", { bearer }))).status, 200);

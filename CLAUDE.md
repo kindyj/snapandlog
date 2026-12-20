@@ -38,6 +38,7 @@ This file is loaded into every session, so it holds only what every task needs: 
 - `server/origin.js` is the origin check (#367): with `ORIGIN_SECRET` set, it refuses every request without that secret in `X-Origin-Auth`, which this site's Cloudflare zone adds; with `ORIGIN_CHECK=report` beside it, it refuses nothing and only reports. See "The origin check" in `docs/hosting.md`.
 - `server/mail-domain.js` asks DNS whether an address's domain takes mail before a link is sent to it (#288); `createApp` takes it as `checkMailDomain`, and tests give a stand-in, never real DNS. See `docs/accounts-and-sign-in.md`.
 - `server/google.js` is the only file that talks to Google, for sign-in on the website and, on only with `GOOGLE_IOS_CLIENT_ID`, in the iPhone app (#351). See `docs/accounts-and-sign-in.md`.
+- `server/google-ids.js` keeps Google's id for a person as a keyed hash once `GOOGLE_ID_KEY` is set; the app keeps no Google address. The key must never change once set. See "Google's address is not kept" in `docs/accounts-and-sign-in.md`.
 - `server/apple.js` is the only file that talks to Apple, for Sign in with Apple in the iPhone app (#51), and makes its nonces; on only with `APPLE_CLIENT_ID`. See "Sign in with Apple" in `docs/accounts-and-sign-in.md`.
 - `server/mail.js` is the only file that talks to Resend, which sends the email that confirms an address and resets a password (issue #5). See `docs/accounts-and-sign-in.md`.
 - `server/dbsize.js` measures the whole database and says when it is big or full. See `docs/limits-and-storage.md`.

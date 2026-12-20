@@ -131,6 +131,13 @@ const dump = (db) =>
       .map(({ name }) => [name, JSON.stringify(db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all(), (k, v) => (v instanceof Uint8Array ? [...v] : (COLUMNS_ADDED_SINCE[name] ?? []).includes(k) ? undefined : v))]),
     ["products", productRows(db)],
   ]);
+// The first start blanks every Google address (forgetGoogleEmails, server/db.js), the one change it
+// makes to the old rows on purpose; every other value stays exactly as it was.
+const googleEmailsBlanked = (d) => ({
+  ...d,
+  identities: JSON.stringify(JSON.parse(d.identities).map((r) => (r.provider === "google" ? { ...r, email: "" } : r))),
+  pending_signups: JSON.stringify(JSON.parse(d.pending_signups).map((r) => (r.provider === "google" ? { ...r, email: "" } : r))),
+});
 /**
  * The rows of products, with Open Food Facts' shared rows, which the first start moves to their
  * own table (issue #120), counted wherever they are, without the row id products gave them.
@@ -174,14 +181,18 @@ for (const journalMode of ["WAL", "DELETE", "TRUNCATE"]) {
 
       let db;
       const said = quietly(() => (db = openDb(file, journalMode)));
-      assert.equal(said.length, 4, said.join("\n"));
+      assert.equal(said.length, 5, said.join("\n"));
       assert.equal(said[0], "Rebuilt the users table with AUTOINCREMENT, so no id is ever handed out twice (issue #82).");
       assert.match(said[1], /^Tagged 1 meal photos for their addresses in \d+ ms\.$/, "the one meal that has a photo");
       assert.equal(said[2], "Moved 1 Open Food Facts products from products to their own table, off_products (issue #120).");
-      assert.match(said[3], /^Wrote the database file over \(VACUUM\) in \d+ ms/);
+      assert.equal(said[3], "Google addresses no longer kept: blanked on 1 linked accounts and 1 half-finished sign-ups.");
+      assert.match(said[4], /^Wrote the database file over \(VACUUM\) in \d+ ms/);
       try {
-        // Every row of every table is still there, exactly, after the rebuild and the VACUUM.
-        assert.deepEqual(dump(db), before);
+        // Every row of every table is still there, exactly, after the rebuild and the VACUUM, but for
+        // the Google addresses, which are blanked.
+        assert.match(before.identities, /bo@example\.com/);
+        assert.match(before.pending_signups, /new@example\.com/);
+        assert.deepEqual(dump(db), googleEmailsBlanked(before));
         addedColumnsAreNull(db);
         assert.equal(db.prepare("PRAGMA journal_mode").get().journal_mode, journalMode.toLowerCase(), "the journal mode is kept");
         // ai_spend was made beside them, from the two ai_calls rows that have tokens.
@@ -264,7 +275,7 @@ test("a database that has had ANALYZE run is rebuilt too: SQLite's own statistic
   quietly(() => (db = openDb(file, "DELETE")));
   try {
     assert.match(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'users'").get().sql, /AUTOINCREMENT/);
-    assert.deepEqual(dump(db), before);
+    assert.deepEqual(dump(db), googleEmailsBlanked(before));
     addedColumnsAreNull(db);
   } finally {
     db.close();

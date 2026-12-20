@@ -115,7 +115,9 @@ public struct GoalForm: Equatable, Sendable {
     ]
     public static let goalDayLabel = "Reach my goal weight by"
     /// Under the day to reach the goal weight by, until the plan with that day is saved.
-    public static let paceWorkedOut = "The pace is worked out when you save, from your weight when the plan starts. The fastest it will go is 1% a week."
+    public static let paceWorkedOut = "The pace is worked out when you save, from your weight when the plan starts. Above 1% a week, it says so."
+    /// Said beside a pace above 1% of body weight a week (the page's `PACE_WARNING`).
+    public static let paceFasterThanAdvised = "That is faster than usually advised."
     public static let startDayLabel = "Plan starts"
     public static let save = "Save goal"
 
@@ -152,7 +154,9 @@ public struct GoalForm: Equatable, Sendable {
         let saved = user.planStartDay.isTruthy && user.goalDay == goalDay && user.planStartDay == startDay
             && JS.number(NumberField.pageValue(goalWeight)) == user.goalWeightLb
         guard saved else { return Self.paceWorkedOut }
-        return "That works out to losing \(JS.string(Numbers.round2(user.pacePct ?? 0)))% of your weight a week."
+        let works = "That works out to losing \(JS.string(Numbers.round2(user.pacePct ?? 0)))% of your weight a week."
+        // Above 1% a week, with the same 1e-9 slack as the server's `paceAboveAdvised`.
+        return (user.pacePct ?? 0) > 1 + 1e-9 ? "\(works) \(Self.paceFasterThanAdvised)" : works
     }
 
     // MARK: Suggested goal weights

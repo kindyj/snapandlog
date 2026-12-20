@@ -1388,12 +1388,16 @@ function viewSignup() {
   );
 }
 
+/** Said beside a pace above 1% of body weight a week. */
+const PACE_WARNING = "That is faster than usually advised.";
+
 /** One line saying where a calculated goal came from. */
 function planLine(plan) {
   const burn = `You burn about ${plan.tdee.toLocaleString()} a day at ${plan.weight_lb} lb`;
   if (plan.reached_goal) return `${burn}. You are at your goal weight, so the goal is to hold it.`;
   if (plan.deficit === 0) return `${burn}. The goal is to hold your weight.`;
   let pace = `${burn}; ${plan.deficit.toLocaleString()} under that loses ${round2(state.user.pace_pct)}% a week.`;
+  if (state.user.pace_faster_than_advised) pace += ` ${PACE_WARNING}`;
   // Off the goal-weight line: calories are given back when under it, and cut when over it.
   if (plan.adjustment) {
     const off = Math.abs(round1(plan.goal_weight_lb - plan.weight_lb));
@@ -5373,8 +5377,9 @@ function viewSettings() {
             "div",
             { class: "muted small" },
             savedByDate
-              ? `That works out to losing ${round2(u.pace_pct)}% of your weight a week.`
-              : "The pace is worked out when you save, from your weight when the plan starts. The fastest it will go is 1% a week.",
+              ? `That works out to losing ${round2(u.pace_pct)}% of your weight a week.` +
+                (u.pace_faster_than_advised ? ` ${PACE_WARNING}` : "")
+              : "The pace is worked out when you save, from your weight when the plan starts. Above 1% a week, it says so.",
           ),
         ]),
         h(

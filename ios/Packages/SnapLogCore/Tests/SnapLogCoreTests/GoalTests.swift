@@ -400,7 +400,7 @@ private func patForm() throws -> GoalForm {
     // The goal weight as typed, read as a number.
     f.goalWeight = "150.0"
     #expect(f.paceLine(user: saved) == "That works out to losing 0.5% of your weight a week.")
-    let workedOut = "The pace is worked out when you save, from your weight when the plan starts. The fastest it will go is 1% a week."
+    let workedOut = "The pace is worked out when you save, from your weight when the plan starts. Above 1% a week, it says so."
     let changes: [(inout GoalForm) -> Void] = [
         { $0.goalWeight = "149" }, { $0.goalWeight = "" }, { $0.goalDay = "2027-06-02" }, { $0.startDay = "2026-12-02" },
     ]
@@ -420,6 +420,13 @@ private func patForm() throws -> GoalForm {
     // With a pace, no line.
     f.pace = .percent(0.5)
     #expect(f.paceLine(user: saved) == nil)
+    // Above 1% a week the line says so; at 1%, and just under it, it does not.
+    for (pace, words, warned) in [(1.0, "1", false), (1.000000001, "1", false), (1.01, "1.01", true), (3.456, "3.46", true)] {
+        let user = try planAccount(sex: "female", birthDate: "1985-03-14", heightIn: 65.5, activity: 1.55, pacePct: pace, goalWeightLb: 150,
+                                   goalDay: "2027-06-01", planStartDay: "2026-12-01")
+        let line = "That works out to losing \(words)% of your weight a week."
+        #expect(form(user).paceLine(user: user) == (warned ? "\(line) That is faster than usually advised." : line), "\(pace)")
+    }
     // `round2`, as printed: half up, on the double as it is.
     for (pace, words) in [(1.0, "1"), (0.125, "0.13"), (0.285, "0.28"), (0.3333333333333333, "0.33")] {
         let user = try planAccount(sex: "female", birthDate: "1985-03-14", heightIn: 65.5, activity: 1.55, pacePct: pace, goalWeightLb: 150,

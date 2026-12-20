@@ -13,6 +13,7 @@ import { openDb } from "../server/db.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 const TOO_BIG = "password: Too big: expected string to have <=200 characters";
+const TOO_SMALL = "password: Too small: expected string to have >=8 characters";
 const WRONG_NAME_OR_PASSWORD = "Wrong name or password.";
 
 /** `n` emoji, each one code point and two UTF-16 units. */
@@ -142,7 +143,7 @@ test("sign-up and sign-in count a lone surrogate, a combining mark and U+1F600 a
       assert.deepEqual([long.status, long.body], [401, { error: WRONG_NAME_OR_PASSWORD }], kind);
       // Short passwords keep their own refusal.
       const short = await signUp(person(), `${name} short`, "a".repeat(7));
-      assert.deepEqual([short.status, short.body.error], [400, "password: Too small: expected string to have >=8 characters"], kind);
+      assert.deepEqual([short.status, short.body.error], [400, TOO_SMALL], kind);
     }
   }));
 
@@ -154,4 +155,6 @@ test("a new password from a reset link is held to the same count: 200 emoji reac
     const ok = await browser("POST", "/api/password/reset", { token: "a".repeat(22) + "." + "b".repeat(43), password: emoji(200) });
     assert.equal(ok.status, 400);
     assert.notEqual(ok.body.error, TOO_BIG, "past the length check, to the dead link");
+    const short = await browser("POST", "/api/password/reset", { token: "a".repeat(22) + "." + "b".repeat(43), password: "a".repeat(7) });
+    assert.deepEqual([short.status, short.body.error], [400, TOO_SMALL]);
   }));

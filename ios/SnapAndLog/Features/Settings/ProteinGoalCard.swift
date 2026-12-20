@@ -50,9 +50,9 @@ struct ProteinGoalCard: View {
         let body: ProteinGoalBody
         switch form.check() {
         case .refused(let words):
-            // As a browser takes the person to the field it refuses.
+            // Said above Save, the keyboard left as it was: the cursor put back in the field, as a browser
+            // does, brings up the number pad over these words, which sit below the field.
             error = words
-            focus.wrappedValue = .protein
             return
         case .send(let checked):
             body = checked

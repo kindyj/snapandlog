@@ -46,9 +46,14 @@ final class ProteinGoalCardTests: ScreenshotTestCase {
         type("5", into: field, app)
         XCTAssertTrue(app.toolbars.buttons["Done"].waitForExistence(timeout: 5), "no Done over the number pad")
         save(app)
-        let refused = app.staticTexts["Value must be greater than or equal to 10"].waitForExistence(timeout: 5)
+        let words = app.staticTexts["Value must be greater than or equal to 10"]
+        let refused = words.waitForExistence(timeout: 5)
+        pause(1)
         snap("settings-protein-too-small")
         XCTAssertTrue(refused, "a goal below 10 was not refused")
+        // Seen: no number pad brought back over the words, which sit below the field.
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(!keyboard.exists || words.frame.maxY <= keyboard.frame.minY, "the refusal is under the keyboard")
         XCTAssertTrue(server.requests("PUT", "/api/protein-goal").isEmpty, "a goal below 10 was sent")
 
         // 120: saved, and the card starts again from the answer, nothing said.

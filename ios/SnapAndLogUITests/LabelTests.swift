@@ -108,15 +108,17 @@ final class LabelTests: ScreenshotTestCase {
         let next = app.buttons["Next: how much you ate"]
         reach(next, app)
         next.tap()
-        pause(1)
+        let name = app.textFields["label-name"]
+        XCTAssertTrue(waitForFocus(name), "Next did not put the cursor in the empty name")
         app.typeText("Bar")
-        XCTAssertEqual(fieldText(app.textFields["label-name"]), "Bar", "Next did not put the cursor in the empty name")
+        XCTAssertTrue(waitFor { fieldText(name) == "Bar" }, "the name holds \(fieldText(name))")
         putTheKeyboardAway(app)
         reach(next, app)
         next.tap()
-        pause(1)
+        let serving = app.textFields["label-amount"]
+        XCTAssertTrue(waitForFocus(serving), "Next did not put the cursor in the empty serving")
         app.typeText("0")
-        XCTAssertEqual(fieldText(app.textFields["label-amount"]), "0", "Next did not put the cursor in the empty serving")
+        XCTAssertTrue(waitFor { fieldText(serving) == "0" }, "the serving holds \(fieldText(serving))")
         putTheKeyboardAway(app)
         reach(next, app)
         next.tap()
@@ -340,8 +342,8 @@ final class LabelTests: ScreenshotTestCase {
         let amount = app.textFields["amount-field"]
         amount.tap()
         amount.typeText("80")
+        XCTAssertTrue(waitFor { amount.value as? String == "80" }, "the amount holds \(String(describing: amount.value))")
         putTheKeyboardAway(app)
-        XCTAssertEqual(amount.value as? String, "80")
         let photograph = app.buttons["Photograph the label"]
         reach(photograph, app)
         XCTAssertTrue(app.buttons["Type the serving size"].exists)

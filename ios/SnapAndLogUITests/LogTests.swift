@@ -183,9 +183,10 @@ final class LogTests: ScreenshotTestCase {
         // Nothing to send: the cursor goes to the words (typing with no element named lands there), and
         // nothing is sent.
         app.buttons["Estimate with AI"].tap()
-        pause(1)
+        let words = field(app, "log-words")
+        XCTAssertTrue(waitForFocus(words), "the words were not given the cursor")
         app.typeText("egg")
-        XCTAssertEqual(field(app, "log-words").value as? String, "egg", "the words were not given the cursor")
+        XCTAssertTrue(waitFor { words.value as? String == "egg" }, "the words hold \(String(describing: words.value))")
         XCTAssertTrue(server.requests("POST", "/api/analyze").isEmpty, "an empty estimate was sent")
 
         app.navigationBars["Log a food"].buttons.firstMatch.tap()
@@ -456,7 +457,7 @@ final class LogTests: ScreenshotTestCase {
         let kcal = app.textFields["food-0-kcal"]
         kcal.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         kcal.typeText(XCUIKeyboardKey.delete.rawValue + "105")
-        XCTAssertEqual(kcal.value as? String, "105")
+        XCTAssertTrue(waitFor { kcal.value as? String == "105" }, "the calories hold \(String(describing: kcal.value))")
         let done = app.toolbars.buttons["Done"]
         if done.exists { done.tap() }
 

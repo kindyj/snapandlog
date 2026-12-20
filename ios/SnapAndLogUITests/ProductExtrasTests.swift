@@ -167,9 +167,9 @@ final class ProductExtrasTests: ScreenshotTestCase {
         putTheKeyboardAway(app)
         let save = app.buttons["Save my numbers"]
         tapInTheForm(save, app)
-        pause(1)
+        XCTAssertTrue(waitForFocus(kcal), "Save did not put the cursor in the empty calories")
         app.typeText("950")
-        XCTAssertTrue(waitFor(timeout: 5) { kcal.value as? String == "950" }, "Save did not put the cursor in the empty calories")
+        XCTAssertTrue(waitFor(timeout: 5) { kcal.value as? String == "950" }, "the calories hold \(String(describing: kcal.value))")
         putTheKeyboardAway(app)
         tapInTheForm(save, app)
         let tooMany = text(app, "That is 950 calories in 100 g, more than any food has. Check the calories and the serving size.").waitForExistence(timeout: 5)

@@ -120,6 +120,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         create(app)
         pause(1)
         XCTAssertTrue(server.requests("POST", "/api/register").isEmpty, "an empty invite code was sent")
+        XCTAssertTrue(waitForFocus(app.textFields["signup-code"]), "the cursor did not go to the invite code")
         app.typeText("waffles")
         create(app)
         XCTAssertTrue(said("That is not an email address. Fix it, or leave it out.", answer: 1, server, app))

@@ -212,8 +212,9 @@ final class WeightTests: ScreenshotTestCase {
         XCTAssertTrue(app.buttons["weigh-in-log"].waitForExistence(timeout: 10), "the weigh-ins did not load")
         weight.tap()
         weight.typeText("181.6")
+        let typed = waitFor { weight.value as? String == "181.6" }
         snap("weight-typing")
-        XCTAssertEqual(weight.value as? String, "181.6")
+        XCTAssertTrue(typed, "the weight holds \(String(describing: weight.value))")
 
         app.buttons["Save"].tap()
         let saving = app.staticTexts["Saving…"].waitForExistence(timeout: 5)
@@ -331,7 +332,7 @@ final class WeightTests: ScreenshotTestCase {
 
         weight.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         weight.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "181.6")
-        XCTAssertEqual(weight.value as? String, "181.6")
+        XCTAssertTrue(waitFor { weight.value as? String == "181.6" }, "the weight holds \(String(describing: weight.value))")
         app.buttons["Save"].tap()
         let words = "Your weight log holds 10,000 weigh-ins, the most it can. Delete an old one to add a day."
         let said = app.staticTexts.matching(NSPredicate(format: "label == %@", words)).firstMatch.waitForExistence(timeout: 10)

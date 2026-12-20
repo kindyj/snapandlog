@@ -384,7 +384,7 @@ final class GoalTests: ScreenshotTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let held = (field.value as? String) ?? ""
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: held.count) + text)
-        XCTAssertEqual(field.value as? String, text)
+        XCTAssertTrue(waitFor { field.value as? String == text }, "the field holds \(String(describing: field.value)), not \(text)")
     }
 
     /// Closes the keyboard: the Done over it, or else a drag down the page, which puts it away.

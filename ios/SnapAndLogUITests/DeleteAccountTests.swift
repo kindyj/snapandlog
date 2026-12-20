@@ -121,7 +121,8 @@ final class DeleteAccountTests: ScreenshotTestCase {
         // Now the password's way: its second step in the card.
         reach(delete, app)
         delete.tap()
-        let password = app.secureTextFields["Your password, to confirm"]
+        // By its identifier: the name card above has a password field with the same label now.
+        let password = app.secureTextFields["delete-password"]
         XCTAssertTrue(password.waitForExistence(timeout: 5), "the password is not asked for")
         // Empty: nothing sent, the cursor in it.
         let forGood = app.buttons["Delete everything for good"]
@@ -129,6 +130,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         forGood.tap()
         pause(1)
         XCTAssertTrue(server.requests("DELETE", "/api/me").isEmpty, "an empty password was sent")
+        XCTAssertTrue(waitForFocus(password), "the cursor did not go to the password")
         app.typeText("not-the-password")
         reach(forGood, app)
         forGood.tap()

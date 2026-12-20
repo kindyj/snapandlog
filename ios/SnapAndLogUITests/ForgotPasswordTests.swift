@@ -40,6 +40,7 @@ final class ForgotPasswordTests: ScreenshotTestCase {
         XCTAssertTrue(server.requests("POST", "/api/password/forgot").isEmpty, "an empty address was sent")
 
         // Not an address: Safari's words, nothing sent.
+        XCTAssertTrue(waitForFocus(email), "the cursor did not go to the address")
         app.typeText("sam")
         ask(app)
         XCTAssertTrue(app.staticTexts["Enter an email address"].waitForExistence(timeout: 10), "an address that is not one was not held back")

@@ -46,7 +46,7 @@ async function site(secure, run, limits = {}) {
   const quiet = console.log;
   console.log = () => {}; // the server says once how it told visitors apart
   try {
-    await run({ db, ask, signUp, oldSession });
+    await run({ db, ask, signUp, oldSession, base });
   } finally {
     console.log = quiet;
     server.close();
@@ -448,4 +448,111 @@ test("the session cap really evicts, and the evicted browser is told once", asyn
     assert.equal(res.csd, '"cache"');
     assert.equal((await ask("GET", "/api/me")).csd, null, "and with the cookie gone, not again");
   }, { sessions: 2 });
+});
+
+// A sign-in that simply ran out (#241): the marker that outlives the session.
+const seenOf = (set, name) => set.find((c) => c.startsWith(`${name}=`));
+
+test("over https the marker is __Host-was-in=1, for this host only, and outlives the session by a year", async () => {
+  await site(true, async ({ ask, signUp }) => {
+    const ann = await signUp("Ann");
+    const marker = seenOf(ann.set, "__Host-was-in");
+    assert.equal(marker, "__Host-was-in=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=34128000; Secure");
+    assert.equal(maxAge(marker), (30 + 365) * 86400);
+    const bob = await signUp("Bob");
+    assert.equal(seenOf(bob.set, "__Host-was-in"), marker, "the same value for everyone");
+    const login = await ask("POST", "/api/login", { body: { name: "Ann", password: "longenough" } });
+    assert.equal(seenOf(login.set, "__Host-was-in"), marker);
+    assert.ok(!ann.set.some((c) => /^was-in=/.test(c)), "no bare name over https");
+  });
+});
+
+test("over plain http the marker keeps the bare name and is no session", async () => {
+  await site(false, async ({ ask, signUp }) => {
+    const ann = await signUp("Ann");
+    assert.equal(seenOf(ann.set, "was-in"), "was-in=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=34128000");
+    assert.ok(!ann.set.some((c) => /^__Host-was-in=/.test(c)));
+    // The prefixed name is not read over http: nothing to act on.
+    const res = await ask("GET", "/api/me", { cookie: "__Host-was-in=1" });
+    assert.deepEqual([res.status, res.csd, res.set], [401, null, []]);
+  });
+});
+
+test("a sign-in that ran out: the browser sends only the marker, is told to clear once, and loses the marker", async () => {
+  for (const secure of [true, false]) {
+    await site(secure, async ({ db, ask, signUp }) => {
+      const mark = secure ? "__Host-was-in" : "was-in";
+      const ann = await signUp("Ann");
+      // The session cookie has run out in the browser, so only the marker is sent; the row has run out too.
+      db.prepare("UPDATE sessions SET expires_at = 1 WHERE user_id = ?").run(ann.id);
+      const first = await ask("GET", "/api/me", { cookie: `${mark}=1` });
+      assert.equal(first.status, 401);
+      assert.equal(first.csd, '"cache"');
+      const gone = new RegExp(`^${mark}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}$`);
+      assert.ok(first.set.some((c) => gone.test(c)), first.set.join(" | "));
+      // With the marker dropped, the next call is a plain 401.
+      const next = await ask("GET", "/api/me");
+      assert.deepEqual([next.status, next.csd, next.set], [401, null, []]);
+    });
+  }
+});
+
+test("a browser that never signed in gets a plain 401, and a live session is untouched", async () => {
+  await site(true, async ({ ask, signUp }) => {
+    const ann = await signUp("Ann");
+    for (const cookie of ["", "__Host-was-in=", "was-in=1"]) {
+      const res = await ask("GET", "/api/me", { cookie });
+      assert.deepEqual([res.status, res.csd, res.set], [401, null, []], cookie);
+    }
+    const live = await ask("GET", "/api/me", { cookie: `${ann.cookie}; __Host-was-in=1` });
+    assert.deepEqual([live.status, live.csd, live.set], [200, null, []]);
+  });
+});
+
+test("the marker signs nobody in", async () => {
+  await site(true, async ({ ask, signUp }) => {
+    await signUp("Ann");
+    const res = await ask("POST", "/api/meals", { cookie: "__Host-was-in=1", body: {} });
+    assert.equal(res.status, 401);
+  });
+});
+
+test("signing out and Sign out everywhere remove the marker, and so do the cases that were already covered", async () => {
+  await site(true, async ({ db, ask, signUp }) => {
+    const gone = (set) => set.includes("__Host-was-in=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure");
+    const ann = await signUp("Ann");
+    assert.ok(gone((await ask("POST", "/api/logout", { cookie: ann.cookie })).set));
+    const bob = await signUp("Bob");
+    assert.ok(gone((await ask("POST", "/api/logout/all", { cookie: bob.cookie })).set));
+    // Signed out elsewhere, deleted elsewhere: told to clear, marker removed with the session cookie.
+    const cy = await signUp("Cy");
+    db.prepare("DELETE FROM sessions WHERE user_id = ?").run(cy.id);
+    const dead = await ask("GET", "/api/me", { cookie: `${cy.cookie}; __Host-was-in=1` });
+    assert.equal(dead.csd, '"cache"');
+    assert.ok(gone(dead.set));
+    const di = await signUp("Di");
+    const deleted = await ask("DELETE", "/api/me", { cookie: di.cookie, body: { password: "longenough" } });
+    assert.equal(deleted.status, 200);
+    assert.ok(gone(deleted.set), deleted.set.join(" | "));
+  });
+});
+
+test("the app never gets or loses the marker, and one sent with its request is ignored", async () => {
+  await site(true, async ({ base, ask, signUp }) => {
+    const call = async (path, { method = "GET", body, token, cookie } = {}) => {
+      const headers = { "X-Forwarded-For": "10.9.9.9", "Snaplog-App-Version": "99.0" };
+      if (token) headers.authorization = `Bearer ${token}`;
+      if (cookie) headers.cookie = cookie;
+      if (body) headers["Content-Type"] = "application/json";
+      const res = await fetch(base + path, { method, headers, body: body && JSON.stringify(body) });
+      await res.text();
+      return { status: res.status, set: res.headers.getSetCookie(), csd: res.headers.get("clear-site-data") };
+    };
+    const up = await call("/api/register", { method: "POST", body: { name: "App", password: "longenough", familyCode: "pancakes", ...BOXES } });
+    assert.equal(up.status, 201);
+    assert.deepEqual(up.set, []);
+    const dead = await call("/api/me", { cookie: "__Host-was-in=1" });
+    assert.deepEqual([dead.status, dead.csd, dead.set], [401, null, []]);
+    await signUp("Page");
+  });
 });

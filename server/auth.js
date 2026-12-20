@@ -12,6 +12,17 @@ const SESSION_DAYS = 30;
 const OLD_COOKIE = "sid";
 const HOST_COOKIE = "__Host-sid";
 export const sessionCookieName = (secure) => (secure ? HOST_COOKIE : OLD_COOKIE);
+// The marker of a browser that has been signed in. Its value is always "1": it says nothing of who,
+// and signs nobody in (`currentUser` never reads it). It outlives the session so that the server
+// can tell a sign-in that ran out from a browser that never signed in, and ask the browser to empty
+// its cache then (`hadSession`). It lasts the session's days plus the year a browser may keep a meal
+// photo (`Cache-Control: max-age=31536000`, server/meal-routes.js), so it is still there for as long
+// as a copy kept during the last day of a session can be. The same rules as the session cookie:
+// `__Host-` over https, the bare name over plain http, and no cookie for the app.
+const SEEN_COOKIE = "was-in";
+const HOST_SEEN_COOKIE = "__Host-was-in";
+const seenCookieName = (secure) => (secure ? HOST_SEEN_COOKIE : SEEN_COOKIE);
+const SEEN_SECONDS = (SESSION_DAYS + 365) * 86400;
 // Until 2026-12-01 the live site named the cookie `sid`. Over https the bare `sid` is no longer
 // read to sign anyone in (issue #148): it is the plantable name, so honouring it, for any
 // session, let whoever planted `sid=<their own token>` sign a signed-out visitor in to their
@@ -289,9 +300,19 @@ export function carriesSession(req, secure) {
   return Boolean(readCookie(req, sessionCookieName(secure)));
 }
 
-/** Removes the session cookie from this browser, under the old name too over https. */
+/**
+ * True when this browser sent the marker that it has been signed in, whether or not it still
+ * holds a session cookie. Used only to tell a sign-in that ran out from a browser that never
+ * signed in; it signs nobody in. Never for the app.
+ */
+export function hadSession(req, secure) {
+  return Boolean(readCookie(req, seenCookieName(secure)));
+}
+
+/** Removes the session cookie and the marker from this browser, under the old name too over https. */
 export function clearSessionCookie(res, secure) {
   setCookie(res, sessionCookieName(secure), "", { maxAge: 0, secure });
+  setCookie(res, seenCookieName(secure), "", { maxAge: 0, secure });
   if (secure) setCookie(res, OLD_COOKIE, "", { maxAge: 0, secure });
 }
 
@@ -325,6 +346,7 @@ export function startSession(db, res, userId, secure, keep) {
   ).run(userId, userId, keep);
   if (app) return token;
   setCookie(res, sessionCookieName(secure), token, { maxAge, secure });
+  setCookie(res, seenCookieName(secure), "1", { maxAge: SEEN_SECONDS, secure });
   // A browser signing in again from before the rename: its old cookie is of no more use.
   if (secure && readCookie(res.req, OLD_COOKIE)) setCookie(res, OLD_COOKIE, "", { maxAge: 0, secure });
   return null;

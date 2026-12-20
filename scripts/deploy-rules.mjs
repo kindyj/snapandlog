@@ -259,8 +259,11 @@ export function isLocalFetchFault(e) {
 export function fetchErrorText(e) {
   const code = fetchCode(e);
   if (!code) return e.message;
+  if (!isLocalFetchFault(e)) return `${e.message}: ${code}`;
+  // An AggregateError (a host with several addresses) has an empty message: its first address's is used.
   // A cause's message can run over several lines (OpenSSL's does): one line is printed.
-  return isLocalFetchFault(e) ? `${e.message} (${code}: ${String(e.cause.message).split(/\r?\n/)[0].trim()})` : `${e.message}: ${code}`;
+  const said = String(e.cause.message || e.cause.errors?.[0]?.message || "");
+  return `${e.message} (${code}: ${said.split(/\r?\n/)[0].trim()})`;
 }
 
 /**
@@ -286,12 +289,15 @@ export function kuduNotAnswering({ where, status = null, ms, error = "", site = 
 
 /**
  * What a run says when a request to Kudu failed before it reached anything (isLocalFetchFault):
- * the fault is this machine's, so nothing is said about Kudu, and the rule of "When Kudu is not
- * answering" does not apply. `error` is fetchErrorText of the failure.
+ * the fault is usually this machine's, so nothing is said about Kudu. The codes can also come from
+ * Azure's side (a DNS failure upstream, a lapsed certificate on Kudu's host), so the line keeps the
+ * rule of "When Kudu is not answering": no restart, rescale or setting change unless Josh says so.
+ * `error` is fetchErrorText of the failure.
  */
 export function thisMachineFault({ where, error, site = null }) {
   return `This machine could not reach Kudu: ${where} failed with ${error}. That points to this machine's network, DNS or TLS, not to Kudu: ` +
-    `check them, then run again. The site answers ${site ?? "nothing"}.`;
+    `check them, then run again. The site answers ${site ?? "nothing"}. ` +
+    "Do not restart the app, restart or rescale the plan, or change a setting to bring Kudu back unless Josh says so at the time.";
 }
 
 /**

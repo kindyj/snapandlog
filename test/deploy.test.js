@@ -191,7 +191,11 @@ test("a fetch that fails for want of a name, a route or a trusted certificate is
   assert.equal(fetchErrorText(failed("ECONNRESET", "read ECONNRESET")), "fetch failed: ECONNRESET");
   assert.equal(fetchErrorText(new Error("boom")), "boom");
   const text = thisMachineFault({ where: "h/api/x", error: "fetch failed (ENOTFOUND: getaddrinfo ENOTFOUND h)", site: 200 });
-  assert.match(text, /^This machine could not reach Kudu: h\/api\/x failed with fetch failed \(ENOTFOUND: getaddrinfo ENOTFOUND h\)\. .*not to Kudu.* The site answers 200\.$/);
+  assert.match(text, /^This machine could not reach Kudu: h\/api\/x failed with fetch failed \(ENOTFOUND: getaddrinfo ENOTFOUND h\)\. .*not to Kudu.* The site answers 200\. Do not restart the app, restart or rescale the plan, or change a setting to bring Kudu back unless Josh says so at the time\.$/);
+  // Node's AggregateError (a host with several addresses) has an empty message: the first address's is used.
+  const nodeSeveral = new TypeError("fetch failed", { cause: Object.assign(new AggregateError([Object.assign(new Error("connect ENETUNREACH 2001:db8::1:443"), { code: "ENETUNREACH" }), Object.assign(new Error("connect ENETUNREACH 192.0.2.1:443"), { code: "ENETUNREACH" })]), { code: "ENETUNREACH" }) });
+  assert.equal(nodeSeveral.cause.message, "");
+  assert.equal(fetchErrorText(nodeSeveral), "fetch failed (ENETUNREACH: connect ENETUNREACH 2001:db8::1:443)");
 });
 
 test("the lines docs/deploy.md gives as what the script says are ones it can print: a read is given up at the limit", () => {

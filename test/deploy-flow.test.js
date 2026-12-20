@@ -327,7 +327,8 @@ function world(dir, opts = {}) {
     }
     // kuduFetchError: a function making the error this machine's fetch throws for every request to
     // Kudu, as a fetch does when it never reaches the address (DNS, no route, TLS).
-    if (opts.kuduFetchError && origin === SCM) throw opts.kuduFetchError();
+    // With kuduFetchErrorInWindow it is thrown only inside w.kuduFetchErrorIn = [from, until], set later.
+    if (opts.kuduFetchError && origin === SCM && (!opts.kuduFetchErrorInWindow || (w.kuduFetchErrorIn && t >= w.kuduFetchErrorIn[0] && t < w.kuduFetchErrorIn[1]))) throw opts.kuduFetchError();
     // kudu502: [from, until] in which Kudu answers 502 to everything, not only to the deployments list.
     if (w.kudu502 && origin === SCM && t >= w.kudu502[0] && t < w.kudu502[1]) return respond("Bad Gateway", 502, "text/plain");
     tick();
@@ -921,10 +922,25 @@ test("a fetch that never reaches Kudu because of this machine is not reported as
     assert.match(run1.text, new RegExp(`- This machine could not reach Kudu: kudu\\.test/api/[^ ]+ failed with fetch failed \\(${code}: ${message.replace(/[.]/g, "\\.")}\\)\\. `), run1.text);
     assert.match(run1.text, /The site answers 200\./);
     assert.doesNotMatch(run1.text, /Kudu is not answering|Try again over about an hour/);
+    assert.match(run1.text, /Do not restart the app, restart or rescale the plan, or change a setting to bring Kudu back unless Josh says so at the time\./);
   }
   // A reset connection could be Kudu's doing: it stays "not answering".
   const reset = await run({ kuduFetchError: fault("ECONNRESET", "read ECONNRESET") });
   assert.match(reset.text, /- Kudu is not answering: kudu\.test\/api\/[^ ]+ gave no answer in 0 s \(fetch failed: ECONNRESET\)\./);
+});
+
+test("a fetch that fails on this machine mid-build: the watch and the heartbeat say it is this machine, not Kudu", async () => {
+  const fault = () => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("getaddrinfo ENOTFOUND kudu.test"), { code: "ENOTFOUND" }) });
+  const { code, w, text } = await run({
+    restartAfter: 5 * MINUTE,
+    kuduFetchError: fault,
+    kuduFetchErrorInWindow: true,
+    onTaken: (w, b) => (w.kuduFetchErrorIn = [b.received + 15_000, b.received + 3 * MINUTE]),
+  });
+  assert.equal(code, 0, text);
+  assert.match(text, /  This machine could not reach Kudu \(fetch failed \(ENOTFOUND: getaddrinfo ENOTFOUND kudu\.test\)\); still watching\./);
+  assert.match(text, /still watching\. This machine has not reached Kudu since .* \(fetch failed \(ENOTFOUND: getaddrinfo ENOTFOUND kudu\.test\)\); its last good answer was at /);
+  assert.doesNotMatch(text, /Kudu is not answering|Kudu has not answered properly/);
 });
 
 test("a record that comes back while the site is down stops the resend's wait for a person", async () => {

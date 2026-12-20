@@ -55,7 +55,9 @@ final class FeedbackCardTests: ScreenshotTestCase {
         // Sent as typed: the field empties and the thanks is shown.
         reach(field, app)
         field.tap()
+        XCTAssertTrue(waitForFocus(field), "the cursor did not go to the message")
         app.typeText("The barcode button\nis hard to find.")
+        XCTAssertTrue(waitFor { field.value as? String == "The barcode button\nis hard to find." }, "the field holds \(String(describing: field.value))")
         XCTAssertTrue(app.toolbars.buttons["Done"].waitForExistence(timeout: 5), "no Done over the keyboard")
         closeKeyboard(app)
         reach(send, app)
@@ -75,7 +77,9 @@ final class FeedbackCardTests: ScreenshotTestCase {
         // Another, refused: the server's words, the message kept, the thanks still shown.
         reach(field, app)
         field.tap()
+        XCTAssertTrue(waitForFocus(field), "the cursor did not go to the message")
         app.typeText("One more")
+        XCTAssertTrue(waitFor { field.value as? String == "One more" }, "the field holds \(String(describing: field.value))")
         closeKeyboard(app)
         reach(send, app)
         send.tap()

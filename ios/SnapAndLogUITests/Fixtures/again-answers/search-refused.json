@@ -1,0 +1,5 @@
+{
+  "status": 400,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"q has a control character."}
+}

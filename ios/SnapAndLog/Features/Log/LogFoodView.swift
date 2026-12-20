@@ -21,8 +21,8 @@ import UIKit
 ///
 /// Barcode opens "Scan a barcode" over this screen, for this day and the part of the day pressed here
 /// (`BarcodeView`), and Label the same screen on the nutrition label for a food with no barcode, offered
-/// whatever the AI's state, as the page offers it (the label can be typed in). Not here yet: Again (the
-/// page's other way without the AI).
+/// whatever the AI's state, as the page offers it (the label can be typed in). Again opens "Log a meal
+/// again" (`AgainListView`).
 struct LogFoodView: View {
     /// The day the meal goes on: the one Today showed.
     let day: String
@@ -32,6 +32,8 @@ struct LogFoodView: View {
     let openBarcode: (String?) -> Void
     /// Opens the nutrition label for a food with no barcode over this screen, for this part of the day.
     let openLabel: (String?) -> Void
+    /// Opens "Log a meal again" over this screen, for this part of the day.
+    let openAgain: (String?) -> Void
 
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -58,13 +60,14 @@ struct LogFoodView: View {
     /// clock says (`beginEntry` in public/app.js).
     init(
         day: String, slot: String?, openEditor: @escaping (MealDraft) -> Void, openBarcode: @escaping (String?) -> Void,
-        openLabel: @escaping (String?) -> Void
+        openLabel: @escaping (String?) -> Void, openAgain: @escaping (String?) -> Void
     ) {
         self.day = day
         _slot = State(initialValue: slot ?? Slots.slotForTime(Date()))
         self.openEditor = openEditor
         self.openBarcode = openBarcode
         self.openLabel = openLabel
+        self.openAgain = openAgain
     }
 
     private var offer: LogFood.AI {
@@ -101,10 +104,16 @@ struct LogFoodView: View {
                 .foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 4)
-            // The page's `.routes` row, in its order; one under the other where the row does not fit.
+            // The page's `.routes` row, in its order: one row where the four fit, else two by two (not
+            // three and one), as the page puts them on a phone, else one under the other. Fitting means
+            // every word on one line at an equal width (`EqualWidthRow`).
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { routes }
-                VStack(spacing: 12) { routes }
+                EqualWidthRow { barcodeRoute; labelRoute; againRoute; numbersRoute }
+                VStack(spacing: 12) {
+                    EqualWidthRow { barcodeRoute; labelRoute }
+                    EqualWidthRow { againRoute; numbersRoute }
+                }
+                VStack(spacing: 12) { barcodeRoute; labelRoute; againRoute; numbersRoute }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { composeBar }
@@ -281,13 +290,29 @@ struct LogFoodView: View {
         }
     }
 
-    /// The ways to log without the AI: Barcode, Label, then Numbers (the page also has Again, before
-    /// Numbers).
-    @ViewBuilder private var routes: some View {
+    // The ways to log without the AI, in the page's order: Barcode, Label, Again, then Numbers.
+
+    private var barcodeRoute: some View {
         WideButton("Barcode") { barcode() }
             .accessibilityLabel("Barcode: scan a packaged food")
+    }
+
+    private var labelRoute: some View {
         WideButton("Label") { label() }
             .accessibilityLabel("Label: read a Nutrition Facts label from a photo")
+    }
+
+    /// "Again": the list of past meals over this screen, which keeps its photo and words for Back.
+    private var againRoute: some View {
+        WideButton(Again.againButton) {
+            guard busy == nil else { return }
+            focus = nil
+            openAgain(slot)
+        }
+        .accessibilityLabel(Again.againLabel)
+    }
+
+    private var numbersRoute: some View {
         WideButton("Numbers") { numbers() }
             .accessibilityLabel("Numbers: enter the numbers myself")
     }

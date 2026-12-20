@@ -13,14 +13,15 @@ import { POINT_AT } from "../server/photo-move.js";
 // more than once names its parameters (":user_id") and is bound by an object, which binds alike on
 // both Nodes.
 
-// A numbered parameter as SQL writes one: "?" and digits, not followed by a letter or digit, after
-// a space, an operator, a separator or the quote that opens a string or template. After "/" it
+// A numbered parameter as SQL writes one: "?" and digits, not followed by a letter or digit, at the
+// start of a line, or after a space, an operator, a separator or the quote that opens a string or
+// template. After "/" it
 // counts only when "=" does not follow, so a URL's query ("/?01=...") is not one; nor is "?" after
 // a letter or digit ("ABC?17="), a ternary ("a ? 1 : 2"), "??", or a regular expression's "\d?1".
-// What this does not catch: a numbered parameter built in pieces (`?${i}`, "?" + i), one after a
-// character not listed here (such as ")" or "]"), and one on a line after a comment that opens
-// mid-line and runs on.
-const NUMBERED = /(?<=[\s(,=<>!+\-*|%&~;'"`])\?\d+(?!\w)|(?<=\/)\?\d+(?![\w=])/g;
+// What this does not catch: a numbered parameter built in pieces (`?${i}`, "?" + i), and one after
+// a character not listed here (such as ")" or "]"). A "?1" inside a comment that opens mid-line is
+// flagged, which can be a false alarm and never hides one.
+const NUMBERED = /(?<=^|[\s(,=<>!+\-*|%&~;'"`])\?\d+(?!\w)|(?<=\/)\?\d+(?![\w=])/g;
 
 /**
  * The numbered parameters in `source`, as { line, text }. Comments are not SQL: a line that starts
@@ -57,10 +58,12 @@ test("the numbered-parameter check finds them in SQL and not in text that is not
     'db.prepare("?1")',
     "`?1 AS a`",
     "/* a note */ db.prepare(\"SELECT ?1\")",
+    "const S = `SELECT a,\n?1, 2`",
+    "/* a note */?1",
   ];
   assert.deepEqual(
     sql.map((s) => numberedIn(s).map((f) => f.text)),
-    [["?1"], ["?1", "?2"], ["?3", "?2"], ["?12"], ["?3"], ["?1", "?2"], ["?1", "?2", "?3"], ["?1"], ["?1"], ["?1"]],
+    [["?1"], ["?1", "?2"], ["?3", "?2"], ["?12"], ["?3"], ["?1", "?2"], ["?1", "?2", "?3"], ["?1"], ["?1"], ["?1"], ["?1"], ["?1"]],
   );
   const notSql = [
     "[`https://example.com/01/${GTIN}/10/ABC?17=261231`, \"9506000134352\"],",

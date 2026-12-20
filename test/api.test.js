@@ -71,7 +71,7 @@ function client(root) {
       body: body ? JSON.stringify(body) : undefined,
     });
     const set = res.headers.get("set-cookie");
-    if (set) cookie = set.split(";")[0];
+    if (set && /^(__Host-)?sid=/.test(set)) cookie = set.split(";")[0]; // the marker alone is not the session (#241)
     const isJson = res.headers.get("content-type")?.includes("json");
     return { status: res.status, body: isJson ? await res.json() : await res.arrayBuffer() };
   };

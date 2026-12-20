@@ -13,8 +13,8 @@ import {
 } from "./app-helpers.js";
 import { AppleError, makeAppleNonces, nonceClaim } from "./apple.js";
 import {
-  APP_VERSION_HEADER, Busy, carriesSession, checkHashRoom, clearSessionCookie, currentUser, endSession, fromApp, hadSession,
-  readCookie, safeEqual, setCookie, sha, startSession, userById, verifyPassword,
+  APP_VERSION_HEADER, Busy, carriesSession, checkHashRoom, clearSeenCookie, clearSessionCookie, currentUser, endSession, fromApp, hadSession,
+  readCookie, safeEqual, setCookie, setSeenCookie, sha, startSession, userById, verifyPassword,
 } from "./auth.js";
 import { registerBarcodes } from "./barcode-routes.js";
 import { deleteAccountRows, photoTag } from "./db.js";
@@ -1415,12 +1415,20 @@ export function createApp({
       // cookies, so the next request carries neither and gets neither (#239). A visitor with
       // neither is told nothing: a cross-site request cannot make a browser send one. The app
       // (#281) gets the 401 alone: it holds no cookie the server reads, and no browser cache.
-      if (carriesSession(req, secureCookies) || hadSession(req, secureCookies)) {
+      if (carriesSession(req, secureCookies)) {
         clearBrowserCache(res);
         clearSessionCookie(res, secureCookies);
+      } else if (hadSession(req, secureCookies)) {
+        // Only the marker came: only it is cleared, so a late answer cannot delete the session
+        // cookie of a sign-in made since.
+        clearBrowserCache(res);
+        clearSeenCookie(res, secureCookies);
       }
       throw new HttpError(401, "Please sign in.");
     }
+    // A browser signed in before the marker existed has none: it is given one on its next
+    // signed-in call, once, so its sign-in running out is noticed too. Not the app (no cookie).
+    if (!fromApp(req) && !hadSession(req, secureCookies)) setSeenCookie(res, secureCookies);
     next();
   });
   // A full database takes no new meal (issue #93): refused here before its body is read, and

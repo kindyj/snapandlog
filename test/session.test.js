@@ -428,7 +428,7 @@ test("over http a __Host-sid, and over either an empty session value, get neithe
 test("a live __Host-sid with a bare sid beside it is not touched", async () => {
   await site(true, async ({ ask, signUp }) => {
     const ann = await signUp("Ann");
-    for (const cookie of [`sid=garbage; ${ann.cookie}`, `${ann.cookie}; sid=garbage`]) {
+    for (const cookie of [`sid=garbage; ${ann.cookie}; __Host-was-in=1`, `${ann.cookie}; sid=garbage; __Host-was-in=1`]) {
       const res = await ask("GET", "/api/me", { cookie });
       assert.equal(res.status, 200, cookie);
       assert.equal(res.csd, null);
@@ -545,14 +545,79 @@ test("the app never gets or loses the marker, and one sent with its request is i
       if (cookie) headers.cookie = cookie;
       if (body) headers["Content-Type"] = "application/json";
       const res = await fetch(base + path, { method, headers, body: body && JSON.stringify(body) });
-      await res.text();
-      return { status: res.status, set: res.headers.getSetCookie(), csd: res.headers.get("clear-site-data") };
+      const text = await res.text();
+      return { status: res.status, set: res.headers.getSetCookie(), csd: res.headers.get("clear-site-data"), json: text ? JSON.parse(text) : null };
     };
     const up = await call("/api/register", { method: "POST", body: { name: "App", password: "longenough", familyCode: "pancakes", ...BOXES } });
     assert.equal(up.status, 201);
     assert.deepEqual(up.set, []);
     const dead = await call("/api/me", { cookie: "__Host-was-in=1" });
     assert.deepEqual([dead.status, dead.csd, dead.set], [401, null, []]);
-    await signUp("Page");
+    // A live app session is given no marker on its signed-in calls either.
+    const login = await call("/api/login", { method: "POST", body: { name: "App", password: "longenough" } });
+    assert.deepEqual([login.status, login.set], [200, []]);
+    const me = await call("/api/me", { token: login.json.token });
+    assert.deepEqual([me.status, me.set], [200, []], "a live app session is given no marker");
   });
+});
+
+const MARKER_LINE = "__Host-was-in=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=34128000; Secure";
+
+test("a live session without the marker is given it on its next signed-in call, once", async () => {
+  for (const secure of [true, false]) {
+    await site(secure, async ({ ask, signUp }) => {
+      const mark = secure ? "__Host-was-in" : "was-in";
+      const ann = await signUp("Ann");
+      // A browser signed in before the marker existed holds the session cookie alone.
+      const first = await ask("GET", "/api/me", { cookie: ann.cookie });
+      assert.equal(first.status, 200);
+      assert.equal(first.set.length, 1, first.set.join(" | "));
+      assert.equal(first.set[0], secure ? MARKER_LINE : `${mark}=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=34128000`);
+      const again = await ask("GET", "/api/me", { cookie: `${ann.cookie}; ${mark}=1` });
+      assert.deepEqual([again.status, again.set], [200, []]);
+    });
+  }
+});
+
+test("a session made before the marker existed is noticed when it runs out", async () => {
+  await site(true, async ({ db, ask, signUp }) => {
+    const ann = await signUp("Ann");
+    // Made the old way: the session cookie alone.
+    assert.ok((await ask("GET", "/api/me", { cookie: ann.cookie })).set.includes(MARKER_LINE));
+    // The browser keeps the marker; its session cookie runs out, so only the marker is sent.
+    db.prepare("UPDATE sessions SET expires_at = 1 WHERE user_id = ?").run(ann.id);
+    const next = await ask("GET", "/api/me", { cookie: "__Host-was-in=1" });
+    assert.deepEqual([next.status, next.csd], [401, '"cache"']);
+  });
+});
+
+test("a 401 for a request that sent only the marker clears only the marker; one that sent a session cookie clears both", async () => {
+  await site(true, async ({ ask }) => {
+    const only = await ask("GET", "/api/me", { cookie: "__Host-was-in=1" });
+    assert.equal(only.csd, '"cache"');
+    assert.deepEqual(only.set, ["__Host-was-in=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure"]);
+    const both = await ask("GET", "/api/me", { cookie: `__Host-sid=${"a".repeat(43)}; __Host-was-in=1` });
+    assert.equal(both.csd, '"cache"');
+    assert.ok(both.set.includes("__Host-sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure"), both.set.join(" | "));
+    assert.ok(both.set.includes("__Host-was-in=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure"), both.set.join(" | "));
+  });
+});
+
+test("signing out a browser that had no marker leaves it cleared, whatever was set before", async () => {
+  await site(true, async ({ ask, signUp }) => {
+    const ann = await signUp("Ann");
+    const out = await ask("POST", "/api/logout", { cookie: ann.cookie });
+    const last = out.set.filter((c) => c.startsWith("__Host-was-in=")).pop();
+    assert.match(last, /Max-Age=0/);
+  });
+});
+
+test("the marker lasts the session plus the year a photo may be kept, and the photo route shares that year", async () => {
+  const { SESSION_DAYS, SEEN_SECONDS } = await import("../server/auth.js");
+  const { PHOTO_CACHE_SECONDS } = await import("../server/app-helpers.js");
+  assert.equal(SEEN_SECONDS, SESSION_DAYS * 86400 + PHOTO_CACHE_SECONDS);
+  const { readFileSync } = await import("node:fs");
+  const routes = readFileSync(new URL("../server/meal-routes.js", import.meta.url), "utf8");
+  assert.ok(routes.includes("max-age=${PHOTO_CACHE_SECONDS}"), "the photo's max-age is the shared figure");
+  assert.ok(!/max-age=\d/.test(routes), "no figure of its own beside it");
 });

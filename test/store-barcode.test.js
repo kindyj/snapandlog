@@ -129,7 +129,7 @@ async function person(name, root = base) {
       body: body ? JSON.stringify(body) : undefined,
     });
     const set = res.headers.get("set-cookie");
-    if (set) cookie = set.split(";")[0];
+    if (set && /^(__Host-)?sid=/.test(set)) cookie = set.split(";")[0]; // the marker alone is not the session (#241)
     return { status: res.status, body: await res.json() };
   };
   assert.equal((await ask("POST", "/api/register", { name, password: "longenough", familyCode: "pancakes", ...BOXES })).status, 201);

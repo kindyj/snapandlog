@@ -33,7 +33,7 @@ function client() {
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const set = res.headers.get("set-cookie");
-    if (set) cookie = set.split(";")[0];
+    if (set && /^(__Host-)?sid=/.test(set)) cookie = set.split(";")[0]; // the marker alone is not the session (#241)
     const text = await res.text();
     return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? JSON.parse(text) : null };
   };

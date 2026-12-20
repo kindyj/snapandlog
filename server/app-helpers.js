@@ -57,6 +57,16 @@ const BirthDate = calendarDay(1900);
 // Sign-up has refused longer names and passwords from the start, so no account has one.
 const NAME_MAX = 30;
 const PASSWORD_MAX = 200;
+// Whether a password is longer than PASSWORD_MAX, counted as `Credentials` counts it (zod's `max`):
+// in Unicode code points, so an emoji is one. Every other check of a password's length, at sign-in
+// and where a signed-in person confirms with a password, calls this, never `.length`, which counts
+// UTF-16 units (two for an emoji) and refused a password that sign-up had accepted
+// (kindyj/snapandlog#44). The hash takes the password's bytes whatever its length
+// (`crypto.scrypt`), so the count is a limit on what is accepted, not on what can be hashed.
+// `.length` alone settles a password of at most PASSWORD_MAX units, so only a longer one is counted.
+function passwordTooLong(password) {
+  return password.length > PASSWORD_MAX && [...password].length > PASSWORD_MAX;
+}
 // Only a string here: accountName cleans it, refuses one that shows nothing, and holds it to NAME_MAX.
 const Name = z.string();
 const Credentials = z.object({
@@ -218,5 +228,5 @@ function strictContext(values) {
 
 export {
   BirthDate, Credentials, DISK_FULL, Day, HttpError, ImageDataUrl, LooseDay, MAX_IMAGE_BASE64, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES,
-  appVersion, bytesMatchType, many, parse, strictContext, versionBefore,
+  appVersion, bytesMatchType, many, parse, passwordTooLong, strictContext, versionBefore,
 };

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-// The iPhone app's core ports parts of public/app.js, and two of its Swift tests pin digests of what
+// The iPhone app's core ports parts of public/app.js, and some of its Swift tests pin digests of what
 // the page's own functions give on seeded inputs, made by a script beside them (docs/ios.md, "The core
 // package: SnapLogCore"). The Swift tests run only when the package changes, so a change to the page
 // alone would leave the port behind with nothing failing. Here each script runs on the page as it is
@@ -45,8 +45,9 @@ function pinned(swift) {
 const PAIRS = [
   ["Scripts/serving-digests.mjs", "Tests/SnapLogCoreTests/ServingTests.swift"],
   ["Scripts/use-up-digests.mjs", "Tests/SnapLogCoreTests/UseUpDigestTests.swift"],
+  ["Scripts/again-digests.mjs", "Tests/SnapLogCoreTests/AgainDigestTests.swift"],
 ];
-// Both scripts start at once, each in its own process; a failure is kept for its test to throw.
+// The scripts start at once, each in its own process; a failure is kept for its test to throw.
 const outputs = PAIRS.map(([script]) =>
   run(process.execPath, [fileURLToPath(new URL(script, CORE))], { maxBuffer: 1 << 20, timeout: SCRIPT_TIMEOUT_MS }).then(
     ({ stdout }) => ({ stdout }),

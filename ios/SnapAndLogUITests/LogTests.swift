@@ -45,10 +45,16 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["Take or choose a photo"].waitForExistence(timeout: 5) || app.buttons["photo-pick"].label.hasPrefix("Take or choose a photo"), "Remove did not take the photo away")
         XCTAssertFalse(app.images["log-photo"].exists)
 
-        // Barcode, Label and Numbers, in a row if they fit and one under the other if not.
-        reach(app.buttons["Numbers: enter the numbers myself"], app)
+        // Barcode, Label, Again and Numbers: at this size the four do not fit a row, so two by two, as the
+        // page puts them on a phone, Barcode and Label over Again and Numbers.
+        let numbers = app.buttons["Numbers: enter the numbers myself"]
+        reach(numbers, app)
         pause(1)
         snap("log-routes-larger-text")
+        twoByTwo(
+            app.buttons["Barcode: scan a packaged food"], app.buttons["Label: read a Nutrition Facts label from a photo"],
+            app.buttons["Again: log a past meal again"], numbers
+        )
     }
 
     /// The weight row at the accessibility sizes (#365): the field and the unit menu stack, and the box
@@ -92,7 +98,7 @@ final class LogTests: ScreenshotTestCase {
                 chooseUnit("oz (ounces)", app)
                 XCTAssertTrue(says(unit, "oz (ounces)"), "the unit did not go back to ounces: \(unit.label), \(String(describing: unit.value))")
             }
-            // Barcode, Label and Numbers at AccessibilityL. At the largest size they are not looked at here:
+            // The four ways at AccessibilityL. At the largest size they are not looked at here:
             // the page cannot yet be scrolled far enough to show them above the foot bar.
             if size == "AccessibilityL" {
                 nudgeTo(app.buttons["Numbers: enter the numbers myself"], app)
@@ -100,6 +106,21 @@ final class LogTests: ScreenshotTestCase {
                 snap(name.replacingOccurrences(of: "log-weight", with: "log-routes"))
             }
             app.terminate()
+        }
+    }
+
+    /// The Log screen's four ways two by two: Barcode and Label in a row, over Again and Numbers in a row, of
+    /// one width each, so every word has its line ("Numbers" was broken over two in a row of four).
+    @MainActor
+    private func twoByTwo(_ barcode: XCUIElement, _ label: XCUIElement, _ again: XCUIElement, _ numbers: XCUIElement) {
+        XCTAssertEqual(barcode.frame.midY, label.frame.midY, accuracy: 1, "Barcode and Label are not in a row")
+        XCTAssertEqual(again.frame.midY, numbers.frame.midY, accuracy: 1, "Again and Numbers are not in a row")
+        XCTAssertLessThan(barcode.frame.maxY, again.frame.minY, "Again and Numbers are not under Barcode and Label")
+        XCTAssertLessThan(barcode.frame.maxX, label.frame.minX, "Barcode is not before Label")
+        XCTAssertLessThan(again.frame.maxX, numbers.frame.minX, "Again is not before Numbers")
+        XCTAssertEqual(barcode.frame.minX, again.frame.minX, accuracy: 1, "Barcode and Again do not line up")
+        for button in [label, again, numbers] {
+            XCTAssertEqual(button.frame.width, barcode.frame.width, accuracy: 1, "\(button.label) is not as wide as Barcode")
         }
     }
 
@@ -146,16 +167,16 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(app.navigationBars["Log a food"].exists)
         XCTAssertTrue(app.staticTexts["3 of 3 free AI uses left this month."].exists, "what is left is not said")
         XCTAssertTrue(app.buttons["photo-pick"].exists)
-        // Barcode, Label and Numbers side by side, in the page's order.
+        // Barcode, Label, Again and Numbers, in the page's order. On this phone the four do not fit one
+        // row with every word on one line, so two by two, as the page puts them on a phone.
         let barcode = app.buttons["Barcode: scan a packaged food"]
         let label = app.buttons["Label: read a Nutrition Facts label from a photo"]
+        let again = app.buttons["Again: log a past meal again"]
         let numbers = app.buttons["Numbers: enter the numbers myself"]
         XCTAssertTrue(label.exists)
+        XCTAssertTrue(again.exists)
         XCTAssertTrue(numbers.exists)
-        XCTAssertEqual(barcode.frame.midY, label.frame.midY, accuracy: 1, "Barcode and Label are not in a row")
-        XCTAssertEqual(barcode.frame.midY, numbers.frame.midY, accuracy: 1, "Barcode and Numbers are not in a row")
-        XCTAssertLessThan(barcode.frame.maxX, label.frame.minX, "Barcode is not before Label")
-        XCTAssertLessThan(label.frame.maxX, numbers.frame.minX, "Label is not before Numbers")
+        twoByTwo(barcode, label, again, numbers)
         XCTAssertEqual(parts.values.filter { app.buttons[$0].isSelected }.count, 1, "not one part of the day is pressed")
         XCTAssertFalse(app.staticTexts["saving-to-day"].exists, "a meal logged on today names its day")
 
@@ -388,8 +409,7 @@ final class LogTests: ScreenshotTestCase {
         snap("log-ai-locked")
         XCTAssertTrue(locked, "the locked notice was not shown")
         XCTAssertTrue(app.staticTexts["The AI is not on for this account yet"].exists)
-        // Only what the app can do: it has no logging a past meal again yet.
-        XCTAssertTrue(app.staticTexts["Meanwhile you can log by barcode or by typing the numbers."].exists)
+        XCTAssertTrue(app.staticTexts["Meanwhile you can log by barcode, by typing the numbers, or by logging a past meal again."].exists)
         XCTAssertFalse(app.buttons["Estimate with AI"].exists)
         XCTAssertFalse(app.buttons["photo-pick"].exists)
         XCTAssertTrue(app.buttons["Numbers: enter the numbers myself"].exists)
@@ -417,7 +437,7 @@ final class LogTests: ScreenshotTestCase {
         let comeBack = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You have used all 10 of today's AI uses. More come on "))
         XCTAssertTrue(comeBack.firstMatch.exists, "when the uses come back is not said")
         XCTAssertFalse(comeBack.firstMatch.label.contains("{date}"), comeBack.firstMatch.label)
-        XCTAssertTrue(app.staticTexts["Meanwhile you can log by barcode or by typing the numbers."].exists)
+        XCTAssertTrue(app.staticTexts["Meanwhile you can log by barcode, by typing the numbers, or by logging a past meal again."].exists)
         XCTAssertFalse(app.buttons["Estimate with AI"].exists)
         let pressed = try XCTUnwrap(parts.first { app.buttons[$0.value].isSelected }?.key, "no part of the day is pressed")
 

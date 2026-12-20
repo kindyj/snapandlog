@@ -41,6 +41,9 @@ env:
   XCODE_APP: /Applications/Xcode_26.6.app
   # The simulator the tests run on.
   SIMULATOR: iPhone 17
+  # After a boot, the runner counts as settled once the one-minute load average has been under this for
+  # four readings 15 s apart: in the warm job after each of its boots, and in each shard before its tests.
+  SETTLED_LOAD: 25
 jobs:
   plan:
     name: Choose the tests
@@ -188,7 +191,6 @@ jobs:
     # tar and the save: about 50 minutes at worst. Making the folder took 27 minutes on 2026-12-18.
     timeout-minutes: 60
     env:
-      SETTLED_LOAD: 25
       SETTLE_MAX_S: 1200
     steps:
       - &choose-simulator
@@ -345,9 +347,10 @@ jobs:
     needs: [plan, build, warm]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result == 'success' }}
     runs-on: macos-26
-    # A shard took 12 to 21 minutes on 2026-12-18 (docs/ios.md, "Time limits"), and the same shard's time
-    # varied by half from run to run; the steps' own limits below stop a hung boot or test sooner.
-    timeout-minutes: 35
+    # A shard took 9.3 to 26.2 minutes on main on 2026-12-19 and 20 (docs/ios.md, "Time limits"), before
+    # "Wait for the simulator" waited for the runner to settle, which adds up to 10; the steps' own limits
+    # below stop a hung boot or test sooner.
+    timeout-minutes: 45
     strategy:
       # Every shard runs to its end, so one failure does not hide another.
       fail-fast: false
@@ -401,13 +404,38 @@ jobs:
           fi
           echo "XCTESTRUN=$1" >> "$GITHUB_ENV"
       - name: Wait for the simulator
-        timeout-minutes: 10
+        # The boot, then the work it sets off. Every boot, a shard's from the warmed folder too, starts minutes
+        # of the simulator's own work (widget and poster extensions, shortcuts, health daemons). The tests used
+        # to start 1 to 3 minutes after the boot was reported done, inside it: an app launch took 15 s on
+        # average in the first 2 minutes after the boot and 6 s from 6 minutes on, and a shard's first test
+        # failed in 3 of 46 shard jobs on main, its later tests 3 times in 673 (docs/ios.md, "A shard's own
+        # boot"). So the tests start once the runner has settled (SETTLED_LOAD), as after the warm job's boots,
+        # or SETTLE_MAX_S after the boot was started, with a warning. A failed boot fails at once.
+        timeout-minutes: 15
+        env:
+          # The warm job's second boots settled 467 s (run 50423847525) and 661 s (2026-12-18) after they
+          # began, each with mediaanalysisd's minutes of work, which a boot from the warmed folder does not have.
+          SETTLE_MAX_S: 600
         run: |
           until [ -s "$RUNNER_TEMP/boot.status" ]; do sleep 2; done
           cat "$RUNNER_TEMP/boot.log"
-          echo "Booted $(( $(date +%s) - $(cat "$RUNNER_TEMP/boot-started") )) s after it was started"
+          started=$(cat "$RUNNER_TEMP/boot-started")
+          echo "Booted $(( $(date +%s) - started )) s after it was started"
           uptime
-          exit "$(cat "$RUNNER_TEMP/boot.status")"
+          status=$(cat "$RUNNER_TEMP/boot.status")
+          [ "$status" -eq 0 ] || exit "$status"
+          calm=0
+          while [ "$calm" -lt 4 ] && [ "$(( $(date +%s) - started ))" -lt "$SETTLE_MAX_S" ]; do
+            sleep 15
+            load=$(sysctl -n vm.loadavg | awk '{ print $2 }')
+            echo "$(( $(date +%s) - started )) s: load $load; busiest: $(ps -Ao pcpu=,comm= -r | awk 'NR <= 3' | sed -E 's|^ *([0-9.]+) +(.*/)?([^/]*)$|\3 \1|' | paste -sd ',' -)"
+            if awk -v l="$load" -v max="$SETTLED_LOAD" 'BEGIN { exit !(l < max) }'; then calm=$((calm + 1)); else calm=0; fi
+          done
+          if [ "$calm" -lt 4 ]; then
+            echo "::warning::The runner had not settled $SETTLE_MAX_S s after the simulator's boot was started (load average under $SETTLED_LOAD four readings in a row, 15 s apart), so the tests start anyway and the first ones may crawl: see \"A shard's own boot\" in docs/ios.md."
+          else
+            echo "Settled $(( $(date +%s) - started )) s after the boot was started"
+          fi
       - name: Run the tests in the simulator
         id: test
         timeout-minutes: 25

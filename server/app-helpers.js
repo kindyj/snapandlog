@@ -57,21 +57,21 @@ const BirthDate = calendarDay(1900);
 // Sign-up has refused longer names and passwords from the start, so no account has one.
 const NAME_MAX = 30;
 const PASSWORD_MAX = 200;
-// Whether a password is longer than PASSWORD_MAX, counted as `Credentials` counts it (zod's `max`):
-// in Unicode code points, so an emoji is one. Every other check of a password's length, at sign-in
-// and where a signed-in person confirms with a password, calls this, never `.length`, which counts
-// UTF-16 units (two for an emoji) and refused a password that sign-up had accepted
-// (kindyj/snapandlog#44). The hash takes the password's bytes whatever its length
-// (`crypto.scrypt`), so the count is a limit on what is accepted, not on what can be hashed.
-// `.length` alone settles a password of at most PASSWORD_MAX units, so only a longer one is counted.
-function passwordTooLong(password) {
-  return password.length > PASSWORD_MAX && [...password].length > PASSWORD_MAX;
-}
+// The one count of a password's length. The longest password is PASSWORD_MAX characters, counted in
+// Unicode code points by zod's own `max`: a character outside the basic plane, such as U+1F600, is one
+// code point and two UTF-16 units, and an emoji made of several code points counts each one. Sign-up
+// and the reset by email get it through `Credentials`; sign-in and every route that confirms with a
+// password ask `passwordTooLong`, which is this same schema, never `.length` (UTF-16 units), which
+// refused a password that sign-up had accepted (kindyj/snapandlog#44). The hash takes the password's
+// bytes whatever their number (`crypto.scrypt`), so the count limits what is accepted, not what can
+// be hashed.
+const PasswordMax = z.string().max(PASSWORD_MAX);
+const passwordTooLong = (password) => !PasswordMax.safeParse(password).success;
 // Only a string here: accountName cleans it, refuses one that shows nothing, and holds it to NAME_MAX.
 const Name = z.string();
 const Credentials = z.object({
   name: Name,
-  password: z.string().min(8).max(PASSWORD_MAX),
+  password: PasswordMax.min(8),
 });
 
 // The bytes each accepted photo type starts with, by the type its data URL names. A photo is

@@ -1,7 +1,8 @@
 // A password's length is counted the same way everywhere (kindyj/snapandlog#44): in Unicode code
 // points, as sign-up counts it, so a password sign-up accepted is one every other route accepts.
 // Counted in UTF-16 units, as the checks at sign-in and on the routes that confirm with a password
-// once were, an emoji is two, and a password of 101 emoji could be set and then never used.
+// once were, a character such as U+1F600 is two, and a password of 101 of them could be set and
+// then never used.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -116,6 +117,32 @@ test("passwords at the old boundary and across it (200 units, 230 units, 200 ASC
       assert.equal((await signIn(person(), name, password)).status, 200, name);
       assert.equal((await who("PUT", "/api/me/name", { name: `${name}2`, password })).status, 200, name);
       assert.equal((await who("DELETE", "/api/me", { password })).status, 200, name);
+    }
+  }));
+
+// The count is one schema, so these boundary strings must give the same answer at sign-up (which is
+// `Credentials`) and at sign-in (which is `passwordTooLong`): 200 sign up and sign in, 201 are
+// refused at sign-up in the one sentence and are a plain wrong password at sign-in.
+test("sign-up and sign-in count a lone surrogate, a combining mark and U+1F600 alike at the boundary", () =>
+  site(async ({ person }) => {
+    const kinds = {
+      lone: (n) => "\ud83d".repeat(n),
+      combining: (n) => "a" + "\u0301".repeat(n - 1),
+      astral: (n) => emoji(n),
+    };
+    for (const [kind, make] of Object.entries(kinds)) {
+      const name = `Gus ${kind}`;
+      const at = make(200);
+      assert.equal((await signUp(person(), name, at)).status, 201, kind);
+      assert.equal((await signIn(person(), name, at)).status, 200, kind);
+      const over = make(201);
+      const refused = await signUp(person(), `${name} over`, over);
+      assert.deepEqual([refused.status, refused.body.error], [400, TOO_BIG], kind);
+      const long = await signIn(person(), name, over);
+      assert.deepEqual([long.status, long.body], [401, { error: WRONG_NAME_OR_PASSWORD }], kind);
+      // Short passwords keep their own refusal.
+      const short = await signUp(person(), `${name} short`, "a".repeat(7));
+      assert.deepEqual([short.status, short.body.error], [400, "password: Too small: expected string to have >=8 characters"], kind);
     }
   }));
 

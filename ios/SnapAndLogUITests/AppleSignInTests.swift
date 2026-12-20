@@ -164,6 +164,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         create(app)
         pause(1)
         XCTAssertEqual(server.requests("POST", "/api/apple/signup").count, 1, "an empty code was sent")
+        XCTAssertTrue(waitForFocus(app.textFields["signup-code"]), "the cursor did not go to the code")
         app.typeText("pancakes\n")
 
         // Neither box: the server's words for the first.

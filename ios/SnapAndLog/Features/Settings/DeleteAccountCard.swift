@@ -63,6 +63,7 @@ struct DeleteAccountCard: View {
                     LabelledField(label: "Your password, to confirm") {
                         SecureField("Your password, to confirm", text: $password, prompt: Text(""))
                             .accessibilityLabel("Your password, to confirm")
+                            .accessibilityIdentifier("delete-password")
                             .textContentType(.password)
                             .submitLabel(.go)
                             .focused($passwordFocused)

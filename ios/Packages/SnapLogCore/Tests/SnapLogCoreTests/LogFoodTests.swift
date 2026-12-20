@@ -283,8 +283,7 @@ private enum EstimateAnswerForTests {
     let mail = LogFood.lockedNotice(mail: true, google: false)
     #expect(mail.heading == "The AI is not on for this account yet")
     #expect(mail.text == "It needs a confirmed email address first. In Settings, add your email address and open the link we send to it.")
-    // The website's line names logging a past meal again, which the app does not have yet.
-    #expect(mail.meanwhile == "Meanwhile you can log by barcode or by typing the numbers.")
+    #expect(mail.meanwhile == "Meanwhile you can log by barcode, by typing the numbers, or by logging a past meal again.")
     #expect(mail.offersSettings)
 
     #expect(LogFood.lockedNotice(mail: true, google: true).text

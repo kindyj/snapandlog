@@ -1,6 +1,6 @@
 # Snap and Log terms of use
 
-Effective date: December 8, 2026
+Effective date: December 19, 2026
 
 ## Who you are agreeing with
 
@@ -18,7 +18,7 @@ By making an account or using the app, you agree to these terms. If you do not a
 ## Your account
 
 - Keep your password to yourself. You are responsible for what is done with your account.
-- If you think someone else has got into your account, use "Sign out everywhere" in Settings on the website, and tell me. An account that signs in only with Apple cannot be used on the website: tell me, and I will sign it out everywhere.
+- If you think someone else has got into your account, use "Sign out everywhere" in Settings, on the website or in the iPhone app, and tell me. An account that signs in only with Apple cannot be used on the website: if you cannot get into the app, tell me, and I will sign it out everywhere.
 - If you forget your password, the app can email you a link to choose a new one, but only if your account has a confirmed email address; without one, the app cannot reset it. If your account has no password because you sign in with Google or with Apple, losing that Google or Apple account means losing your way in.
 
 ## The app is not medical advice
@@ -72,7 +72,7 @@ The app can change, pause or stop. I do not promise it will always be available,
 
 ## Ending
 
-You can stop using the app and delete your account at any time, in Settings on the website, or in Settings in the iPhone app for an account with a password or one that signs in only with Apple. I may suspend or delete an account that breaks these terms or puts the app or other people at risk. When I can, I will tell you first and give you a chance to download your data.
+You can stop using the app and delete your account at any time, in Settings on the website or in the iPhone app. I may suspend or delete an account that breaks these terms or puts the app or other people at risk. When I can, I will tell you first and give you a chance to download your data.
 
 ## No warranty
 

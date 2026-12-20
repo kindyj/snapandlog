@@ -24,7 +24,7 @@ final class LicencesTests: ScreenshotTestCase {
 
     @MainActor
     private func show(name: String, arguments: [String]) throws {
-        let server = try startServer("today-answers", "today-signed-in")
+        let server = try startServer("today-answers", "today-signed-in", "settings-answers")
         server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-empty.json", scenario: "today-answers"))
         let app = launchApp(server, token: token, arguments: arguments)
 

@@ -13,6 +13,10 @@ enum LaunchSetting {
     static let apple = "SNAPLOG_TEST_APPLE"
     /// The given name the stand-in hands over with its first sign-in: `AppleStandIn.nameSetting`.
     static let appleName = "SNAPLOG_TEST_APPLE_NAME"
+    /// What each trip to Google's page comes to: `GoogleStandIn.setting` in
+    /// ios/SnapAndLog/Features/Auth/GoogleStandIn.swift. "cancel", "fail", or a made-up Google account's
+    /// name, in turn, separated by commas; the last repeats.
+    static let google = "SNAPLOG_TEST_GOOGLE"
     /// The codes the camera's stand-in shows, frame by frame: `ScanStandIn.setting` in
     /// ios/SnapAndLog/Features/Barcode/ScanStandIn.swift.
     static let scan = "SNAPLOG_TEST_SCAN"
@@ -111,6 +115,14 @@ class ScreenshotTestCase: XCTestCase {
         return true
     }
 
+    /// Waits up to `timeout` seconds for `field` to hold the keyboard's focus. `app.typeText` types into
+    /// whatever holds it, so a test that types where the app has put the cursor waits for this first, never
+    /// for a fixed time (docs/ios.md, "Traps").
+    @MainActor
+    func waitForFocus(_ field: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        waitFor(timeout: timeout) { field.exists && field.hasKeyboardFocus }
+    }
+
     @MainActor
     func pause(_ seconds: TimeInterval) {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
@@ -162,5 +174,14 @@ class ScreenshotTestCase: XCTestCase {
     private func flick(_ app: XCUIApplication, from: CGVector, to: CGVector) {
         app.coordinate(withNormalizedOffset: from)
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to), withVelocity: .fast, thenHoldForDuration: 0)
+    }
+}
+
+extension XCUIElement {
+    /// Whether the element holds the keyboard's focus, what `typeText`'s "Neither element nor any descendant
+    /// has keyboard focus" checks. XCTest gives it only by key-value coding. The public `hasFocus` is what
+    /// Apple calls UI focus, a different thing, which these tests have not been tried with.
+    var hasKeyboardFocus: Bool {
+        (value(forKey: "hasKeyboardFocus") as? Bool) ?? false
     }
 }

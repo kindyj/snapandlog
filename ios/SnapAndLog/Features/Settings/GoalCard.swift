@@ -64,15 +64,10 @@ struct GoalCard: View {
             PrimaryButton(GoalForm.save) { save() }
         }
         .onChange(of: picking) { _, open in
-            // A calendar always has a day chosen, and a tap on the chosen day changes nothing, so an empty
-            // field takes the day its calendar opens on: closing it then picks that day.
+            // An empty calendar day takes the day it opens on; the birth date only when a wheel is turned
+            // (`GoalForm.opened`).
             guard let open else { return }
-            switch open {
-            case .birthDate where form.birthDate.isEmpty: form.birthDate = form.openingDay(.birthDate, today: Days.localDay(Date()))
-            case .goalDay where form.goalDay.isEmpty: form.goalDay = form.openingDay(.goalDay, today: Days.localDay(Date()))
-            case .startDay where form.startDay.isEmpty: form.startDay = form.openingDay(.startDay, today: Days.localDay(Date()))
-            default: break
-            }
+            form.opened(open, today: Days.localDay(Date()))
         }
         .onAppear {
             guard atGoalWeight else { return }
@@ -271,10 +266,11 @@ struct GoalCard: View {
         return first...max(first, last)
     }
 
-    /// The calendar shows the field's day; a day picked becomes the field's.
+    /// The calendar shows the field's day, or while it is empty the day it opens on; a day picked becomes
+    /// the field's.
     private func picked(_ field: GoalForm.Field, closing: Bool) -> Binding<Date> {
         Binding(
-            get: { Days.parseDay(day(field)) ?? Date() },
+            get: { Days.parseDay(form.shownDay(field, today: Days.localDay(Date()))) ?? Date() },
             set: { date in
                 let picked = Days.localDay(date)
                 switch field {
@@ -285,14 +281,6 @@ struct GoalCard: View {
                 if closing { picking = nil }
             }
         )
-    }
-
-    private func day(_ field: GoalForm.Field) -> String {
-        switch field {
-        case .birthDate: form.birthDate
-        case .goalDay: form.goalDay
-        default: form.startDay
-        }
     }
 
     /// A day as the phone writes a date with its year: "May 1, 1990".

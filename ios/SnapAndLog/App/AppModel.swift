@@ -119,10 +119,32 @@ final class AppModel {
         begin(user)
     }
 
-    /// Deletes the account with `request`, DELETE /api/me with the password or POST
-    /// /api/me/delete/apple with a fresh Apple sign-in. Once the server says it is done, the client has
-    /// let go of the token, everything held of the account goes, its photos on disk too, and sign-in
-    /// says it was deleted. A refusal throws and changes nothing (`AccountDeletion.refusal`).
+    /// Sign in with Google's sign-in (POST /api/google/signin, #351): an account here with this Google
+    /// account is signed in, as `signIn` signs one in, and nil comes back; for a Google account nobody
+    /// here has, the sign-up to finish comes back and nothing changes. Throws what the client throws.
+    func signInWithGoogle(_ body: GoogleTokenBody) async throws -> GoogleSignUpPending? {
+        signInNote = nil
+        switch try await api.signInWithGoogle(body) {
+        case .signedIn(let user):
+            begin(user)
+            return nil
+        case .needsSignUp(let pending):
+            return pending
+        }
+    }
+
+    /// Finishes the sign-up a Google sign-in began (POST /api/google/signup), and signs the new account
+    /// in. Throws what the client throws, for the sign-up screen (`GoogleSignUpRefusal`).
+    func signUpWithGoogle(_ body: GoogleSignUpBody) async throws {
+        let user = try await api.signUpWithGoogle(body)
+        begin(user)
+    }
+
+    /// Deletes the account with `request`, DELETE /api/me with the password, or POST
+    /// /api/me/delete/apple or /api/me/delete/google with a fresh Apple or Google sign-in. Once the
+    /// server says it is done, the client has let go of the token, everything held of the account goes,
+    /// its photos on disk too, and sign-in says it was deleted. A refusal throws and changes nothing
+    /// (`AccountDeletion.refusal`).
     func deleteAccount(_ request: APIRequest) async throws {
         try await api.deleteAccount(request)
         forgetAccount()
@@ -137,6 +159,18 @@ final class AppModel {
     /// as its token is gone from the phone either way (`APIClient.signOut`).
     func signOut() async {
         await api.signOut()
+        forgetAccount()
+        signInNote = nil
+        phase = .signedOut
+    }
+
+    /// Ends every session of the account, this phone's too (POST /api/logout/all, `SignOutEverywhere`).
+    /// Once the server says they are ended, the client has let go of the token, and everything here is
+    /// forgotten, the photos on disk too, as at a sign-out. Throws what the client throws, and then
+    /// nothing changes: the phone stays signed in, as the website does, as the other sessions may not
+    /// have ended either.
+    func signOutEverywhere() async throws {
+        try await api.signOutEverywhere()
         forgetAccount()
         signInNote = nil
         phase = .signedOut

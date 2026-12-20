@@ -323,8 +323,11 @@ export function registerGoogleUnlink(app, {
 }) {
   // Unlinks the person's Google account. Refused when that would leave no way in that works now: no
   // password, and no Apple account while Apple sign-in is on (#51, #337; an account with Apple then
-  // signs in only in the iPhone app).
+  // signs in only in the iPhone app). An account with no Google account linked has nothing to unlink:
+  // it is answered as it is, before that check, which would otherwise tell it that Google is its only
+  // way in.
   app.delete("/api/me/google", (req, res) => {
+    if (req.user.google_email == null) return res.json({ user: publicUser(req.user) });
     if (!hasWayInBesidesGoogle(req.user)) {
       throw new HttpError(
         409,

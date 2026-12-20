@@ -300,9 +300,7 @@ public struct GoalForm: Equatable, Sendable {
         startDay.isEmpty || WeighInRow.isAfter(Self.firstDay, startDay) ? Self.firstDay : startDay
     }
 
-    /// The day put in a date field with none when its calendar is first opened: today, or the field's
-    /// first day if today is before it. The calendar always has a day chosen, and a tap on the chosen day
-    /// changes nothing, so the day it opens on must be the field's already.
+    /// The day a date field with none opens on: today, or the field's first day if today is before it.
     public func openingDay(_ field: Field, today: String) -> String {
         let first: String
         switch field {
@@ -311,6 +309,30 @@ public struct GoalForm: Equatable, Sendable {
         default: first = Self.firstDay
         }
         return WeighInRow.isAfter(first, today) ? first : today
+    }
+
+    /// What opening a date field's picker does to the field. A calendar always has a day chosen, and a
+    /// tap on the chosen day changes nothing, so an empty goal day or start takes the day its calendar
+    /// opens on (`openingDay`): closing it then has picked that day. The birth date's wheels change the
+    /// field only when one is turned, so an empty birth date stays empty until then: closed untouched, it
+    /// is still empty, and Save opens the wheels again rather than send today, which the server refuses.
+    public mutating func opened(_ field: Field, today: String) {
+        switch field {
+        case .goalDay where goalDay.isEmpty: goalDay = openingDay(.goalDay, today: today)
+        case .startDay where startDay.isEmpty: startDay = openingDay(.startDay, today: today)
+        default: break
+        }
+    }
+
+    /// The day a date field's picker shows: the field's, or while it is empty the day it opens on.
+    public func shownDay(_ field: Field, today: String) -> String {
+        let day: String
+        switch field {
+        case .birthDate: day = birthDate
+        case .goalDay: day = goalDay
+        default: day = startDay
+        }
+        return day.isEmpty ? openingDay(field, today: today) : day
     }
 }
 

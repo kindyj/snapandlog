@@ -67,6 +67,28 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(fetched, 2, "the photo was not kept on disk")
     }
 
+    /// Signing out everywhere, once the server says every session ended (#31, A10): this phone is signed
+    /// out as by Sign out, the token let go of and the photos on disk emptied.
+    @MainActor
+    func testSigningOutEverywhereEmptiesThemAndLetsGoOfTheToken() async throws {
+        let server = AccountStandIn()
+        let place = newFolder()
+        try await anEarlierLaunchFetchedThePhoto(server, place)
+
+        let model = AppModel(api: client(server, KeptToken(outlivesTheLaunch: true)), photoFolder: place)
+        await model.start()
+        try await model.signOutEverywhere()
+        XCTAssertEqual(model.phase, .signedOut)
+        XCTAssertNil(model.user)
+        XCTAssertNil(model.signInNote)
+        XCTAssertNil(model.goodbye)
+        let signedIn = await model.api.isSignedIn
+        XCTAssertFalse(signedIn, "the token was kept")
+        _ = try await model.photos.photo(at: path)
+        let fetched = await server.photos
+        XCTAssertEqual(fetched, 2, "the photo was not kept on disk")
+    }
+
     @MainActor
     func testDeletingTheAccountEmptiesThemAndSignInSaysItWasDeleted() async throws {
         let server = AccountStandIn()
@@ -152,8 +174,8 @@ final class AppModelTests: XCTestCase {
 
 /// Answers /api/me and /api/login with the server's own answers (ServerAnswers.me and .login in the
 /// package's tests), /api/register with the same account given an address, its link sent (as
-/// ServerAnswers.registerMadeWithEmail), /api/logout and /api/me/delete/apple with `{ ok: true }`, and
-/// anything else with a photo, which it counts.
+/// ServerAnswers.registerMadeWithEmail), /api/logout and /api/me/delete/apple with `{ ok: true }`,
+/// /api/logout/all with its own answer, and anything else with a photo, which it counts.
 private actor AccountStandIn: HTTPTransport {
     private(set) var photos = 0
     private let user = #"{"id":2,"name":"Sam","role":"user","calorie_goal":2000,"sex":null,"birth_date":null,"height_in":null,"activity":null,"pace_pct":null,"goal_weight_lb":null,"protein_goal_g":null,"goal_day":null,"plan_start_day":null,"waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":true,"google":null,"email":null,"health_consent":{"at":"2026-12-08 13:47:35","version":"2026-12-06"},"needs_consent":false,"ai_needs_email":false,"ai":null}"#
@@ -176,6 +198,9 @@ private actor AccountStandIn: HTTPTransport {
             )
         case "/api/logout", "/api/me/delete/apple":
             return answer(Data(#"{"ok":true}"#.utf8), type: "application/json")
+        case "/api/logout/all":
+            // As ServerAnswers.loggedOutEverywhere.
+            return answer(Data(#"{"ok":true,"ended":2}"#.utf8), type: "application/json")
         default:
             photos += 1
             return answer(Data([0xFF, 0xD8, 0xFF, 0xE0, 0x80, 0xFE, 0xFF, 0xD9]), type: "image/jpeg")

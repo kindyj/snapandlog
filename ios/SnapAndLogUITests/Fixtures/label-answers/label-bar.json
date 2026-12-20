@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"label":{"is_label":true,"name":"","brand":"","serving_text":"1 bar","serving_amount":0,"serving_unit":"g","calories":210,"protein_g":10,"carbs_g":24,"fat_g":8,"notes":"The label gives no weight for one bar."},"per_100":null}
+}

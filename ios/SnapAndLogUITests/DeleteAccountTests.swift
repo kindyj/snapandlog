@@ -1,8 +1,8 @@
 import XCTest
 
 /// Deleting the account from Settings (`DeleteAccountCard`, issue #51), on the real server's answers kept
-/// in Fixtures/apple-answers and Fixtures/today-signed-in, with Apple's sheet stood in for by
-/// `AppleStandIn`. Deleted, the app is on sign-in with the website's words, holding no token.
+/// in Fixtures/apple-answers and Fixtures/today-signed-in (Settings' AI estimates in
+/// Fixtures/settings-answers), with Apple's sheet stood in for by `AppleStandIn`. Deleted, the app is on sign-in with the website's words, holding no token.
 final class DeleteAccountTests: ScreenshotTestCase {
     private let answers = "apple-answers"
     private let token = "a-made-up-token-for-the-ui-tests"
@@ -14,7 +14,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
     /// to another Apple account refused; then deleted, and on sign-in with no token.
     @MainActor
     func testAnAppleAccountIsDeletedAfterItsConfirmation() throws {
-        let server = try startServer(answers)
+        let server = try startServer(answers, "settings-answers")
         let today = TodayTests.day(0)
         server.answer("GET", "/api/me", try .fixture("me-apple.json", scenario: answers))
         server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: "today-answers"))
@@ -72,7 +72,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         XCTAssertTrue(app.buttons["apple-sign-in"].exists)
 
         XCTAssertEqual(sent(server), [
-            "GET /api/me 200", "GET /api/days/\(today) 200",
+            "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200",
             "POST /api/me/delete/apple/nonce 200",
             "POST /api/me/delete/apple/nonce 200", "POST /api/me/delete/apple 403",
             "POST /api/me/delete/apple/nonce 200", "POST /api/me/delete/apple 200",
@@ -92,7 +92,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
     /// server's 409, the account asked for again, and the password's way; a wrong password, then deleted.
     @MainActor
     func testAPasswordAddedMeanwhileIsAskedFor() throws {
-        let server = try startServer(answers, "today-signed-in")
+        let server = try startServer(answers, "today-signed-in", "settings-answers")
         let today = TodayTests.day(0)
         server.answer(
             "GET", "/api/me",
@@ -121,7 +121,8 @@ final class DeleteAccountTests: ScreenshotTestCase {
         // Now the password's way: its second step in the card.
         reach(delete, app)
         delete.tap()
-        let password = app.secureTextFields["Your password, to confirm"]
+        // By its identifier: the name card above has a password field with the same label now.
+        let password = app.secureTextFields["delete-password"]
         XCTAssertTrue(password.waitForExistence(timeout: 5), "the password is not asked for")
         // Empty: nothing sent, the cursor in it.
         let forGood = app.buttons["Delete everything for good"]
@@ -129,6 +130,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         forGood.tap()
         pause(1)
         XCTAssertTrue(server.requests("DELETE", "/api/me").isEmpty, "an empty password was sent")
+        XCTAssertTrue(waitForFocus(password), "the cursor did not go to the password")
         app.typeText("not-the-password")
         reach(forGood, app)
         forGood.tap()
@@ -144,7 +146,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         XCTAssertTrue(waitFor { server.requests("GET", "/api/config").count == 1 })
 
         XCTAssertEqual(sent(server), [
-            "GET /api/me 200", "GET /api/days/\(today) 200",
+            "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200",
             "POST /api/me/delete/apple/nonce 200", "POST /api/me/delete/apple 409", "GET /api/me 200",
             "DELETE /api/me 401", "DELETE /api/me 200",
             "GET /api/config 200",

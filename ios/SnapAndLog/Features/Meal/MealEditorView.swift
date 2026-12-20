@@ -26,15 +26,21 @@ import UIKit
 ///   apps meanwhile (`withTimeInTheBackground`).
 ///
 /// A new meal's photo (`MealDraft.Photo.jpeg`, from the Log screen) is shown from the draft itself; a
-/// saved meal's is fetched (`MealThumb`). A new meal says which day it will be saved to when that is not
-/// the phone's today (`SavingToDay`).
+/// saved meal's is fetched (`MealThumb`), and so is the photo a meal logged again copies (`thumbFrom`). A
+/// new meal says which day it will be saved to when that is not the phone's today (`SavingToDay`).
+///
+/// A saved meal has "Log this again in a different amount" under its foods, which opens "Log it again" in
+/// this screen's place on the foods as they are here (`AgainPick(editing:)`), without asking, as the page
+/// does: what was changed here and not saved goes with them, and the saved meal stays as it was.
 ///
 /// Not here yet, for the screens that make a new meal: "Ask the AI again" and the weight field of an
-/// estimate, the admins' comparison of models, and "Log this again in a different amount".
+/// estimate, and the admins' comparison of models.
 struct MealEditorView: View {
     /// Called once the meal is saved or deleted, with what Today then says: `MealSaved.notice` after a
     /// save, nil after a delete.
     let onFinished: (String?) -> Void
+    /// "Log this again in a different amount": "Log it again" on this meal, in this screen's place.
+    let onLogAgain: (AgainPick) -> Void
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -66,11 +72,12 @@ struct MealEditorView: View {
         case name, portion, grams, calories, protein, carbs, fat
     }
 
-    init(draft: MealDraft, onFinished: @escaping (String?) -> Void) {
+    init(draft: MealDraft, onFinished: @escaping (String?) -> Void, onLogAgain: @escaping (AgainPick) -> Void) {
         opened = draft
         _draft = State(initialValue: draft)
         _newPhoto = State(initialValue: Self.picture(of: draft.photo))
         self.onFinished = onFinished
+        self.onLogAgain = onLogAgain
     }
 
     /// What Back asks before leaving, or nil when nothing would be lost.
@@ -89,7 +96,8 @@ struct MealEditorView: View {
             if draft.id == nil, let other = LogFood.dayToName(draft.day, today: today) {
                 SavingToDay(other)
             }
-            if let id = draft.id, let path = Photo.thumbURL(id: id, thumbV: draft.thumbV) {
+            if let id = draft.id ?? draft.thumbFrom, let path = Photo.thumbURL(id: id, thumbV: draft.thumbV) {
+                // A saved meal's photo, or the one a meal logged again copies (the page's `image: thumbUrl(meal)`).
                 MealThumb(path: path, size: 120)
             } else if let newPhoto {
                 Image(uiImage: newPhoto)
@@ -133,6 +141,9 @@ struct MealEditorView: View {
                 Button("+ Add a food") { draft.addFood() }
                     .foregroundStyle(Theme.brand)
                     .frame(minHeight: 44)
+            }
+            if draft.id != nil {
+                WideButton(Again.logThisAgain) { logAgain() }
             }
         }
         // Pinned to the foot of the screen on the page's own colour, down through the home indicator's
@@ -332,6 +343,14 @@ struct MealEditorView: View {
                 self.error = APIError.message(for: error)
             }
         }
+    }
+
+    /// "Log this again in a different amount": the foods with a name, as they are here. With none named it
+    /// does nothing, as on the page.
+    private func logAgain() {
+        guard busy == nil, let pick = AgainPick(editing: draft) else { return }
+        focus = nil
+        onLogAgain(pick)
     }
 
     private func delete() {

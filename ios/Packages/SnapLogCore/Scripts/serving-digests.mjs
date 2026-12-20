@@ -5,7 +5,7 @@
 // digests into the Swift test:
 //   node ios/Packages/SnapLogCore/Scripts/serving-digests.mjs
 // To see one block's lines, to set beside what the Swift test prints when that block differs:
-//   node ios/Packages/SnapLogCore/Scripts/serving-digests.mjs <readers|products|numbers|edits> <block>
+//   node ios/Packages/SnapLogCore/Scripts/serving-digests.mjs <readers|products|numbers|edits|labels> <block>
 import { readFileSync } from "node:fs";
 
 const APP_JS = readFileSync(new URL("../../../../public/app.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -238,14 +238,98 @@ function editLines() {
   return lines;
 }
 
-const sets = { readers: [readerLines, 1000], products: [productLines, 500], numbers: [numberLines, 1000], edits: [editLines, 500] };
+// The nutrition label (#31, C3): viewLabel's `read`, which turns the AI's read into the form, and
+// viewLabelForm's `save`, as they are, with blankLabelForm, productProblem and per100Problem, run with a
+// stand-in for the screen's state, render, run, api and showProduct.
+const LABEL_READ = fromAppJsIn("function viewLabel() {", "  const read = () =>", "\n    });\n");
+const LABEL_SAVE = fromAppJsIn("function viewLabelForm() {", "  const save = (e) => {", "\n  };\n");
+const BLANK_LABEL = fromAppJs("const blankLabelForm = () => ({", "});\n");
+const PRODUCT_PROBLEM = fromAppJs("function productProblem(p) {", "\n}\n");
+const L = new Function(
+  "round", "round1", "num",
+  `${PER100}\n${PRODUCT_PROBLEM}\n${BLANK_LABEL}\n` +
+    `async function readOf(answer) {\n  const state = { error: "" };\n  const l = { barcode: null, labelImage: "data:image/jpeg;base64,AA==", frontImage: null, form: null };\n` +
+    `  const run = async (busyText, fn) => { try { await fn(); } catch (err) { state.error = err.message; } };\n` +
+    `  const api = async () => ({ label: answer, per_100: null });\n${LABEL_READ}  await read();\n  return { form: l.form, error: state.error };\n}\n` +
+    `function saveOf(barcode, f) {\n  const state = { error: "" };\n  const l = { barcode, form: f, from: "compose" };\n  state.label = l;\n  const render = () => {};\n` +
+    `  let sent = null;\n  let shown = null;\n  const run = (busyText, fn) => { fn(); };\n` +
+    `  const api = (method, url, body) => { sent = { method, url, body }; return new Promise(() => {}); };\n` +
+    `  const showProduct = (p) => { shown = p; };\n${LABEL_SAVE}  save({ preventDefault() {} });\n  return { sent, shown, error: state.error };\n}\n` +
+    "return { readOf, saveOf, blankLabelForm };",
+)(round, round1, num);
+
+/**
+ * 2,000 reads from seed 316: the form each opens (or what the screen says instead), and what the form's
+ * button does with it as it opened and with fields changed, with a barcode and with none. Safari's
+ * `required` stops an empty field first; every number typed is one Safari's field passes to the page.
+ */
+async function labelLines() {
+  const KEEP = null;
+  const NAMES_READ = ["", "Crunchy granola", "  Oats  ", "Sample peanut butter (fake AI)", "x".repeat(120)];
+  const BRANDS_READ = ["", "Hill Farm", " Acme "];
+  const AMOUNTS_READ = [0, 0, 0.5, 2.125, 28.3, 32, 40, 55, 240, 355, 5000];
+  const KCALS_READ = [0, 190, 260, 0.5, 33.3, 899.95, 1234, 100000];
+  const MACROS_READ = [[7, 8, 16], [0, 0, 0], [2.5, 27, 2.5], [50, 50, 50], [0.05, 0.15, 0.25], [10000, 0, 0], [12.345, 67.89, 1.005]];
+  const NOTES = ["", "The fat line is blurred."];
+  const NAMES = [KEEP, KEEP, KEEP, "", "  Oats  ", "   ", "Granola bar", "Ünïcödé 🥜", "y".repeat(120)];
+  const BRANDS = [KEEP, KEEP, "", "  Acme  "];
+  const PRINTED = [KEEP, KEEP, "", "  2 tbsp (32g)  "];
+  const AMOUNTS = [KEEP, KEEP, KEEP, KEEP, "", "0", "-0", "0.5", "32", "1e2", "5000", "5000.01", "5001", "007", ".5"];
+  const UNITS = [KEEP, KEEP, "g", "ml"];
+  const KCALS = [KEEP, KEEP, KEEP, KEEP, "", "0", "-0", "190", "0.5", "12.345", "1e3", "900", "100000"];
+  const MACROS = [KEEP, KEEP, KEEP, KEEP, "", "0", "-0", "7", "2.5", "50", "100", "101", "10000"];
+  const FIELDS = ["name", "brand", "serving_text", "serving_amount", "serving_unit", "calories", "protein_g", "carbs_g", "fat_g", "notes"];
+  const TYPED = ["name", "brand", "serving_text", "serving_amount", "serving_unit", "calories", "protein_g", "carbs_g", "fat_g"];
+  const REQUIRED = ["name", "serving_amount", "calories", "protein_g", "carbs_g", "fat_g"];
+  const BODY = ["name", "brand", "kcal_100g", "protein_100g", "carbs_100g", "fat_100g", "serving_g", "serving_text", "unit", "source"];
+  const rnd = lcg(316);
+  const pick = (list) => list[Math.floor(rnd() * list.length)];
+  const saved = (barcode, f) => {
+    const empty = REQUIRED.find((k) => f[k] === "");
+    if (empty) return `safari ${empty}`;
+    const { sent, shown, error } = L.saveOf(barcode, f);
+    if (error) return `refused ${error}`;
+    if (sent) return `${sent.method} ${sent.url} ${BODY.map((k) => String(sent.body[k])).join("/")}`;
+    return `food ${[...BODY, "barcode", "mine"].map((k) => String(shown[k])).join("/")}`;
+  };
+  const lines = [];
+  for (let i = 0; i < 2000; i++) {
+    const isLabel = rnd() < 0.85;
+    const name = pick(NAMES_READ);
+    const brand = pick(BRANDS_READ);
+    const text = servingText(rnd);
+    const amount = pick(AMOUNTS_READ);
+    const unit = rnd() < 0.3 ? "ml" : "g";
+    const kcal = pick(KCALS_READ);
+    const [protein, carbs, fat] = pick(MACROS_READ);
+    const notes = pick(NOTES);
+    const answer = {
+      is_label: isLabel, name, brand, serving_text: text, serving_amount: amount, serving_unit: unit,
+      calories: kcal, protein_g: protein, carbs_g: carbs, fat_g: fat, notes,
+    };
+    const { form, error } = await L.readOf(answer);
+    // Refused, the person types the label in from an empty form.
+    const opened = form ?? L.blankLabelForm();
+    const changes = [NAMES, BRANDS, PRINTED, AMOUNTS, UNITS, KCALS, MACROS, MACROS, MACROS].map(pick);
+    const changed = { ...opened, ...Object.fromEntries(TYPED.flatMap((k, j) => (changes[j] === null ? [] : [[k, changes[j]]]))) };
+    lines.push([
+      form ? FIELDS.map((k) => String(form[k])).join("/") : `refused ${error}`,
+      saved("4006381333931", opened), saved("4006381333931", changed), saved(null, opened), saved(null, changed),
+    ].join(" | "));
+  }
+  return lines;
+}
+
+const sets = {
+  readers: [readerLines, 1000], products: [productLines, 500], numbers: [numberLines, 1000], edits: [editLines, 500], labels: [labelLines, 500],
+};
 const [which, block] = process.argv.slice(2);
 if (which) {
   const [make, size] = sets[which];
-  console.log(make().slice(Number(block) * size, (Number(block) + 1) * size).join("\n"));
+  console.log((await make()).slice(Number(block) * size, (Number(block) + 1) * size).join("\n"));
 } else {
   for (const [name, [make, size]] of Object.entries(sets)) {
-    const lines = make();
+    const lines = await make();
     const digests = [];
     for (let i = 0; i < lines.length; i += size) digests.push(fnv(lines.slice(i, i + size).join("\n")));
     console.log(`${name}: ${lines.length} lines, ${lines.filter((l) => !l.startsWith("null null")).length} not both null`);

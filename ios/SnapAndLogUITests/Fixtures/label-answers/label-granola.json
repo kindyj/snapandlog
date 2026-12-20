@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"label":{"is_label":true,"name":"Crunchy granola","brand":"Hill Farm","serving_text":"2/3 cup (55g)","serving_amount":55,"serving_unit":"g","calories":260,"protein_g":6,"carbs_g":38,"fat_g":10,"notes":"The fat line is partly hidden by a fold; 10 g is read from what shows."},"per_100":{"kcal_100g":472.7,"protein_100g":10.9,"carbs_100g":69.1,"fat_100g":18.2}}
+}

@@ -220,7 +220,7 @@ final class TodayTests: ScreenshotTestCase {
         // The cursor at the end of the name, the old name out and the new one in.
         title.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         title.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 28) + "Turkey and Swiss on wheat")
-        XCTAssertEqual(title.value as? String, "Turkey and Swiss on wheat")
+        XCTAssertTrue(waitFor { title.value as? String == "Turkey and Swiss on wheat" }, "the name holds \(String(describing: title.value))")
         app.buttons["Save changes"].tap()
 
         let put = try XCTUnwrap(server.waitForRequest("PUT", "/api/meals/2"), "Save sent no PUT /api/meals/2")
@@ -362,7 +362,8 @@ final class TodayTests: ScreenshotTestCase {
     /// to have taken the return when the tap lands.
     @MainActor
     func testComingBackLoadsTheDayAgainAndOpensTheFreshCopy() throws {
-        let server = try startServer(answers, "today-signed-in")
+        // Settings, visited at the end, asks for its AI estimates (settings-answers).
+        let server = try startServer(answers, "today-signed-in", "settings-answers")
         let today = Self.day(0)
         // The first load after a return is held back long enough for a tap and a second return; every
         // later one for a few seconds.
@@ -441,7 +442,9 @@ final class TodayTests: ScreenshotTestCase {
         XCTAssertEqual(server.answered.count, 8, "the day came back before the meal could be tapped")
         lunch.tap()
         app.tabBars.buttons["Settings"].tap()
-        XCTAssertTrue(waitFor(timeout: 10) { server.answered.count >= 9 }, "the day did not come back")
+        // The day, and Settings' AI estimates.
+        XCTAssertTrue(waitFor(timeout: 10) { server.answered.count >= 10 }, "the day did not come back")
+        XCTAssertTrue(server.answered.contains { $0.target == "/api/usage" }, "Settings did not ask for its AI estimates")
         app.tabBars.buttons["Today"].tap()
         XCTAssertTrue(lunch.waitForExistence(timeout: 5), "the Today tab did not come back")
         pause(1)

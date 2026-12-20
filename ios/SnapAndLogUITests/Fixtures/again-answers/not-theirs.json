@@ -1,0 +1,5 @@
+{
+  "status": 404,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"Meal not found."}
+}

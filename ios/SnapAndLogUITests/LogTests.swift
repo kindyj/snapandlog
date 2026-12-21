@@ -112,7 +112,7 @@ final class LogTests: ScreenshotTestCase {
     /// width of the page (in a row of four they were cut to "Br...", "Lu..."). Nothing pinned at the foot
     /// covers more than a quarter of the screen: "Estimate with AI" and what is left come at the end of the
     /// page, where pinned they took about two fifths of it. Each way in is scrolled to in turn and is then
-    /// on the screen with nothing over it (pinned, the bar covered them at the end of the page). The
+    /// on the screen with nothing over it. The
     /// screenshots are the check that the words are whole: XCUITest reports a button's whole label even
     /// when it is drawn cut short.
     @MainActor
@@ -192,6 +192,10 @@ final class LogTests: ScreenshotTestCase {
     /// Scrolls in small slow drags until `element` can be tapped, clear of the bar at the foot, or the page
     /// stops moving (its end: the element then stays where it is). At the largest text size the page's
     /// window is short, and `reach`'s full swipes jump over the element and back.
+    ///
+    /// Each drag is made in the page's right margin, where no control takes the touch. Made down the middle
+    /// of the screen at AccessibilityXXXL, the drags stopped moving the page with the weight field lying under
+    /// their start, so the page's end seemed reached with the ways in still below the screen (2026-12-21).
     @MainActor
     private func nudgeTo(_ element: XCUIElement, _ app: XCUIApplication) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there")
@@ -200,8 +204,8 @@ final class LogTests: ScreenshotTestCase {
         for step in 0..<25 {
             if element.isHittable, element.frame.midY > height * 0.15, element.frame.midY < height * 0.5 { return }
             let up = element.frame.midY >= height * 0.5
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.45 : 0.25))
-            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.25 : 0.45))
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.975, dy: up ? 0.45 : 0.25))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.975, dy: up ? 0.25 : 0.45))
             from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
             // The page did not move: the end of it. Fine if the element can be tapped there.
             if step > 0, abs(element.frame.midY - last) < 2 {

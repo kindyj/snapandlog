@@ -328,8 +328,7 @@ struct LogFoodView: View {
 
     /// At the accessibility text sizes the bar is not pinned at the foot but comes at the end of the page,
     /// after the ways in, where the page's sticky `.composebar` comes when its page is scrolled to the end.
-    /// Pinned at AccessibilityXXXL, it took about two fifths of the screen, and the ways in could not be
-    /// scrolled clear of it.
+    /// Pinned at AccessibilityXXXL, it took about two fifths of the screen, leaving the page a short window.
     private var barInPage: Bool {
         typeSize.isAccessibilitySize
     }

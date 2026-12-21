@@ -603,12 +603,24 @@ test("a 401 for a request that sent only the marker clears only the marker; one 
   });
 });
 
-test("signing out a browser that had no marker leaves it cleared, whatever was set before", async () => {
+// Sign-out everywhere and account deletion are behind the sign-in check, which gives a browser
+// without the marker one on its way in; the route then clears it, and the clear has to come last.
+test("signing out everywhere, or deleting the account, from a browser that had no marker leaves it cleared", async () => {
   await site(true, async ({ ask, signUp }) => {
+    const markerLines = (set) => set.filter((c) => c.startsWith("__Host-was-in="));
     const ann = await signUp("Ann");
-    const out = await ask("POST", "/api/logout", { cookie: ann.cookie });
-    const last = out.set.filter((c) => c.startsWith("__Host-was-in=")).pop();
-    assert.match(last, /Max-Age=0/);
+    const out = await ask("POST", "/api/logout/all", { cookie: ann.cookie });
+    assert.equal(out.status, 200);
+    const di = await signUp("Di");
+    const deleted = await ask("DELETE", "/api/me", { cookie: di.cookie, body: { password: "longenough" } });
+    assert.equal(deleted.status, 200);
+    for (const res of [out, deleted]) {
+      assert.deepEqual(
+        markerLines(res.set),
+        [MARKER_LINE, "__Host-was-in=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure"],
+        res.set.join(" | "),
+      );
+    }
   });
 });
 

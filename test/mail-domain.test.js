@@ -198,7 +198,7 @@ async function start(t, { domains = {}, check = true, options = {} } = {}) {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       const set = res.headers.getSetCookie().find((c) => c.startsWith("sid="));
-      if (set && /^(__Host-)?sid=/.test(set)) cookie = set.split(";")[0]; // the marker alone is not the session (#241)
+      if (set) cookie = set.split(";")[0];
       return { status: res.status, body: await res.json() };
     };
   };

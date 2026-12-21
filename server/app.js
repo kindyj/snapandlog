@@ -1427,7 +1427,8 @@ export function createApp({
       throw new HttpError(401, "Please sign in.");
     }
     // A browser signed in before the marker existed has none: it is given one on its next
-    // signed-in call, once, so its sign-in running out is noticed too. Not the app (no cookie).
+    // signed-in call that carried none, so its sign-in running out is noticed too (calls already under
+    // way together can each be given it). Not the app (no cookie).
     if (!fromApp(req) && !hadSession(req, secureCookies)) setSeenCookie(res, secureCookies);
     next();
   });

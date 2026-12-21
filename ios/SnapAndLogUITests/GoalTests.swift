@@ -1,8 +1,9 @@
 import XCTest
 
 /// The daily calorie goal in Settings (`GoalCard`, A9 of #31), on the real server's answers kept in
-/// Fixtures/goal-answers (printed on 2026-12-19; GoalAnswers.swift in the core's tests has the same; and
-/// Settings' AI estimates in Fixtures/settings-answers), and Weight's "Set a goal weight", which opens it. The app saves to the phone's own date, so the day's path
+/// Fixtures/goal-answers (printed on 2026-12-19; GoalAnswers.swift in the core's tests has the same; one is
+/// written by hand, `plan-by-date-fast.json`, for a pace above 1% a week, which
+/// the earlier ones do not have; and Settings' AI estimates in Fixtures/settings-answers), and Weight's "Set a goal weight", which opens it. The app saves to the phone's own date, so the day's path
 /// and the plan's start are worked out from the date of the run.
 final class GoalTests: ScreenshotTestCase {
     private let token = "a-made-up-token-for-the-ui-tests"

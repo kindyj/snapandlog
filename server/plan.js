@@ -79,8 +79,6 @@ export function paceToReach(startLb, goalLb, days) {
   return 700 * (1 - (goalLb / startLb) ** (1 / days));
 }
 
-export const dayAfter = (day, days) => dayFromNumber(dayNumber(day) + days);
-
 const round1 = (n) => Math.round(n * 10) / 10;
 const round100 = (n) => Math.round(n / 100) * 100;
 

@@ -1,9 +1,41 @@
-import test from "node:test";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ADVISED_PACE_PCT, MAX_CHOSEN_PACE_PCT, goalWeightOn, paceAboveAdvised, paceToReach, planForDay } from "../server/plan.js";
+import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
+import { HEALTH_CONSENT, createApp } from "../server/app.js";
+import { openDb } from "../server/db.js";
+import { ADVISED_PACE_PCT, goalWeightOn, paceAboveAdvised, paceToReach, planForDay } from "../server/plan.js";
 
-// The pace is not capped at 1% a week; above it the app says it is faster than usually advised.
+// A pace worked out from a goal date is not capped at 1% a week; above it the app says it is faster than usually advised.
+// A pace sent as a number is still held to 1% a week at most.
+
+let server;
+let base;
+
+before(async () => {
+  const app = createApp({
+    db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, readLabel: fakeLabelReader,
+    familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000,
+  });
+  await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => server.close());
+
+/** One person's phone: remembers its session cookie. */
+function client() {
+  let cookie = "";
+  return async (method, url, body) => {
+    const res = await fetch(base + url, {
+      method,
+      headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { cookie } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const set = res.headers.get("set-cookie");
+    if (set) cookie = set.split(";")[0];
+    return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? await res.json() : null };
+  };
+}
 
 test("the warning applies above 1% a week and not at or below it", () => {
   assert.equal(ADVISED_PACE_PCT, 1);
@@ -22,7 +54,7 @@ test("a pace worked out from a date is not held to 1%", () => {
   // The goal line lands on the goal weight on that day, as it does for any pace.
   const user = { plan_start_day: "2026-09-01", pace_pct: pace, goal_weight_lb: 271.5 };
   assert.ok(Math.abs(goalWeightOn(user, 300, "2026-09-11") - 271.5) < 1e-9);
-  // Whatever the goal and the date, the pace stays under 700 (a line that falls to nothing in a week).
+  // Whatever the goal and the date, the pace stays under 700 (at 700 the goal line's daily factor is 0, so it would be at nothing after one day).
   assert.ok(paceToReach(500, 20, 1) < 700);
 });
 
@@ -42,8 +74,27 @@ test("a pace above 1% takes a bigger deficit, and the calorie floor still holds"
   assert.equal(she.calorie_goal, 1200, "the female floor");
 });
 
-test("a pace sent as a number is still held to 1%; only a pace worked out from a date may be above it", () => {
-  assert.equal(MAX_CHOSEN_PACE_PCT, 1);
+test("a pace sent as a number is still held to 1%; only a pace worked out from a date may be above it", async () => {
+  const ann = client();
+  await ann("POST", "/api/register", {
+    name: "Ann", password: "longenough", familyCode: "pancakes", adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version,
+  });
+  assert.equal((await ann("PUT", "/api/weights/2026-09-01", { weight_lb: 300 })).status, 200);
+  const plan = { sex: "male", birth_date: "1979-04-15", height_in: 66, activity: 1.55, goal_weight_lb: null, start_day: "2026-09-01" };
+
+  const over = await ann("PUT", "/api/plan", { ...plan, pace_pct: 1.01 });
+  assert.equal(over.status, 400, "a pace just above 1 sent as a number is refused");
+  const exactly = await ann("PUT", "/api/plan", { ...plan, pace_pct: 1 });
+  assert.equal(exactly.status, 200, "exactly 1 is saved");
+  assert.equal(exactly.body.user.pace_pct, 1);
+  assert.equal(exactly.body.user.pace_faster_than_advised, false);
+
+  // 300 lb to 271.5 lb by 2026-09-11 needs far more than 1% a week; as a date it is saved at that pace.
+  const { pace_pct, ...byDate } = { ...plan, pace_pct: 0, goal_weight_lb: 271.5, goal_day: "2026-09-11" };
+  const dated = await ann("PUT", "/api/plan", byDate);
+  assert.equal(dated.status, 200, "a date needing more than 1% a week is saved");
+  assert.ok(dated.body.user.pace_pct > 1, `pace ${dated.body.user.pace_pct}`);
+  assert.equal(dated.body.user.pace_faster_than_advised, true);
 });
 
 // The page: planLine is extracted from public/app.js, as the other page tests do.

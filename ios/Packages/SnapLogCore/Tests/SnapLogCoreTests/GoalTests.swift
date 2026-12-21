@@ -517,7 +517,7 @@ private func patForm() throws -> GoalForm {
 @Test func theGoalCardsRefusalsAreTheServersWords() throws {
     for (body, words) in [
         (ServerAnswers.goalPlanChild, "The calculated goal is for adults (18 and over). Use a fixed goal instead."),
-        (ServerAnswers.goalTooSoon, "That date needs 2.01% a week, and the fastest safe pace is 1%. The soonest date is 2027-03-02."),
+        (ServerAnswers.goalDayNotAfterStart, "The date to reach your goal weight must be after the plan starts."),
         (ServerAnswers.goalNoWeighIn, "Log your weight on the Weight tab first, so the pace can be worked out."),
     ] {
         let read = APIError.from(status: 400, body: Data(body.utf8), retryAfter: nil)

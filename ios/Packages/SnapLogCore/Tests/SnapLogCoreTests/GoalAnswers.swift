@@ -20,8 +20,8 @@ extension ServerAnswers {
     /// 2026-12-18: female, born 1985-03-14, 65.5 in, moderate activity, 0.5% a week, 150 lb, from
     /// 2026-12-01. GET /api/me then answered the same.
     static let goalKimPlan = #"{"user":{"id":3,"name":"Kim","role":"user","calorie_goal":2000,"sex":"female","birth_date":"1985-03-14","height_in":65.5,"activity":1.55,"pace_pct":0.5,"goal_weight_lb":150,"protein_goal_g":null,"goal_day":null,"plan_start_day":"2026-12-01","waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":true,"google":null,"apple":null,"can_unlink_google":false,"email":null,"health_consent":{"at":"2026-12-19 17:04:30","version":"2026-12-06"},"needs_consent":false,"ai_needs_email":false,"ai":null}}"#
-    /// PUT /api/plan by Kim, the same but to reach 150 lb by 2027-01-15: 400.
-    static let goalTooSoon = #"{"error":"That date needs 2.01% a week, and the fastest safe pace is 1%. The soonest date is 2027-03-02."}"#
+    /// PUT /api/plan by Kim, the same but with a goal day that is not after the plan's start: 400.
+    static let goalDayNotAfterStart = #"{"error":"The date to reach your goal weight must be after the plan starts."}"#
     /// PUT /api/plan by Kim, the same but by 2027-06-01: the pace the server worked out.
     static let goalKimByDate = #"{"user":{"id":3,"name":"Kim","role":"user","calorie_goal":2000,"sex":"female","birth_date":"1985-03-14","height_in":65.5,"activity":1.55,"pace_pct":0.4977752033086369,"goal_weight_lb":150,"protein_goal_g":null,"goal_day":"2027-06-01","plan_start_day":"2026-12-01","waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":true,"google":null,"apple":null,"can_unlink_google":false,"email":null,"health_consent":{"at":"2026-12-19 17:04:30","version":"2026-12-06"},"needs_consent":false,"ai_needs_email":false,"ai":null}}"#
     /// PUT /api/me `{ calorie_goal: 1900 }` by Kim then: the plan is still on (`plan_start_day`).

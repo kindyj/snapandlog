@@ -239,7 +239,7 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertTrue(goalDay.waitForExistence(timeout: 5), "no day to reach the goal weight by")
         XCTAssertEqual(goalDay.value as? String, "Choose a day")
         XCTAssertEqual(app.textFields["goal-weight"].label, "Goal weight (lb)")
-        let workedOut = "The pace is worked out when you save, from your weight when the plan starts. The fastest it will go is 1% a week."
+        let workedOut = "The pace is worked out when you save, from your weight when the plan starts. Above 1% a week, it says so."
         XCTAssertEqual(app.staticTexts["goal-pace-line"].label, workedOut)
         reach(goalDay, app)
         snap("settings-goal-by-date")

@@ -319,6 +319,73 @@ test("a Google id written as Google gave it after the hashing, by a process with
   });
 });
 
+// Code from before the hashing, run after a rollback on a database the key has hashed, looks a Google id
+// up as Google gives it and finds nobody. A returning person is offered a sign-up, and finishing it
+// writes a second row for the same Google account, as Google gave the id, for a new account.
+const googleRow = (db, subject) => ({ ...db.prepare("SELECT * FROM identities WHERE provider = 'google' AND subject = ?").get(subject) });
+function patAgain(db) {
+  const again = Number(db.prepare("INSERT INTO users (name, pass_hash, open_signup) VALUES ('Pat again', '', 1)").run().lastInsertRowid);
+  db.prepare("INSERT INTO identities (provider, subject, user_id) VALUES ('google', ?, ?)").run(PEOPLE.pat.subject, again);
+  return again;
+}
+
+test("a start that meets a Google account kept hashed for one account and as Google gave the id for another leaves that row as it is, hashes the rest, and names only account numbers", async () => {
+  const { file, ids } = oldDatabase();
+  await withApp(file, { googleIdKey: KEY }, async () => {});
+  const raw = openDb(file);
+  let again;
+  let left;
+  try {
+    again = patAgain(raw);
+    left = googleRow(raw, PEOPLE.pat.subject);
+    // Written the same way, and not linked twice: Ann links Ola's Google account, and Neo begins a sign-up.
+    raw.prepare("INSERT INTO identities (provider, subject, user_id) VALUES ('google', ?, ?)").run(PEOPLE.ola.subject, ids.ann);
+    pendingRow(raw, "neo-again", PEOPLE.neo.subject, "Neo");
+  } finally {
+    raw.close();
+  }
+  const said = [];
+  const { log, error } = console;
+  console.log = (...line) => said.push(line.join(" "));
+  console.error = (...line) => said.push(line.join(" "));
+  try {
+    await withApp(file, { googleIdKey: KEY }, async ({ db }) => {
+      const kept = makeGoogleIds(KEY);
+      assert.deepEqual(googleRow(db, PEOPLE.pat.subject), left, "the row linked twice is left exactly as it was");
+      assert.equal(googleRow(db, kept.stored(PEOPLE.pat.subject)).user_id, ids.pat);
+      assert.equal(db.prepare("SELECT subject FROM identities WHERE provider = 'google' AND user_id = ?").get(ids.ann).subject, kept.stored(PEOPLE.ola.subject));
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM pending_signups WHERE substr(subject, 1, 5) != 'hmac:'").get().n, 0);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users WHERE id IN (?, ?)").get(ids.pat, again).n, 2, "no account was deleted");
+    });
+  } finally {
+    console.log = log;
+    console.error = error;
+  }
+  const lines = said.filter((line) => line.includes(`account ${again}`));
+  assert.equal(lines.length, 1, said.join("\n"));
+  assert.ok(lines[0].includes(`account ${ids.pat}`), lines[0]);
+  const hash = makeGoogleIds(KEY).stored(PEOPLE.pat.subject);
+  for (const line of said) {
+    assert.ok(!line.includes(PEOPLE.pat.subject) && !line.includes(hash) && !line.includes(hash.slice(0, 14)), `no Google id or hash is logged: ${line}`);
+  }
+});
+
+test("a Google sign-in for an account kept hashed for one account and as Google gave the id for another signs in to the hashed row's account, and leaves the other row as it is", async () => {
+  const { file, ids } = oldDatabase();
+  await withApp(file, { googleIdKey: KEY }, async ({ db, browser, phone }) => {
+    const again = patAgain(db);
+    const left = googleRow(db, PEOPLE.pat.subject);
+    const laptop = browser();
+    assert.equal(await laptop.google("pat"), "/");
+    assert.equal((await laptop("GET", "/api/me")).body.user.id, ids.pat);
+    const app = await phone("pat");
+    assert.deepEqual([app.status, app.body.user?.id], [200, ids.pat], JSON.stringify(app.body));
+    assert.deepEqual(googleRow(db, PEOPLE.pat.subject), left, "the row linked twice is left exactly as it was");
+    assert.equal(googleRow(db, makeGoogleIds(KEY).stored(PEOPLE.pat.subject)).user_id, ids.pat);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users WHERE id IN (?, ?)").get(ids.pat, again).n, 2, "no account was deleted");
+  });
+});
+
 for (const [state, options] of [["no key", {}], ["the key", { googleIdKey: KEY }]]) {
   test(`with ${state}, an account made before keeps Google linked: the AI rule counts it, it can be unlinked, and a Google-only account deletes itself with Google`, async () => {
     const { file, ids } = oldDatabase();

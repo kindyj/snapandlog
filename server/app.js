@@ -1230,10 +1230,18 @@ export function createApp({
   // Google's ids, kept as keyed hashes once GOOGLE_ID_KEY is set (server/google-ids.js). At start with
   // the key, every id still kept as Google gave it is hashed, in one transaction; a second start finds
   // none. BEGIN IMMEDIATE, so a process still running beside this one (a restart's overlap) writes
-  // nothing between the read and the writes.
+  // nothing between the read and the writes. A row is left as Google gave it only where it links a
+  // Google account a second time, beside its hashed row, as code from before the hashing does after a
+  // rollback (convertAll); each is said here by account numbers only, at every start while it stays.
   const googleIds = makeGoogleIds(googleIdKey);
   const googleIdsHashed = transaction(() => googleIds.convertAll(db), "BEGIN IMMEDIATE");
-  if (googleIdsHashed) console.log(`GOOGLE_ID_KEY: ${googleIdsHashed} Google ids kept as Google gave them are now kept as keyed hashes.`);
+  if (googleIdsHashed.changed) console.log(`GOOGLE_ID_KEY: ${googleIdsHashed.changed} Google ids kept as Google gave them are now kept as keyed hashes.`);
+  for (const { account, holder } of googleIdsHashed.left) {
+    console.error(
+      `GOOGLE_ID_KEY: account ${account}'s Google id is still kept as Google gave it, and was not hashed: account ${holder} is linked to the same ` +
+        `Google account, kept hashed, and is the one that Google account signs in to. Neither was changed (docs/accounts-and-sign-in.md).`,
+    );
+  }
   if (googleIds.unmatched(db)) {
     console.error(
       "GOOGLE ACCOUNTS ARE KEPT UNDER A GOOGLE_ID_KEY THIS SERVER DOES NOT HAVE, so Google sign-in is refused for everyone. " +

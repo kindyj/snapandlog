@@ -631,25 +631,6 @@ function makeSignupDays(db) {
  *   photo_tags_follow does for photos. A start could not put it right afterwards: once that code
  *   has corrected the label too, the row cannot be told from a correction of the database's numbers.
  */
-/**
- * Since 2026-12-20 the app keeps no Google address: every linked Google account's identities.email,
- * and every half-finished Google sign-up's pending_signups.email, is blanked to ''. In one transaction;
- * a later start finds nothing to blank, unless the code before this wrote one during a deploy's
- * overlap. secure_delete (above) overwrites the old text in the file. Apple's rows are left as they are.
- */
-function forgetGoogleEmails(db, log = console.log) {
-  db.exec("BEGIN");
-  try {
-    const linked = db.prepare("UPDATE identities SET email = '' WHERE provider = 'google' AND email != ''").run().changes;
-    const pending = db.prepare("UPDATE pending_signups SET email = '' WHERE provider = 'google' AND email != ''").run().changes;
-    db.exec("COMMIT");
-    if (linked || pending) log(`Google addresses no longer kept: blanked on ${linked} linked accounts and ${pending} half-finished sign-ups.`);
-  } catch (err) {
-    db.exec("ROLLBACK");
-    throw err;
-  }
-}
-
 function keepOffApart(db, log = console.log) {
   const addOrigin = !db.prepare("PRAGMA table_info(products)").all().some((c) => c.name === "origin");
   let moved;
@@ -687,6 +668,25 @@ function keepOffApart(db, log = console.log) {
   }
   if (moved) log(`Moved ${moved} Open Food Facts products from products to their own table, off_products (issue #120).`);
   if (marked) log(`Recorded that ${marked} corrections saved before began as a food database's product, the one their barcode has (issue #120).`);
+}
+
+/**
+ * Since 2026-12-20 the app keeps no Google address: every linked Google account's identities.email,
+ * and every half-finished Google sign-up's pending_signups.email, is blanked to ''. In one transaction;
+ * a later start finds nothing to blank, unless the code before this wrote one during a deploy's
+ * overlap. secure_delete (above) overwrites the old text in the file. Apple's rows are left as they are.
+ */
+function forgetGoogleEmails(db, log = console.log) {
+  db.exec("BEGIN");
+  try {
+    const linked = db.prepare("UPDATE identities SET email = '' WHERE provider = 'google' AND email != ''").run().changes;
+    const pending = db.prepare("UPDATE pending_signups SET email = '' WHERE provider = 'google' AND email != ''").run().changes;
+    db.exec("COMMIT");
+    if (linked || pending) log(`Google addresses no longer kept: blanked on ${linked} linked accounts and ${pending} half-finished sign-ups.`);
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 /** The tag a photo is known by in its address: the first 16 characters of its SHA-256, in base64url. */

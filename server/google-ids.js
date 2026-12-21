@@ -67,13 +67,18 @@ export function makeGoogleIds(key) {
 
   /**
    * With the key, turns any row still holding `raw` as Google gave it into its hash, and returns the
-   * kept form. Such a row is written after the conversion at start only by a process without the key
-   * that was still running, before it saw a hash. Synchronous: call it in the step that then reads.
+   * kept form. Such a row is written after the conversion at start by a process without the key that
+   * was still running, before it saw a hash, or by code from before the hashing after a rollback. A
+   * linked row is left as it is when another row already holds its hash (`convertAll` says why); the
+   * caller then finds the account that row names. Synchronous: call it in the step that then reads.
    */
   function adopt(db, raw) {
     const kept = stored(raw);
     if (kept !== raw) {
-      db.prepare("UPDATE identities SET subject = ? WHERE provider = 'google' AND subject = ?").run(kept, raw);
+      db.prepare(
+        `UPDATE identities SET subject = ? WHERE provider = 'google' AND subject = ?
+           AND NOT EXISTS (SELECT 1 FROM identities WHERE provider = 'google' AND subject = ?)`,
+      ).run(kept, raw, kept);
       db.prepare("UPDATE pending_signups SET subject = ? WHERE provider = 'google' AND subject = ?").run(kept, raw);
     }
     return kept;
@@ -82,18 +87,30 @@ export function makeGoogleIds(key) {
   /**
    * With the key, every Google id still kept as Google gave it, in identities and pending_signups, is
    * replaced by its hash. Run inside one transaction (createApp's), so it is all done or none of it;
-   * a second run finds nothing to do. Returns how many rows it changed.
+   * a second run finds nothing to do but the rows it left before.
+   *
+   * A linked row whose hash another row already holds is left exactly as it is: the same Google account
+   * linked twice, which code from before the hashing writes after a rollback, when a person whose id is
+   * hashed signs up again or links it to another account. Neither row is changed, and no account is
+   * deleted or merged; a Google sign-in finds the hashed row's account. Returns how many rows it
+   * changed, and for each row left, its account (`account`) and the hashed row's (`holder`).
    */
   function convertAll(db) {
-    if (!ours) return 0;
-    let changed = 0;
-    for (const table of ["identities", "pending_signups"]) {
-      const key = table === "identities" ? "subject" : "token_hash";
-      const rows = db.prepare(`SELECT ${key} AS k, subject FROM ${table} WHERE provider = 'google' AND substr(subject, 1, ?) != ?`).all(PREFIX.length, PREFIX);
-      const update = db.prepare(`UPDATE ${table} SET subject = ? WHERE provider = 'google' AND ${key} = ?`);
-      for (const r of rows) changed += Number(update.run(stored(r.subject), r.k).changes);
+    const done = { changed: 0, left: [] };
+    if (!ours) return done;
+    const raw = (table, columns) =>
+      db.prepare(`SELECT ${columns} FROM ${table} WHERE provider = 'google' AND substr(subject, 1, ?) != ?`).all(PREFIX.length, PREFIX);
+    const holder = db.prepare("SELECT user_id FROM identities WHERE provider = 'google' AND subject = ?");
+    const link = db.prepare("UPDATE identities SET subject = ? WHERE provider = 'google' AND subject = ?");
+    for (const r of raw("identities", "subject, user_id")) {
+      const kept = stored(r.subject);
+      const other = holder.get(kept);
+      if (other) done.left.push({ account: r.user_id, holder: other.user_id });
+      else done.changed += Number(link.run(kept, r.subject).changes);
     }
-    return changed;
+    const pending = db.prepare("UPDATE pending_signups SET subject = ? WHERE provider = 'google' AND token_hash = ?");
+    for (const r of raw("pending_signups", "token_hash, subject")) done.changed += Number(pending.run(stored(r.subject), r.token_hash).changes);
+    return done;
   }
 
   return { keyed: Boolean(ours), stored, unmatchable, unmatched, adopt, convertAll };

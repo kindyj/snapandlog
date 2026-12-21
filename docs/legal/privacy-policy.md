@@ -1,6 +1,6 @@
 # Snap and Log privacy policy
 
-Effective date: December 20, 2026
+Effective date: December 21, 2026
 
 ## Who runs Snap and Log
 
@@ -25,7 +25,7 @@ What the app keeps about your health, and your rights over it, is also set out o
 
 - The name you sign in with. It does not have to be your real name, and you can change it in Settings. If you sign up with Apple and leave the name empty, the app makes one for you: "Member" and a random number, such as "Member 4821".
 - Your password, kept only as a one-way hash (scrypt), never as the password itself.
-- If you sign in with Google: Google's number for your Google account, or a code made from that number that stands in for it, and when you linked it. The app does not keep your Google email address. Google also sends your name. The app shows it only as a suggestion while you pick your account name (if you keep it, it becomes your account name), and deletes it once you have finished signing up, or after about 15 minutes if you do not finish. A copy of the database made in those minutes still holds it, and Azure makes one every hour (see "Microsoft (Azure)" below).
+- If you sign in with Google: Google's number for your Google account, or a code made from that number that stands in for it, and when you linked it. The app does not keep your Google email address. Google email addresses the app kept before it stopped keeping them are taken out of the database when that change goes live, so the daily backups, Azure's hourly copies and my own copies made before then hold them until those copies age out or are replaced (see "How long things are kept" below). Google also sends your name. The app shows it only as a suggestion while you pick your account name (if you keep it, it becomes your account name), and deletes it once you have finished signing up, or after about 15 minutes if you do not finish. A copy of the database made in those minutes still holds it, and Azure makes one every hour (see "Microsoft (Azure)" below).
 - If you sign in with Apple, which only the iPhone app offers: Apple's number for your Apple account, the email address Apple gives the app, and when you linked it. If you chose to hide your email address from the app, that is an address Apple made to forward email to you, not your own. If you sign up with Apple and Apple gives the app your first name, the app uses it only as the suggested account name, and deletes it as it does Google's name above.
 - An email address, if you give one, and when you confirmed it. It is optional. The app uses it only to send you a link to confirm it, a link to reset your password when you ask for one, a note if someone tries to add it to another account, and, if you have AI uses a day for helping test the app, one note 7 days before they would end.
 - When the account was made.

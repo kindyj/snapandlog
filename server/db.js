@@ -314,8 +314,8 @@ export function openDb(path, journalMode = "WAL") {
     -- issue #51) that opens one of ours, at most one per provider per account.
     -- subject is the provider's own id for the account, which never changes (Google's is kept as a
     -- keyed hash once GOOGLE_ID_KEY is set: server/google-ids.js). The email is Apple's, kept only to
-    -- show the person which account is linked, never to find them by; Google's is '' (since
-    -- 2026-12-20: not kept, forgetGoogleEmails).
+    -- show the person which account is linked, never to find them by; Google's is '', as the app
+    -- keeps no Google address (forgetGoogleEmails).
     -- A person made by a provider sign-in has no password: users.pass_hash is ''.
     CREATE TABLE IF NOT EXISTS identities (
       provider   TEXT NOT NULL,
@@ -671,7 +671,7 @@ function keepOffApart(db, log = console.log) {
 }
 
 /**
- * Since 2026-12-20 the app keeps no Google address: every linked Google account's identities.email,
+ * The app keeps no Google address: every linked Google account's identities.email,
  * and every half-finished Google sign-up's pending_signups.email, is blanked to ''. In one transaction;
  * a later start finds nothing to blank, unless the code before this wrote one during a deploy's
  * overlap. secure_delete (above) overwrites the old text in the file. Apple's rows are left as they are.

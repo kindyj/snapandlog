@@ -63,8 +63,7 @@ public enum BarcodeScan {
     public enum Step: Equatable, Sendable {
         /// Look this number up: the camera stops (`lookUpBarcode(hit.code)`).
         case lookUp(String)
-        /// Say what this code is instead (`noProductNote`, or `BarcodeScan.noProductNote` until the app
-        /// reads labels), the camera still looking.
+        /// Say what this code is instead (`ScanCodes.noProductNote`), the camera still looking.
         case tell(ScanCodes.Kind)
         /// Say `ScanCodes.scanHint` again: no such code has been in view for `ScanCodes.noteClear`.
         case hint
@@ -85,9 +84,8 @@ public enum BarcodeScan {
         /// (`startScan`), not when the camera starts again ("Use the camera again", or a return from the
         /// background, which both call `startCamera`), so the button stays from the first such code until
         /// the screen is left, with the camera on or off. The page's comment beside it ("it stays until the
-        /// camera starts again") says otherwise; its code is what C3 ports. A watch is new at each start, so
-        /// C3 keeps the offer on the screen once any watch has set this, until the screen closes. The app has
-        /// no label screen yet (C3), so nothing shows it.
+        /// camera starts again") says otherwise; its code is what the app follows. A watch is new at each
+        /// start, so the scan screen keeps the offer once any watch has set this, until the screen closes.
         public private(set) var labelOffer = false
 
         public init() {}
@@ -118,15 +116,6 @@ public enum BarcodeScan {
             }
             return nil
         }
-    }
-
-    /// `noProductNote(kind)` until the app reads labels (C3): the page's words without "or photograph its
-    /// Nutrition Facts label", which point at a button the app does not have yet. A case's is the page's.
-    public static func noProductNote(_ kind: ScanCodes.Kind) -> String {
-        let page = ScanCodes.noProductNote(kind)
-        let label = ", or photograph its Nutrition Facts label."
-        guard page.hasSuffix(label) else { return page }
-        return String(page.dropLast(label.count)) + "."
     }
 
     /// The line under the camera while it starts (`setScanNote` in `startCamera`).

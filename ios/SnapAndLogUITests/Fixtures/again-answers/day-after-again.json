@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"day":"2026-12-08","calorie_goal":2000,"protein_goal_g":null,"protein_goal_own":false,"plan":null,"meals":[{"id":4,"day":"2026-12-08","title":"Chicken stir fry","note":"","source":"manual","slot":"dinner","thumb_v":"0Yv7Ab6ohFYKd4A-","has_thumb":true,"items":[{"name":"Chicken breast","portion":"113 g","grams":112.8,"calories":186,"protein_g":35,"carbs_g":0,"fat_g":4.1},{"name":"Broccoli","portion":"68 g","grams":68.4,"calories":23,"protein_g":1.9,"carbs_g":4.5,"fat_g":0.2},{"name":"White rice, cooked","portion":"119 g","grams":118.8,"calories":154,"protein_g":3.2,"carbs_g":33.5,"fat_g":0.3}]}],"storage_full":false}
+}

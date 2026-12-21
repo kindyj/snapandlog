@@ -1,8 +1,8 @@
 import XCTest
 
 /// The daily calorie goal in Settings (`GoalCard`, A9 of #31), on the real server's answers kept in
-/// Fixtures/goal-answers (printed on 2026-12-19; GoalAnswers.swift in the core's tests has the same), and
-/// Weight's "Set a goal weight", which opens it. The app saves to the phone's own date, so the day's path
+/// Fixtures/goal-answers (printed on 2026-12-19; GoalAnswers.swift in the core's tests has the same; and
+/// Settings' AI estimates in Fixtures/settings-answers), and Weight's "Set a goal weight", which opens it. The app saves to the phone's own date, so the day's path
 /// and the plan's start are worked out from the date of the run.
 final class GoalTests: ScreenshotTestCase {
     private let token = "a-made-up-token-for-the-ui-tests"
@@ -12,7 +12,7 @@ final class GoalTests: ScreenshotTestCase {
     /// Today shows the new goal. Selecting Settings again starts the card again, what was typed gone.
     @MainActor
     func testANumberChosen() throws {
-        let server = try startServer(answers)
+        let server = try startServer(answers, "settings-answers")
         let today = TodayTests.day(0)
         server.answer("GET", "/api/me", try .fixture("me-sam.json", scenario: answers))
         server.answer(
@@ -71,19 +71,23 @@ final class GoalTests: ScreenshotTestCase {
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(waitFor { calories.exists && calories.value as? String == "1800" }, "the card did not start again: \(String(describing: calories.value))")
 
-        // After the save, only the day was asked for: once each time Today's tab appeared (seen in the
-        // simulator; Apple does not document when a tab's view appears again, so how often is not counted).
+        // After the save, only the day was asked for, once each time Today's tab appeared (seen in the
+        // simulator; Apple does not document when a tab's view appears again, so how often is not counted),
+        // and the AI estimates once for each selection of Settings.
+        XCTAssertTrue(waitFor { server.requests("GET", "/api/usage").count == 3 }, "Settings did not ask for its AI estimates at each selection")
         let asked = sent(server)
-        XCTAssertEqual(Array(asked.prefix(3)), ["GET /api/me 200", "GET /api/days/\(today) 200", "PUT /api/me 200"])
-        XCTAssertEqual(Set(asked.dropFirst(3)), ["GET /api/days/\(today) 200"], "Today did not ask for its day again, or something else was sent")
+        XCTAssertEqual(Array(asked.prefix(4)), ["GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200", "PUT /api/me 200"])
+        XCTAssertEqual(Set(asked.dropFirst(4)), ["GET /api/days/\(today) 200", "GET /api/usage 200"], "Today did not ask for its day again, or something else was sent")
+        XCTAssertEqual(asked.filter { $0 == "GET /api/usage 200" }.count, 3)
     }
 
     /// The calculated plan from nothing: each empty field in turn is where Save takes the person (the sex
     /// refused in Safari's words, the birth date's wheels, the cursor in the height), the goal weights
-    /// suggested for a man's height, one tapped; then saved.
+    /// suggested for a man's height, one tapped; then saved. The birth date's wheels closed untouched
+    /// leave it empty, and Save opens them again.
     @MainActor
     func testAPlanFromNothing() throws {
-        let server = try startServer(answers)
+        let server = try startServer(answers, "settings-answers")
         let today = TodayTests.day(0)
         server.answer("GET", "/api/me", try .fixture("me-pat.json", scenario: answers))
         server.answer("GET", "/api/days/\(today)", try .fixture("day-before.json", scenario: answers))
@@ -115,7 +119,7 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["Select an item in the list"].waitForExistence(timeout: 5), "no sex chosen was not refused")
         choose("Male", in: menu("goal-sex", "Sex", "Choose…", app), app)
 
-        // No birth date: its wheels open. Turned to May 1, 1990, the year first, so no day passed is after today.
+        // No birth date: its wheels open, on today.
         save(app)
         let wheels = app.datePickers.firstMatch
         let opened = wheels.waitForExistence(timeout: 5)
@@ -123,6 +127,20 @@ final class GoalTests: ScreenshotTestCase {
         snap("settings-goal-birth-date")
         XCTAssertTrue(opened, "an empty birth date opened no wheels")
         XCTAssertEqual(wheels.pickerWheels.count, 3, "not month, day and year wheels")
+
+        // Closed untouched: still no birth date, where today was written before, which the server refuses
+        // for a plan; Save opens the wheels again.
+        tapOutside(wheels, app)
+        XCTAssertTrue(wheels.waitForNonExistence(timeout: 5), "a tap outside did not close the wheels")
+        let birthDate = app.buttons["goal-birth-date"]
+        reach(birthDate, app)
+        snap("settings-goal-birth-date-untouched")
+        XCTAssertEqual(birthDate.value as? String, "Choose a day", "closed untouched, the wheels wrote a day")
+        save(app)
+        XCTAssertTrue(wheels.waitForExistence(timeout: 5), "an empty birth date did not open its wheels again")
+        XCTAssertTrue(server.requests("PUT", "/api/plan").isEmpty, "a plan with no birth date was sent")
+
+        // Turned to May 1, 1990, the year first, so no day passed is after today.
         wheels.pickerWheels.element(boundBy: 2).adjust(toPickerWheelValue: "1990")
         wheels.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "May")
         wheels.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "1")
@@ -172,7 +190,7 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertEqual(feet.value as? String, "5")
         XCTAssertEqual(inches.value as? String, "10")
 
-        XCTAssertEqual(sent(server), ["GET /api/me 200", "GET /api/days/\(today) 200", "PUT /api/plan 200"])
+        XCTAssertEqual(sent(server), ["GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200", "PUT /api/plan 200"])
     }
 
     /// A plan with a goal day: the day is required, from its calendar; a day too soon refused in the
@@ -188,7 +206,7 @@ final class GoalTests: ScreenshotTestCase {
         let tooSoon = try XCTUnwrap(calendar.date(from: DateComponents(year: month.year, month: month.month, day: 15)))
         let later = try XCTUnwrap(calendar.date(byAdding: .month, value: 1, to: tooSoon))
 
-        let server = try startServer(answers)
+        let server = try startServer(answers, "settings-answers")
         server.answer("GET", "/api/me", try .fixture("me-kim.json", scenario: answers))
         server.answer("GET", "/api/days/\(today)", try .fixture("day-before.json", scenario: answers))
         server.answer(
@@ -276,7 +294,7 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertEqual(body(server.requests("PUT", "/api/me").first)["calorie_goal"] as? Double, 1900)
 
         XCTAssertEqual(sent(server), [
-            "GET /api/me 200", "GET /api/days/\(today) 200",
+            "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200",
             "PUT /api/plan 400", "PUT /api/plan 200",
             "PUT /api/me 200", "DELETE /api/plan 200",
         ])
@@ -287,7 +305,7 @@ final class GoalTests: ScreenshotTestCase {
     /// Settings starts the card from the account, which has no plan.
     @MainActor
     func testSetAGoalWeightOpensSettingsAtIt() throws {
-        let server = try startServer(answers)
+        let server = try startServer(answers, "settings-answers")
         let today = TodayTests.day(0)
         server.answer("GET", "/api/me", try .fixture("me-apple.json", scenario: "apple-answers"))
         server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: "today-answers"))
@@ -321,10 +339,15 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertTrue(app.textFields["goal-calories"].waitForExistence(timeout: 10), "Settings stayed on the plan")
         XCTAssertFalse(goalWeight.exists)
 
-        // Back on Today, its day may be asked for again (not counted).
+        // Back on Today, its day may be asked for again (not counted); Settings asks for its AI estimates
+        // each time it is selected, by "Set a goal weight" too.
+        XCTAssertTrue(waitFor { server.requests("GET", "/api/usage").count == 2 }, "Settings did not ask for its AI estimates at each selection")
         let asked = sent(server)
-        XCTAssertEqual(Array(asked.prefix(3)), ["GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/weights?today=\(today) 200"])
-        XCTAssertTrue(Set(asked.dropFirst(3)).isSubset(of: ["GET /api/days/\(today) 200"]), "something else was sent: \(asked)")
+        XCTAssertEqual(Array(asked.prefix(4)), [
+            "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/weights?today=\(today) 200", "GET /api/usage 200",
+        ])
+        XCTAssertTrue(Set(asked.dropFirst(4)).isSubset(of: ["GET /api/days/\(today) 200", "GET /api/usage 200"]), "something else was sent: \(asked)")
+        XCTAssertEqual(asked.filter { $0 == "GET /api/usage 200" }.count, 2)
     }
 
     // MARK: Helpers
@@ -361,7 +384,7 @@ final class GoalTests: ScreenshotTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let held = (field.value as? String) ?? ""
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: held.count) + text)
-        XCTAssertEqual(field.value as? String, text)
+        XCTAssertTrue(waitFor { field.value as? String == text }, "the field holds \(String(describing: field.value)), not \(text)")
     }
 
     /// Closes the keyboard: the Done over it, or else a drag down the page, which puts it away.

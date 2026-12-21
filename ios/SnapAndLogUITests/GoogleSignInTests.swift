@@ -166,6 +166,7 @@ final class GoogleSignInTests: ScreenshotTestCase {
         XCTAssertEqual(server.requests("POST", "/api/google/signup").count, 1, "an empty name was sent")
 
         // A name of a space: sent, and the server's words.
+        XCTAssertTrue(waitForFocus(name), "the cursor did not go to the name")
         app.typeText(" ")
         create(app)
         XCTAssertTrue(said("That name shows as blank. Use at least one letter, number, symbol or emoji.", answer: 2, server, app))

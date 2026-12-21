@@ -39,10 +39,8 @@ public enum LogFood {
         public let offersSettings: Bool
     }
 
-    /// The line under both notices: the website's, with only the ways the app has. The website's says
-    /// "Meanwhile you can log by barcode, by typing the numbers, or by logging a past meal again."; its
-    /// past meal goes back in when the app has Again.
-    public static let meanwhile = "Meanwhile you can log by barcode or by typing the numbers."
+    /// The line under both notices, the website's.
+    public static let meanwhile = "Meanwhile you can log by barcode, by typing the numbers, or by logging a past meal again."
 
     /// The day a new meal will be saved to, to be named on the screen ("Saving to Monday, December 7"),
     /// when it is not the phone's today; nil when it is.

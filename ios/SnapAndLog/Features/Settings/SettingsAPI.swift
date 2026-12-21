@@ -22,4 +22,19 @@ extension APIClient {
     func endPlan() async throws -> User {
         try await send(.delete("/api/plan"), as: UserAnswer.self).user
     }
+
+    /// PUT /api/protein-goal (`ProteinGoalCard`): the account's own protein goal, or null for the default.
+    func saveProteinGoal(_ body: ProteinGoalBody) async throws -> User {
+        try await send(.put("/api/protein-goal", json: body), as: UserAnswer.self).user
+    }
+
+    /// GET /api/usage (`AIUseCard`): the account's AI estimates this month and what they cost.
+    func usage() async throws -> AIUsage {
+        try await send(.get("/api/usage"), as: AIUsage.self)
+    }
+
+    /// POST /api/feedback (`FeedbackCard`): a message for the people who run the app. 201 `{ ok: true }`.
+    func sendFeedback(_ body: FeedbackBody) async throws {
+        try await send(.post("/api/feedback", json: body))
+    }
 }

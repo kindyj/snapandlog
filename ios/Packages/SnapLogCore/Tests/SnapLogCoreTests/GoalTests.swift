@@ -449,6 +449,40 @@ private func patForm() throws -> GoalForm {
     #expect(GoalForm.lastDay == "2100-12-31")
 }
 
+@Test func anEmptyBirthDateStaysEmptyWhenItsWheelsOpenAndAnEmptyCalendarDayTakesItsOpeningDay() throws {
+    var f = try patForm()
+    f.birthDate = ""
+    f.goalDay = ""
+    f.startDay = ""
+    // The wheels show today, and the field stays empty until one is turned: closed untouched, Save finds
+    // it empty and opens them again, where today was sent before and refused by the server.
+    f.opened(.birthDate, today: today)
+    #expect(f.birthDate == "")
+    #expect(f.shownDay(.birthDate, today: today) == today)
+    if case .missing(let field) = f.check(today: today) {
+        #expect(field == .birthDate)
+    } else {
+        Issue.record("an empty birth date was not missing: \(f.check(today: today))")
+    }
+
+    // A calendar's empty day takes the day it opens on, as a tap on that day would change nothing.
+    f.opened(.startDay, today: today)
+    #expect(f.startDay == today)
+    f.opened(.goalDay, today: today)
+    #expect(f.goalDay == today)
+    #expect(f.shownDay(.goalDay, today: today) == today)
+
+    // A day already there is kept, and shown.
+    f.birthDate = "1990-05-01"
+    f.startDay = "2027-01-10"
+    f.opened(.birthDate, today: today)
+    f.opened(.startDay, today: today)
+    #expect(f.birthDate == "1990-05-01")
+    #expect(f.startDay == "2027-01-10")
+    #expect(f.shownDay(.birthDate, today: today) == "1990-05-01")
+    #expect(f.shownDay(.startDay, today: today) == "2027-01-10")
+}
+
 // ---- the server's answers
 
 @Test func theServersAnswersAreRead() throws {

@@ -801,11 +801,13 @@ export function createApp({
     const t = now();
     const { key, wide } = clientAddress(req);
     // Every cap that refuses is looked at, and the answer is the one whose time is the latest, so
-    // nobody is told a time and then refused again by another cap at that time. A cap's time is
-    // when the person would be let in as far as that cap goes. The network's caps give no time of
-    // their own, since other people share that count and a time would date their asks: they say
-    // 24 hours, which is as late as any count of asks over 24 hours can last. On a tie the first
-    // listed is given.
+    // nobody is told a time and then refused again, at that time, by another cap that was already
+    // refusing them. (Other people's later asks on a count they share can still do that.) A cap's
+    // time is when the person would be let in as far as that cap goes. The hour's cap counts as
+    // an hour. The visitor's and the network's daily caps give no time worked out from the asks:
+    // other people share those counts and a time would date their asks, so they say 24 hours,
+    // which is as late as any count of asks over 24 hours can last. On a tie the first listed is
+    // given.
     const refusing = []; // { at, refusal }
     if (
       recent(mailAsksByVisitor.get(key), t, HOUR_MS).length >= limits.mailVisitorPerHour ||

@@ -99,8 +99,19 @@ jobs:
           scheme=$(read_key CFBundleURLTypes:0:CFBundleURLSchemes:0)
           want_scheme=$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" ios/SnapAndLog-Info.plist 2>/dev/null || true)
           ats=$(read_key NSAppTransportSecurity)
+          display_name=$(read_key CFBundleDisplayName)
+          camera=$(read_key NSCameraUsageDescription)
+          # UILaunchScreen is a dictionary, and Xcode may write it empty, so its text is not tested:
+          # PlistBuddy exits non-zero when the key is missing (its man page: "Non zero is returned in
+          # case of failure") and zero when it is there, empty or not.
+          if /usr/libexec/PlistBuddy -c "Print :UILaunchScreen" "$info" >/dev/null 2>&1; then launch_screen=present; else launch_screen=missing; fi
           echo "$bundle_id $version ($build), ITSAppUsesNonExemptEncryption=$encryption, icon=$icon, URL scheme=$scheme"
+          echo "display name=$display_name, launch screen=$launch_screen"
+          echo "camera string=$camera"
           ok=true
+          [ -n "$display_name" ] || { echo "::error::CFBundleDisplayName is missing or empty."; ok=false; }
+          [ -n "$camera" ] || { echo "::error::NSCameraUsageDescription is missing or empty."; ok=false; }
+          [ "$launch_screen" = present ] || { echo "::error::UILaunchScreen is missing, so the app would run letterboxed."; ok=false; }
           [ -n "$want_scheme" ] && [ "$scheme" = "$want_scheme" ] || { echo "::error::The URL scheme is '$scheme', not '$want_scheme'."; ok=false; }
           [ -z "$ats" ] || { echo "::error::The Release build has an NSAppTransportSecurity entry."; ok=false; }
           [ "$bundle_id" = com.snapandlog.app ] || { echo "::error::The bundle ID is '$bundle_id', not com.snapandlog.app."; ok=false; }

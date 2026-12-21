@@ -115,8 +115,15 @@ struct LogFoodView: View {
                 }
                 VStack(spacing: 12) { barcodeRoute; labelRoute; againRoute; numbersRoute }
             }
+            if barInPage {
+                composeBar
+            }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { composeBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !barInPage {
+                composeBar
+            }
+        }
         .navigationTitle("Log a food")
         .navigationBarTitleDisplayMode(.inline)
         // While the estimate is out, nothing leaves the screen: not Back, not a swipe.
@@ -319,8 +326,17 @@ struct LogFoodView: View {
 
     // MARK: The foot of the screen
 
+    /// At the accessibility text sizes the bar is not pinned at the foot but comes at the end of the page,
+    /// after the ways in, where the page's sticky `.composebar` comes when its page is scrolled to the end.
+    /// Pinned at AccessibilityXXXL, it took about two fifths of the screen, and the ways in could not be
+    /// scrolled clear of it.
+    private var barInPage: Bool {
+        typeSize.isAccessibilitySize
+    }
+
     /// `.composebar`: a refusal, "Estimate with AI" and what is left, at the foot of the screen on the
-    /// page's own colour. With the AI locked only a refusal is shown there, if any.
+    /// page's own colour, or at the end of the page (`barInPage`), where the page's column gives it its
+    /// margins. With the AI locked only a refusal is shown there, if any.
     @ViewBuilder private var composeBar: some View {
         if aiOffered || error != nil {
             VStack(spacing: 8) {
@@ -336,7 +352,7 @@ struct LogFoodView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, barInPage ? 0 : 16)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .background(Theme.background, ignoresSafeAreaEdges: .bottom)

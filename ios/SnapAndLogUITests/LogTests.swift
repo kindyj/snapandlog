@@ -98,8 +98,7 @@ final class LogTests: ScreenshotTestCase {
                 chooseUnit("oz (ounces)", app)
                 XCTAssertTrue(says(unit, "oz (ounces)"), "the unit did not go back to ounces: \(unit.label), \(String(describing: unit.value))")
             }
-            // The four ways at AccessibilityL. At the largest size they are not looked at here:
-            // the page cannot yet be scrolled far enough to show them above the foot bar.
+            // The four ways at AccessibilityL. At the largest size `testTheLargestTextSize` looks at them.
             if size == "AccessibilityL" {
                 nudgeTo(app.buttons["Numbers: enter the numbers myself"], app)
                 pause(1)
@@ -107,6 +106,72 @@ final class LogTests: ScreenshotTestCase {
             }
             app.terminate()
         }
+    }
+
+    /// The largest text size, AccessibilityXXXL. The parts of the day go one under the other, each the
+    /// width of the page (in a row of four they were cut to "Br...", "Lu..."). Nothing pinned at the foot
+    /// covers more than a quarter of the screen: "Estimate with AI" and what is left come at the end of the
+    /// page, where pinned they took about two fifths of it. Each way in is scrolled to in turn and is then
+    /// on the screen with nothing over it (pinned, the bar covered them at the end of the page). The
+    /// screenshots are the check that the words are whole: XCUITest reports a button's whole label even
+    /// when it is drawn cut short.
+    @MainActor
+    func testTheLargestTextSize() throws {
+        let server = try startServer(answers)
+        let today = TodayTests.day(0)
+        server.answer("GET", "/api/me", try .fixture("me-monthly.json", scenario: answers))
+        server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: answers))
+        let app = launchApp(
+            server, token: token,
+            arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        )
+
+        XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
+        app.buttons["Log a food"].tap()
+        let chips = ["Breakfast", "Lunch", "Dinner", "Snacks"].map { app.buttons[$0] }
+        let shown = chips[0].waitForExistence(timeout: 10)
+        pause(1)
+        snap("log-largest-text-top")
+        XCTAssertTrue(shown, "the Log screen did not open")
+        let screen = app.windows.firstMatch.frame
+        let top = app.navigationBars["Log a food"].frame.maxY
+        for (upper, lower) in zip(chips, chips.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(lower.frame.minY, upper.frame.maxY, "\(lower.label) is not under \(upper.label): \(lower.frame), \(upper.frame)")
+        }
+        for chip in chips {
+            XCTAssertGreaterThan(chip.frame.width, screen.width * 0.8, "\(chip.label) is not the width of the page: \(chip.frame)")
+        }
+        let bar = app.descendants(matching: .any)["log-composebar"].firstMatch
+        XCTAssertTrue(bar.exists, "the foot bar was not found")
+        let covered = max(0, screen.maxY - bar.frame.minY)
+        XCTAssertLessThanOrEqual(covered, screen.height / 4, "the foot bar covers \(covered) of the screen's \(screen.height) points: \(bar.frame)")
+
+        // Each way in, scrolled to from above: on the screen, under the title and above the bar wherever
+        // the bar is. Tappable is not enough: a button under the bar answers `isHittable` too.
+        let ways = [
+            app.buttons["Barcode: scan a packaged food"], app.buttons["Label: read a Nutrition Facts label from a photo"],
+            app.buttons["Again: log a past meal again"], app.buttons["Numbers: enter the numbers myself"],
+        ]
+        for (index, way) in ways.enumerated() {
+            nudgeTo(way, app)
+            if index == 0 {
+                pause(1)
+                snap("log-largest-text-ways")
+            }
+            let floor = min(bar.frame.minY, screen.maxY)
+            XCTAssertGreaterThanOrEqual(way.frame.minY, top, "\(way.label) is under the title: \(way.frame)")
+            XCTAssertLessThanOrEqual(way.frame.maxY, floor, "\(way.label) cannot be scrolled clear of the foot bar: \(way.frame), the bar \(bar.frame)")
+        }
+
+        // The end of the page: "Estimate with AI" and what is left, on the screen.
+        let left = app.staticTexts["3 of 3 free AI uses left this month."]
+        nudgeTo(left, app)
+        pause(1)
+        snap("log-largest-text-end")
+        let estimate = app.buttons["Estimate with AI"]
+        XCTAssertGreaterThanOrEqual(estimate.frame.minY, top, "Estimate with AI is under the title: \(estimate.frame)")
+        XCTAssertLessThanOrEqual(left.frame.maxY, screen.maxY, "what is left is below the screen: \(left.frame)")
+        XCTAssertEqual(sent(server), ["GET /api/me 200", "GET /api/days/\(today) 200"])
     }
 
     /// The Log screen's four ways two by two: Barcode and Label in a row, over Again and Numbers in a row, of
@@ -132,7 +197,7 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there")
         let height = app.windows.firstMatch.frame.height
         var last = element.frame.midY
-        for step in 0..<15 {
+        for step in 0..<25 {
             if element.isHittable, element.frame.midY > height * 0.15, element.frame.midY < height * 0.5 { return }
             let up = element.frame.midY >= height * 0.5
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.45 : 0.25))

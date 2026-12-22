@@ -60,10 +60,18 @@ jobs:
         # script.
         #
         # The UI test methods are found by reading ios/SnapAndLogUITests: each "func test...()" belongs to
-        # the class or extension declared above it in its file. They are dealt out in turn to the shards,
-        # one shard for every TESTS_PER_SHARD tests or part of that, and at most SHARDS_MAX shards, so a
-        # class's slow tests are spread out. When every test runs, the last shard runs everything the others do not
-        # (-skip-testing), so a test this reading misses still runs there, with the unit tests
+        # the class or extension declared above it in its file. There is one shard for every
+        # TESTS_PER_SHARD tests or part of that, and at most SHARDS_MAX shards. The tests are dealt out by
+        # the seconds each took in past runs (ios/ui-test-seconds.txt): the longest first, each to the
+        # shard with the least so far, so the shards end together. A test not in that file counts as the
+        # average of those that are; a line for a test that is gone is ignored. docs/ios.md has the command
+        # that writes the file again.
+        #
+        # SHARDS_MAX is 5 because an account runs at most five macOS jobs at once: a sixth shard would
+        # wait for one of the five to end, and the run would take nearly twice as long.
+        #
+        # When every test runs, the last shard runs everything the others do not (-skip-testing), so a
+        # test this reading misses still runs there, with the unit tests
         # (SnapAndLogTests). When tests are named, each shard runs only its own (-only-testing), and the
         # first shard runs the unit tests too, since a filter leaves out every target it does not name.
         # xcodebuild cannot run "a class except some of its methods": -only-testing takes precedence over
@@ -72,8 +80,12 @@ jobs:
         env:
           DISPATCH_TESTS: ${{ inputs.tests }}
           PR_BODY: ${{ github.event.pull_request.body }}
-          SHARDS_MAX: 4
+          SHARDS_MAX: 5
           TESTS_PER_SHARD: 3
+          # A shard planned to have more minutes of tests than this gets a warning: docs/ios.md, "When the
+          # shards fill up". Its tests can take a fifth longer than planned, and "Run the tests in the
+          # simulator" stops at 35 minutes.
+          PLANNED_MAX_MIN: 22
         run: |
           case "$GITHUB_EVENT_NAME" in
             workflow_dispatch) wanted="$DISPATCH_TESTS" ;;
@@ -147,11 +159,23 @@ jobs:
           shards=$(( (count + TESTS_PER_SHARD - 1) / TESTS_PER_SHARD ))
           [ "$shards" -gt "$SHARDS_MAX" ] && shards=$SHARDS_MAX
           [ "$shards" -lt 1 ] && shards=1
+          # Each line of units.dealt: shard, test, seconds.
+          awk 'FILENAME == ARGV[1] { if (NF == 2) { s = $2 < 1 ? 1 : $2 + 0; seconds[$1] = s; sum += s; n++ }; next }
+            { print ($1 in seconds) ? seconds[$1] : (n ? int(sum / n) : 60), $1, ($1 in seconds) ? "" : "new" }' \
+            ios/ui-test-seconds.txt "$RUNNER_TEMP/units.kept" > "$RUNNER_TEMP/units.timed"
+          echo "Tests not in ios/ui-test-seconds.txt, counted as the average: $(awk '$3 == "new" { printf "%s ", $2 }' "$RUNNER_TEMP/units.timed")"
+          LC_ALL=C sort -k1,1nr -k2,2 "$RUNNER_TEMP/units.timed" | awk -v shards="$shards" '{
+              least = 1
+              for (i = 2; i <= shards; i++) if (load[i] + 0 < load[least] + 0) least = i
+              load[least] += $1
+              print least "\t" $2 "\t" $1
+            }' | LC_ALL=C sort > "$RUNNER_TEMP/units.dealt"
           matrix=$(jq -cRn --argjson shards "$shards" --arg mode "$mode" '
-            [inputs | select(length > 0)] as $units
-            | [range(0; $shards) | . as $s
-                | {shard: ($s + 1), of: $shards,
-                   tests: [$units | to_entries[] | select(.key % $shards == $s) | .value]}]
+            [inputs | split("\t") | {shard: (.[0] | tonumber), test: .[1], seconds: (.[2] | tonumber)}] as $dealt
+            | [range(1; $shards + 1) as $s
+                | [$dealt[] | select(.shard == $s)] as $own
+                | {shard: $s, of: $shards, tests: ($own | map(.test)),
+                   minutes: ((($own | map(.seconds) | add) // 0) / 60 | round)}]
             | ([.[0:-1][].tests[]]) as $elsewhere
             | map(
                 if $mode == "all" and .shard == $shards then
@@ -161,10 +185,14 @@ jobs:
                     + (if $mode == "named" and .shard == 1 then ["SnapAndLogTests"] else [] end))
                   | .skip = []
                 end)
-            | {include: map({shard, of, tests: (.tests | join(" ")), only: (.only | join(" ")), skip: (.skip | join(" "))})}
-          ' "$RUNNER_TEMP/units.kept")
+            | {include: map({shard, of, minutes, tests: (.tests | join(" ")), only: (.only | join(" ")), skip: (.skip | join(" "))})}
+          ' "$RUNNER_TEMP/units.dealt")
           echo "Running: ${wanted:-every test}, in $shards shard(s)"
-          printf '%s\n' "$matrix" | jq -r '.include[] | "Shard \(.shard) of \(.of): \(.tests)\(if .skip != "" then " (and every test the other shards do not run, with the unit tests)" else "" end)"'
+          printf '%s\n' "$matrix" | jq -r '.include[] | "Shard \(.shard) of \(.of), about \(.minutes) min of tests: \(.tests)\(if .skip != "" then " (and every test the other shards do not run, with the unit tests)" else "" end)"'
+          longest=$(printf '%s\n' "$matrix" | jq '[.include[].minutes] | max')
+          if [ "$longest" -gt "$PLANNED_MAX_MIN" ]; then
+            echo "::warning::A shard has about $longest minutes of tests, over $PLANNED_MAX_MIN: the shards are filling up (docs/ios.md, \"When the shards fill up\")"
+          fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "named=$named" >> "$GITHUB_OUTPUT"
 
@@ -345,9 +373,9 @@ jobs:
     needs: [plan, build, warm]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result == 'success' }}
     runs-on: macos-26
-    # A shard took 12 to 21 minutes on 2026-12-18 (docs/ios.md, "Time limits"), and the same shard's time
-    # varied by half from run to run; the steps' own limits below stop a hung boot or test sooner.
-    timeout-minutes: 35
+    # The tests' 35 minutes, and 10 for the rest of the job (it took 2 to 5): docs/ios.md, "Time limits".
+    # The steps' own limits below stop a hung boot or test sooner.
+    timeout-minutes: 45
     strategy:
       # Every shard runs to its end, so one failure does not hide another.
       fail-fast: false
@@ -410,7 +438,9 @@ jobs:
           exit "$(cat "$RUNNER_TEMP/boot.status")"
       - name: Run the tests in the simulator
         id: test
-        timeout-minutes: 25
+        # To stop a hung run, with room for a slow runner and for tests still to come: docs/ios.md, "Time
+        # limits".
+        timeout-minutes: 35
         run: |
           args=()
           set -f # the plan allowed only names of letters, digits, "_" and "/"

@@ -50,7 +50,7 @@ export const copyTimeoutMs = (bytes) => COPY_BASE_MS + Math.ceil((bytes / COPY_S
 // SQLite starts an online backup again whenever another connection writes the database (the
 // app's own writes are carried into the copy instead), and Node tries a busy step again at
 // once, for ever. Either way the copy would go on until the time limit, re-reading or
-// retrying, on a host with one core. So it fails at once when the pages copied go down (it
+// retrying, on a host shared with two other apps. So it fails at once when the pages copied go down (it
 // started again), or when they stay put this many steps in a row (it keeps starting again at
 // its first step, or another connection holds the database). The app alone does neither: its
 // transactions are synchronous, so a step that meets one is held up for that one step.
@@ -62,8 +62,8 @@ const CLOSE_THE_OTHER = "Close it (a sqlite3 shell open on the live database fil
 const CHECK_TIMEOUT_MS = 15 * 60 * 1000;
 const CHECK_LIMITS = { maxOldGenerationSizeMb: 16, maxYoungGenerationSizeMb: 4, stackSizeMb: 1 };
 // Checks given up at their time limit whose worker has not ended yet. terminate() cannot stop
-// SQLite partway through a call, so such a thread may keep running, and the host has one core;
-// while one does, no backup starts another.
+// SQLite partway through a call, so such a thread may keep running, and the host's cores are
+// shared with two other apps; while one does, no backup starts another.
 const overdueChecks = new Set();
 
 /**

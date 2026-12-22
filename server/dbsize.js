@@ -1,7 +1,8 @@
 // How big the database is, and whether it may take more (issue #93).
 //
 // The database is one SQLite file on /home, the App Service plan's network share, and every app
-// on the plan shares one storage quota (10 GB on the B1; read from Azure 2026-12-01). Nothing
+// on the plan shares one storage quota (10 GB, read from Azure on 2026-12-01 for the B1 and
+// again on 2026-12-06 for the B2: the same; docs/hosting.md). Nothing
 // stopped the file growing until the share was full, and then every app on the plan would fail
 // its writes at once. So past a warning size an admin is told, and past a full size the app
 // refuses what would add data, while everything stored can still be read, changed, deleted and

@@ -1,0 +1,5 @@
+{
+  "status": 201,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"id":1,"photos_removed":0}
+}

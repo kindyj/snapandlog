@@ -1,0 +1,5 @@
+{
+  "status": 429,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"You have used all 1 AI estimates for today. Enter the calories from the label."}
+}

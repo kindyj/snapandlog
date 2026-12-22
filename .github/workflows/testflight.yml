@@ -108,6 +108,8 @@ jobs:
           [ "$encryption" = false ] || { echo "::error::ITSAppUsesNonExemptEncryption is '$encryption', not false."; ok=false; }
           [ "$icon" = AppIcon ] || { echo "::error::The app icon is '$icon', not AppIcon."; ok=false; }
           [ -s "${app[0]}/gs1-syntax-dictionary.LICENSE.txt" ] || { echo "::error::The GS1 licence text (Apache-2.0 section 4(a)) is not in the archived app."; ok=false; }
+          # The privacy manifest, at the root of the bundle (docs/ios.md, "The privacy manifest").
+          plutil -lint "${app[0]}/PrivacyInfo.xcprivacy" || { echo "::error::PrivacyInfo.xcprivacy is missing from the archived app or is not a property list."; ok=false; }
           $ok
       - name: Give the archived app its entitlements
         # The archive is unsigned, so it carries no entitlements, and the signature put on at export

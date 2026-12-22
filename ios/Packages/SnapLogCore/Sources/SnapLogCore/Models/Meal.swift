@@ -38,8 +38,8 @@ public struct DayAnswer: Decodable, Equatable, Sendable {
     }
 }
 
-/// How a day's calculated goal was worked out: `planForDay` in server/plan.js. The page says it in one
-/// line (`planLine` in public/app.js), which the app does not show yet.
+/// How a day's calculated goal was worked out: `planForDay` in server/plan.js. Today says it in one line
+/// (`PlanLine`).
 public struct DayPlan: Decodable, Equatable, Sendable {
     public let calorieGoal: Int
     /// The goal is held at the minimum for the person's sex.

@@ -310,6 +310,7 @@ final class UseUpTests: ScreenshotTestCase {
     private func openTheScreen(_ app: XCUIApplication) {
         let button = app.buttons["Use up the 2,000 left"]
         XCTAssertTrue(button.waitForExistence(timeout: 30), "Today does not offer the calories left")
+        reach(button, app)
         button.tap()
         XCTAssertTrue(app.navigationBars["Use up what's left"].waitForExistence(timeout: 10), "the screen did not open")
     }

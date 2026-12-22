@@ -77,7 +77,16 @@ final class UseUpTests: ScreenshotTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "1,995 kcal")).firstMatch.exists, "no total")
         XCTAssertEqual(keepWords(app), [false, false])
 
-        // Moved, both foods follow.
+        // Moved, both foods follow. First up from the bottom of the screen: a drag that starts on the strip
+        // iOS keeps for its Home gesture may go to iOS and not to the slider.
+        let screen = app.windows.firstMatch.frame
+        for _ in 0..<3 where slider.frame.maxY > screen.maxY - 100 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+                forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)),
+                withVelocity: .slow, thenHoldForDuration: 0.3
+            )
+        }
+        XCTAssertLessThanOrEqual(slider.frame.maxY, screen.maxY - 100, "the slider is still at the bottom of the screen")
         slider.adjust(toNormalizedSliderPosition: 0.8)
         XCTAssertTrue(waitFor { self.number(nutella) > 250 && self.number(ice) < 200 }, "the slider moved nothing: \(value(ice)), \(value(nutella))")
         XCTAssertGreaterThan(slider.normalizedSliderPosition, 0.6, "the thumb did not stay where it was put")
@@ -280,7 +289,7 @@ final class UseUpTests: ScreenshotTestCase {
         )
         XCTAssertEqual(app.staticTexts["use-up-notes"].label, "Numbers per 100 g from Open Food Facts.")
         XCTAssertEqual(value(food), "Creamy Peanut Butter")
-        tap(app.buttons["Snack"], app)
+        tap(app.buttons["Snacks"], app)
         tap(add, app)
         XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 10), "added, the screen did not close to Today")
         let post = try XCTUnwrap(server.requests("POST", "/api/meals").first)

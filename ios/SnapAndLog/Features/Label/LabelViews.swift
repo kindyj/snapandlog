@@ -69,7 +69,9 @@ struct LabelPhotosView: View {
     @Binding var draft: LabelDraft
     /// The screen's busy overlay: what it says while the read is out.
     @Binding var busy: String?
-    /// "No label? Estimate it from a photo instead": back to the Log screen.
+    /// "No label?" and the other way to log the food, where the screen came from.
+    var noLabel = LabelScreen.noLabel
+    /// Back there.
     let onNoLabel: () -> Void
 
     @Environment(AppModel.self) private var model
@@ -111,7 +113,7 @@ struct LabelPhotosView: View {
         }
         LinkButton(LabelScreen.typeItIn) { typeItIn() }
         if screen.offersNoLabel {
-            LinkButton(LabelScreen.noLabel) {
+            LinkButton(noLabel) {
                 guard busy == nil else { return }
                 onNoLabel()
             }

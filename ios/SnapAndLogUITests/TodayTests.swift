@@ -1,11 +1,11 @@
 import XCTest
 
 /// Today and the meal editor (TodayView, MealEditorView), on the real server's answers kept in
-/// Fixtures/today-answers and Fixtures/today-signed-in (docs/ios.md, "Today and the meal editor").
+/// Fixtures/today-answers, today-plan-answers and today-signed-in (docs/ios.md, "Today and the meal editor").
 ///
 /// The app asks for the phone's own date, so each test works out today and yesterday as the app does and
 /// answers those days with the fixtures; the answers inside still say the day they were printed on,
-/// 2026-12-08, which the app does not read. A meal keeps its own day: an edited meal is sent with it.
+/// 2026-12-08 or 2026-12-22, which the app does not read. A meal keeps its own day: an edited meal is sent with it.
 final class TodayTests: ScreenshotTestCase {
     private let token = "a-made-up-token-for-the-ui-tests"
     private let answers = "today-answers"
@@ -70,6 +70,8 @@ final class TodayTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["804 kcal"].exists)
         XCTAssertTrue(app.staticTexts["1,196 left of 2,000"].exists)
         XCTAssertTrue(app.staticTexts["59 g protein left of 120 g"].exists)
+        XCTAssertFalse(app.staticTexts["plan-line"].exists, "a line about a calculated goal with no plan")
+        XCTAssertFalse(app.staticTexts["ai-notice"].exists, "a message about AI uses the server did not send")
         XCTAssertTrue(app.buttons["meal-1"].exists && app.buttons["meal-3"].exists)
         XCTAssertTrue(app.buttons["Dinner: log a food"].exists)
 
@@ -455,6 +457,119 @@ final class TodayTests: ScreenshotTestCase {
         pause(1)
         XCTAssertFalse(app.navigationBars["Edit meal"].exists, "the meal tapped before opened while Settings was shown")
         XCTAssertFalse(app.textFields["meal-title"].exists, "the meal tapped before opened while Settings was shown")
+    }
+
+    /// The line about a calculated goal, a state a day: none while the day loads; a weight asked for; at the
+    /// pace, over the goal-weight line, under it, at the goal weight, holding, and held at the minimum.
+    @MainActor
+    func testTheCalculatedGoalIsExplained() throws {
+        let plans = "today-plan-answers"
+        let server = try startServer(plans)
+        let states: [(answer: String, line: String)] = [
+            ("needs-weight", "Log a weight to get your calculated goal. Until then this is your fixed goal."),
+            ("on-pace", "You burn about 2,291 a day at 178.2 lb; 446 under that loses 0.5% a week."),
+            ("over-the-line", "You burn about 2,296 a day at 178.9 lb; 447 under that loses 0.5% a week. You are 1.2 lb over your goal weight for today, so 224 more is cut to catch up."),
+            ("under-the-line", "You burn about 2,281 a day at 176.8 lb; 442 under that loses 0.5% a week. You are 0.9 lb under your goal weight for today, so 221 is added back."),
+            ("at-goal-weight", "You burn about 2,090 a day at 149.6 lb. You are at your goal weight, so the goal is to hold it."),
+            ("holding", "You burn about 2,283 a day at 177 lb. The goal is to hold your weight."),
+            ("at-the-minimum", "You burn about 1,412 a day at 131 lb; 328 under that loses 0.5% a week. You are 2.4 lb over your goal weight for today, so 164 more is cut to catch up. The goal is held at the 1,200 minimum."),
+        ]
+        let first = StubHold()
+        for (back, state) in states.enumerated() {
+            let answer = try StubAnswer.fixture("day-\(state.answer).json", scenario: plans)
+            server.answer("GET", "/api/days/\(Self.day(-back))", back == 0 ? answer.held(by: first) : answer)
+        }
+        let app = launchApp(server, token: token)
+        let line = app.staticTexts["plan-line"]
+
+        XCTAssertTrue(app.staticTexts["Loading…"].waitForExistence(timeout: 30), "Today did not start to load")
+        XCTAssertFalse(line.exists, "a line about the goal before the day came")
+        first.release()
+
+        for (back, state) in states.enumerated() {
+            if back > 0 { app.buttons["Previous day"].tap() }
+            let said = waitFor { line.exists && line.label == state.line }
+            snap("today-plan-\(state.answer)")
+            XCTAssertTrue(said, "\(state.answer): \(line.exists ? line.label : "no line")")
+        }
+
+        // Under what is left of the goal, and over the macros, as on the page.
+        XCTAssertGreaterThanOrEqual(line.frame.minY, app.staticTexts["1,200 left of 1,200"].frame.maxY)
+        let macros = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Protein")).firstMatch
+        XCTAssertLessThanOrEqual(line.frame.maxY, macros.frame.minY)
+        XCTAssertEqual(sent(server), ["GET /api/me 200"] + states.indices.map { "GET /api/days/\(Self.day(-$0)) 200" })
+    }
+
+    /// The message to someone given a seat in the free AI program: an OK that fails says why and leaves it, on
+    /// any day and at the next launch, as the server still has it; an OK that is answered takes it away.
+    @MainActor
+    func testTheMessageAboutAIUsesStaysUntilItIsClosed() throws {
+        let server = try startServer(answers, "settings-answers")
+        let today = Self.day(0)
+        let yesterday = Self.day(-1)
+        let answered = StubHold()
+        server.answer("GET", "/api/me", try .fixture("me-notice.json", scenario: answers))
+        server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: answers))
+        server.answer("GET", "/api/days/\(yesterday)", try .fixture("day-empty.json", scenario: answers))
+        server.answer(
+            "POST", "/api/me/ai-notice",
+            .json(#"{"error":"Something went wrong on the server."}"#, status: 500),
+            try .fixture("me-notice-closed.json", scenario: answers).held(by: answered)
+        )
+        var app = launchApp(server, token: token)
+        var message = app.staticTexts["ai-notice"]
+        let shown = message.waitForExistence(timeout: 30)
+        XCTAssertTrue(app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 10), "Today did not load")
+        snap("today-ai-notice")
+        XCTAssertTrue(shown, "the message was not shown")
+        XCTAssertEqual(message.label, "Thank you for helping us test Snap and Log. You hold an early-adopter seat. It gives you 10 AI uses a day, free. You keep it for as long as you save a meal or a weight at least once every 30 days. After 30 days with neither, the seat ends and you have 3 free AI uses a month. You keep everything you have logged. Settings shows the date.")
+        XCTAssertLessThanOrEqual(app.buttons["OK"].frame.maxY, app.buttons["Log a food"].frame.minY, "not over Log a food, as on the page")
+
+        // Refused: why is said, the message stays, and the day is not offered to be loaded again.
+        app.buttons["OK"].tap()
+        let why = app.staticTexts["Something went wrong on the server."]
+        let failed = why.waitForExistence(timeout: 10)
+        snap("today-ai-notice-failed")
+        XCTAssertTrue(failed, "the failure was not said")
+        XCTAssertTrue(message.exists, "the message went though closing it failed")
+        XCTAssertTrue(app.buttons["OK"].isEnabled, "OK cannot be pressed again")
+        XCTAssertFalse(app.buttons["Try again"].exists)
+
+        // Another day: the message, and no more of the failure.
+        app.buttons["Previous day"].tap()
+        XCTAssertTrue(app.staticTexts["Yesterday"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 10))
+        XCTAssertTrue(message.exists, "the message is not on another day")
+        XCTAssertFalse(why.exists, "the failure is still said on another day")
+
+        // The app closed and opened again: the server still has the message, so it is shown again.
+        app.terminate()
+        app = launchApp(server, token: token)
+        message = app.staticTexts["ai-notice"]
+        XCTAssertTrue(message.waitForExistence(timeout: 30), "the message was not shown at the next launch")
+        XCTAssertTrue(app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 10), "Today did not load")
+        app.buttons["OK"].tap()
+        XCTAssertTrue(waitFor { server.requests("POST", "/api/me/ai-notice").count == 2 }, "OK sent nothing")
+        XCTAssertTrue(message.exists, "the message went before the server answered")
+        XCTAssertFalse(app.buttons["OK"].isEnabled, "OK can be pressed twice")
+        answered.release()
+        let gone = message.waitForNonExistence(timeout: 10)
+        snap("today-ai-notice-closed")
+        XCTAssertTrue(gone, "the message stayed after it was closed")
+        XCTAssertFalse(app.buttons["OK"].exists)
+
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(server.waitForRequest("GET", "/api/usage") != nil, "Settings did not open")
+        app.tabBars.buttons["Today"].tap()
+        XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 10))
+        XCTAssertFalse(message.exists, "the message came back")
+
+        let posts = server.requests("POST", "/api/me/ai-notice")
+        XCTAssertTrue(posts.allSatisfy { $0.body.isEmpty && $0.header("Authorization") == "Bearer \(token)" })
+        XCTAssertEqual(Array(sent(server).prefix(7)), [
+            "GET /api/me 200", "GET /api/days/\(today) 200", "POST /api/me/ai-notice 500", "GET /api/days/\(yesterday) 200",
+            "GET /api/me 200", "GET /api/days/\(today) 200", "POST /api/me/ai-notice 200",
+        ])
     }
 
     // MARK: Helpers

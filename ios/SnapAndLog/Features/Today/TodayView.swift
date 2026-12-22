@@ -2,9 +2,9 @@ import SnapLogCore
 import SwiftUI
 
 /// Today: `viewToday` in public/app.js, with its words. A day at a time, back and forward and back to
-/// today; the day's calories against its goal, the macros and the protein line; the four parts of the
-/// day with their meals, each opening the meal editor. Not here yet: "Use up the N left", the line
-/// about a calculated goal, the admins' warnings and the AI notice.
+/// today; the day's calories against its goal, the line about a calculated goal, the macros and the protein
+/// line; the server's message about the account's AI uses, until it is closed; the four parts of the day
+/// with their meals, each opening the meal editor. Not here yet: the admins' warnings.
 ///
 /// The day is the phone's local date (`Days.localDay`), and the server is asked for it as it is.
 ///
@@ -13,8 +13,9 @@ import SwiftUI
 /// and its Again "Log a meal again" (`AgainListView`) with "Log it again" over that (`AgainAmountView`). An
 /// estimate, Numbers or "Change the foods first" puts the meal editor in place of the screens over Today,
 /// so Back from the editor comes here, as on the page. The editor's "Log this again in a different amount"
-/// puts "Log it again" in its place. Whenever the screens over Today are all gone, saved, deleted or not,
-/// the day is loaded again (`go("today")`).
+/// puts "Log it again" in its place. "Use up the N left" pushes "Use up what's left" (`UseUpView`), whose "Scan
+/// a barcode" pushes the same screen as Barcode does, but comes back with the food. Whenever the screens over
+/// Today are all gone, saved, deleted or not, the day is loaded again (`go("today")`).
 ///
 /// Back in the foreground, the day shown is loaded again, since the person may have changed it on the
 /// website or another phone meanwhile; a meal tapped before that answer comes opens once it has, on the
@@ -36,6 +37,10 @@ struct TodayView: View {
         case againAmount(AgainPick, day: String, slot: String?)
         /// The meal editor on this draft.
         case meal(MealDraft)
+        /// "Use up what's left" on this day.
+        case useUp(day: String)
+        /// "Scan a barcode" over it.
+        case useUpScan(day: String)
     }
 
     @Environment(AppModel.self) private var model
@@ -50,8 +55,16 @@ struct TodayView: View {
     /// What Today says after a save (`state.notice`): the photos taken off to make room; or after a
     /// sign-up with an email address, where its link went (`AppModel.startNotice`).
     @State private var notice: String?
+    /// Why the server's message about the AI uses could not be closed. Apart from `error`, whose "Try again"
+    /// loads the day: here OK, still on the card, is what tries again.
+    @State private var closeError: String?
+    /// The message's OK was pressed and is not answered yet.
+    @State private var closing = false
     /// The screens over Today: none, the Log screen (and "Scan a barcode" over it), or the editor.
     @State private var path: [Route] = []
+    /// What "Use up what's left" holds, from the press of its button. It outlasts the camera over that
+    /// screen, which puts a food in it.
+    @State private var useUp = UseUpDraft(calories: 0, slot: nil)
     /// The app went to the background since it last came back.
     @State private var wentAway = false
     /// Whether the meals shown may be out of date since a return, and a meal tapped meanwhile.
@@ -85,12 +98,17 @@ struct TodayView: View {
                     ErrorLine(error)
                     WideButton("Try again") { tryAgain() }
                 }
+                if let closeError { ErrorLine(closeError) }
                 if let notice {
                     Text(notice)
                         .foregroundStyle(Theme.brand)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let message = model.user?.ai?.notice { aiNoticeCard(message) }
                 PrimaryButton("Log a food") { logFood(nil) }
+                if let answer, let left = UseUp.offered(left: DaySummary(meals: answer.meals, goal: answer.calorieGoal).left) {
+                    WideButton(UseUp.button(left: wholeNumber(left))) { openUseUp(left) }
+                }
                 if let answer {
                     if answer.meals.isEmpty {
                         Text("Nothing logged for this day.")
@@ -143,6 +161,20 @@ struct TodayView: View {
                         // A food from a label added to the day: Today, which loads the day again.
                         path = []
                     }
+                case .useUp(let day):
+                    UseUpView(day: day, draft: $useUp) {
+                        path.append(.useUpScan(day: day))
+                    } onAdded: { said in
+                        // Added to the day: Today, which loads the day again.
+                        notice = said
+                        path = []
+                    }
+                case .useUpScan(let day):
+                    BarcodeView(day: day, slot: nil, onFood: { product in
+                        // The food in place on "Use up what's left", which is under the camera.
+                        useUp.show(product)
+                        path = [.useUp(day: day)]
+                    }, onAdded: {})
                 case .meal(let draft):
                     MealEditorView(draft: draft) { said in
                         notice = said
@@ -155,7 +187,10 @@ struct TodayView: View {
                 }
             }
         }
-        .task(id: day) { await load() }
+        .task(id: day) {
+            closeError = nil
+            await load()
+        }
         // After a sign-up with an email address: where its link went, as the page says it on Today.
         .onAppear {
             if let said = model.takeStartNotice() { notice = said }
@@ -210,6 +245,7 @@ struct TodayView: View {
         day = next
         answer = nil
         error = nil
+        closeError = nil
         notice = nil
         freshness.forgetTap()
     }
@@ -284,6 +320,7 @@ struct TodayView: View {
     /// opens on the fresh copy; a meal gone from it meanwhile opens nothing, and its card is gone too.
     private func edit(_ meal: Meal) {
         error = nil
+        closeError = nil
         notice = nil
         if freshness.tapped(meal.id) {
             path = [.meal(MealDraft(editing: meal))]
@@ -296,9 +333,51 @@ struct TodayView: View {
     /// clears what Today said, as `go` does, and a meal tapped while the day was loading no longer opens.
     private func logFood(_ slot: String?) {
         error = nil
+        closeError = nil
         notice = nil
         freshness.forgetTap()
         path = [.log(day: day, slot: slot)]
+    }
+
+    /// "Use up the N left" (`beginEntry()` and a new `state.finish`): the screen on the day shown, in the part
+    /// of the day the clock says. It clears what "Log a food" does.
+    private func openUseUp(_ left: Double) {
+        error = nil
+        closeError = nil
+        notice = nil
+        freshness.forgetTap()
+        useUp = UseUpDraft(calories: left, slot: Slots.slotForTime(Date()))
+        path = [.useUp(day: day)]
+    }
+
+    // MARK: The message about the AI uses
+
+    /// `aiNoticeCard`: a message the server has for this account, on every day shown, until OK is answered.
+    private func aiNoticeCard(_ message: AIAllowance.Notice) -> some View {
+        Card {
+            Text(message.text)
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("ai-notice")
+            WideButton("OK") { closeAINotice() }
+                .disabled(closing)
+        }
+    }
+
+    /// OK. The card goes once the server has answered with the account without the message; it remembers, so
+    /// a failure, or the app closed before the request arrives, leaves the message to be shown again.
+    private func closeAINotice() {
+        guard !closing else { return }
+        closing = true
+        closeError = nil
+        Task {
+            do {
+                model.update(try await model.api.closeAINotice())
+            } catch {
+                closeError = APIError.message(for: error)
+            }
+            closing = false
+        }
     }
 
     // MARK: The summary card
@@ -310,6 +389,14 @@ struct TodayView: View {
             Text("\(Text(wholeNumber(summary.calories)).font(.system(size: bigSize, weight: .bold)).foregroundStyle(Theme.ink))\(Text(" kcal").font(.title3).foregroundStyle(Theme.muted))")
             Bar(fraction: summary.barFraction, over: summary.isOver, height: 14)
             leftLine(summary)
+            if let line = PlanLine.text(
+                day: answer, planStartDay: model.user?.planStartDay, pacePct: model.user?.pacePct, number: { $0.formatted() }
+            ) {
+                Text(line)
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("plan-line")
+            }
             HStack(alignment: .top, spacing: 8) {
                 macro(summary.protein, "Protein")
                 macro(summary.carbs, "Carbs")

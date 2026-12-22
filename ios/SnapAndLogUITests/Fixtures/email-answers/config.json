@@ -1,0 +1,4 @@
+{
+  "status": 200,
+  "body": {"google":false,"mail":true,"signup":"invite","consent":{"version":"2026-12-06","text":"I agree (cut short)"}}
+}

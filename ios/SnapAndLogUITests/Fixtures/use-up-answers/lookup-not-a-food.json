@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"food":{"is_food":false,"name":"Granite","title":"Granite","kcal_per_100g":0,"protein_per_100g":0,"carbs_per_100g":0,"fat_per_100g":0,"unit_plural":"","unit_g":0,"notes":"Granite is a rock, not a food.","foods":[]},"saved":null,"reused":false}
+}

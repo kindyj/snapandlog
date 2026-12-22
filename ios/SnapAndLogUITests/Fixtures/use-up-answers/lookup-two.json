@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"food":{"is_food":true,"name":"Cherry ice cream with Nutella","title":"Cherry ice cream with Nutella","kcal_per_100g":302,"protein_per_100g":4.25,"carbs_per_100g":34.2,"fat_per_100g":17,"unit_plural":"","unit_g":0,"notes":"The split is a usual one: a scoop of ice cream to a spoon of Nutella.","foods":[{"name":"Cherry ice cream","kcal_per_100g":200,"protein_per_100g":3.5,"carbs_per_100g":24,"fat_per_100g":11,"unit_plural":"scoops","unit_g":66,"share":0.7},{"name":"Nutella","kcal_per_100g":540,"protein_per_100g":6,"carbs_per_100g":58,"fat_per_100g":31,"unit_plural":"tablespoons","unit_g":18.5,"share":0.3}]},"saved":{"id":6,"text":"cherry ice cream with nutella","used_at":"2026-12-08T17:00:10.000Z","logged":false},"reused":false}
+}

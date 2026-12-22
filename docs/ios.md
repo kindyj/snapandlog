@@ -1144,6 +1144,28 @@ Prices, read 2026-12-07 from each vendor's own page:
 
   Either can be weighed again for the TestFlight workflow if macOS minutes become the cost that matters.
 
+## The privacy manifest
+
+`ios/SnapAndLog/PrivacyInfo.xcprivacy`. XcodeGen 2.49.0 puts a file whose extension it does not know among the target's resources (`getDefaultBuildPhase` in its `SourceGenerator.swift`), so it lands at the root of `SnapAndLog.app`, where Apple's "Adding a privacy manifest to your app or third-party SDK" wants it. `ios.yml` checks the built app has it, as the source has it; `testflight.yml` checks the archive has it. Apple's pages below were read on 2026-12-22.
+
+- **Required reason API:** `UserDefaults` only, reason `CA92.1` (information only the app itself can reach): the unit last chosen for weighing food, and the sign-out mark. The app and SnapLogCore call nothing in Apple's other four categories (file timestamps, system boot time, disk space, active keyboards), and there is no third-party package. **A new call to one adds its category and reason here** ("Describing use of required reason API").
+- **Tracking:** no, and no tracking domains. The app has no ads, no analytics SDK and no third-party code.
+- **Collected data,** each linked to the person, not used for tracking, for app functionality only. It must agree with the App Privacy answers in App Store Connect and with `docs/legal/privacy-policy.md`: a change to what the app sends changes all three.
+
+  | Type (`NSPrivacyCollectedDataType...`) | What it stands for |
+  | --- | --- |
+  | `Name` | the first name Apple or Google gives at sign-up, offered as the account name |
+  | `EmailAddress` | the optional address, and the one Apple or Google gives |
+  | `UserID` | the account name and number, and Apple's or Google's number for the account |
+  | `Health` | meals and their nutrition, weigh-ins, goals, sex, birth date, height, sizes |
+  | `Fitness` | the activity level ("Little or no exercise" and the rest) in the calorie plan |
+  | `PhotosorVideos` | meal photos |
+  | `OtherUserContent` | meal names and notes, typed food names, special dates, feedback |
+  | `SearchHistory` | the recent food lookups the server keeps |
+  | `OtherUsageData` | the server's records of use: AI requests and their times, when something was last saved |
+
+- **Not declared:** device ID, location and diagnostics (the app sends none; an internet address is held only in memory, and Apple's TestFlight crash logs are Apple's own collection), purchases and payment details (there are none), and the ad tag (only the website records it).
+
 ## TestFlight: `.github/workflows/testflight.yml`
 
 It signs the app for the App Store and uploads it to App Store Connect, where it becomes a TestFlight build (#280). It first uploaded a build on 2026-12-08 ("The first upload" below).
@@ -1220,7 +1242,8 @@ gh variable list --env testflight
 
 - **Build number:** `github.run_number`, given as `CURRENT_PROJECT_VERSION`, which Apple's build settings reference says sets `CFBundleVersion` and "must be a integer or floating point number". `project.yml` keeps "1" for the simulator builds.
 - Apple's TN2420 "Version Numbers and Build Numbers": "For iOS apps, build numbers must be unique within each release train" and must be "in ascending sequential order". A run number only goes up.
-- **Version:** `MARKETING_VERSION` "0.1.0" in `project.yml`. Once a version is approved for the App Store, its train closes and takes no more builds: raise `MARKETING_VERSION` then.
+- **Version:** `MARKETING_VERSION` "1.0.0" in `project.yml`, the first App Store version (it was "0.1.0" for the TestFlight builds made before this repository). Once a version is approved for the App Store, its train closes and takes no more builds: raise `MARKETING_VERSION` then.
+- **The run number restarts at 1 in a new repository, so a new version has to come with it:** version 0.1.0 already has builds 2, 3, 7 and 8. TN2420: "For iOS apps, build numbers must be unique within each release train, but they do not need to be unique across different release trains", so 1.0.0 takes any build number. Moving the repository, or renaming the workflow file, starts the numbers again: raise the version then too.
 
 ### Getting it onto an iPhone
 

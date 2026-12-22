@@ -157,7 +157,7 @@ struct SettingsView: View {
         emailAsks.checkConfirmation(model)
     }
 
-    /// "Version 0.1.0 (1)": shown only when the server could read the version too (`AppVersion`).
+    /// "Version 1.0.0 (1)": shown only when the server could read the version too (`AppVersion`).
     private var versionLine: String? {
         guard let version, AppVersion(version) != nil else { return nil }
         guard let build else { return "Version \(version)" }

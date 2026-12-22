@@ -322,9 +322,15 @@ final class UseUpTests: ScreenshotTestCase {
         tap(app.buttons["Look it up"], app)
     }
 
+    /// Scrolls to `element` and taps it, clear of the navigation bar too: the screen scrolls its answer to
+    /// the top, and a tap on a button under the bar lands on the bar, though `isHittable` says yes.
     @MainActor
     private func tap(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         reach(element, app, file: file, line: line)
+        let bar = app.navigationBars.firstMatch
+        for _ in 0..<5 where bar.exists && element.frame.minY < bar.frame.maxY {
+            app.swipeDown()
+        }
         element.tap()
     }
 

@@ -360,7 +360,6 @@ struct UseUpView: View {
                 Text(slider.label)
             }
             .tint(Theme.brand)
-            .accessibilityLabel(slider.label)
             .accessibilityIdentifier("use-up-slider")
             HStack(alignment: .top, spacing: 12) {
                 small(slider.start)

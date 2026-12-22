@@ -1,6 +1,6 @@
 # Snap and Log consumer health data privacy policy
 
-Effective date: December 20, 2026
+Effective date: December 22, 2026
 
 Snap and Log (snapandlog.com) is run by one person, Joshua Michael Kindy. In this policy, "I" means me and "the app" means Snap and Log: the website and the iPhone app. This page is about your health data: what the app collects, why, where it comes from, who it is shared with, and how to use your rights over it.
 

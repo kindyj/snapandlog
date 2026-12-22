@@ -114,8 +114,8 @@ final class EmailCardTests: ScreenshotTestCase {
 
         reach(again, app)
         again.tap()
-        let resent = says("A new link is on its way to sam@example.com; it can take a minute or two. At most 3 emails an hour go to one address.", app)
-            .waitForExistence(timeout: 10)
+        let note = says("A new link is on its way to sam@example.com; it can take a minute or two. At most 3 emails an hour go to one address.", app)
+        let resent = note.waitForExistence(timeout: 10)
         snap("settings-email-resent")
         XCTAssertTrue(resent, "sending again was not said")
         XCTAssertFalse(says(capRefused, app).exists, "the refusal is still said")
@@ -127,10 +127,14 @@ final class EmailCardTests: ScreenshotTestCase {
         let status = app.staticTexts["email-status"]
         let confirmed = #"sam@example.com: confirmed. If you forget your password, "Forgot password?" on the sign-in screen emails it a link."#
         let shown = waitFor { status.exists && status.label == confirmed }
+        let noteGone = note.waitForNonExistence(timeout: 5)
+        // The whole card, to where its note was.
+        reach(app.buttons["Sign out"], app)
         pause(1)
         snap("settings-email-confirmed")
         XCTAssertTrue(shown, "coming back did not show the address confirmed: \(status.label)")
         XCTAssertFalse(again.exists, "a confirmed address still offers to send its link")
+        XCTAssertTrue(noteGone, "a confirmed address still says its link is on the way")
     }
 
     /// A confirmed address: changing it to itself is refused; another replaces it, unconfirmed; removing

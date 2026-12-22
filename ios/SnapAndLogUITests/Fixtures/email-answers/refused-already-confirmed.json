@@ -1,0 +1,4 @@
+{
+  "status": 409,
+  "body": {"error":"That is already this account's confirmed address."}
+}

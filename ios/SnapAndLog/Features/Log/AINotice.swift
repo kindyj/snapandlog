@@ -3,7 +3,7 @@ import SwiftUI
 
 /// `aiLockedNotice()` or `aiOutNotice(ai)`: why the AI is not offered, said where it would be, on the Log
 /// screen and the label screen (`LogFood.ai(for:)`). Shows nothing while the AI is offered. The page's "Go to
-/// Settings" is left out: the app's Settings has no email address or Google account to add yet.
+/// Settings" button is not here yet; the address and the Google account are added under the Settings tab.
 struct AINotice: View {
     let offer: LogFood.AI
 

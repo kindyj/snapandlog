@@ -860,7 +860,7 @@ C2a of #31: the arithmetic and the words of the page's "Use up what's left" (`us
 - **Where it differs from the page,** decided by Claude (Josh may overturn each):
   - Add is never greyed out: with something missing it puts the cursor in the field (the calories, the grams, Food name, or Calories to use), as every button in the app does. "Look it up with AI" does the same for its two required fields.
   - A refusal is brought into view, since Add is far below the line that says it. The page does so only for a recent lookup.
-  - Typing over a weight the very number it shows does not hold it, as the app cannot tell that from the field's own write. Keep does.
+  - The very number a weight already shows does not hold it when it arrives in one write: a paste, or a one-digit weight typed over itself. The app cannot tell that from the field's own write. A weight of two or more digits typed again key by key is held, as on the page, since the field shows something else after the first key. Keep always holds it.
 - **Only on a phone:** the camera, the decimal pad with the phone's own decimal mark, dragging the slider with a thumb, and VoiceOver on it.
 
 ## Default main-actor isolation in the app target

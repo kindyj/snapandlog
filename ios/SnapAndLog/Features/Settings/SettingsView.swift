@@ -23,7 +23,6 @@ struct SettingsView: View {
     /// What the busy screen over the tabs says while a card's request is out.
     @Binding private var busy: String?
     @State private var signingOut = false
-    @State private var showingLicences = false
     /// Counts the cards' starts: each is a new set of cards, with the account's values and nothing said.
     @State private var starts = 0
     /// The goal card last started from "Set a goal weight".
@@ -84,13 +83,7 @@ struct SettingsView: View {
                     }
                     LegalLinks()
                         .padding(.top, 12)
-                    // The licence of the GS1 Barcode Syntax Dictionary, whose table of Application Identifiers the
-                    // app carries, in full (`LicencesView`); the website's page of credits is linked from there.
-                    Button("Acknowledgements and licences") { showingLicences = true }
-                        .font(.footnote)
-                        .tint(Theme.brand)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityIdentifier("licences-button")
+                    LicencesLink()
                     if let versionLine {
                         Text(verbatim: versionLine)
                             .font(.footnote)
@@ -115,9 +108,6 @@ struct SettingsView: View {
                     }
                 }
             }
-        }
-        .sheet(isPresented: $showingLicences) {
-            LicencesView()
         }
         // Once for each selection of the tab, as Weight does.
         .onChange(of: tab, initial: true) { _, now in

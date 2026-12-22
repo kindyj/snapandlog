@@ -319,6 +319,18 @@ jobs:
           got=$(read_scheme "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SnapAndLog.app/Info.plist")
           echo "URL scheme in the built app: '$got'"
           [ -n "$want" ] && [ "$got" = "$want" ] || { echo "::error::The built app's URL scheme is '$got', not '$want'."; exit 1; }
+      - name: Check the app holds its privacy manifest
+        # App Store Connect refuses an app that uses a required reason API without one, and no test sees
+        # it. It belongs at the root of the bundle (docs/ios.md, "The privacy manifest"). The version and
+        # orientations are printed for the record.
+        working-directory: ios
+        run: |
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SnapAndLog.app"
+          plutil -lint "$app/PrivacyInfo.xcprivacy"
+          cmp <(plutil -convert xml1 -o - "$app/PrivacyInfo.xcprivacy") <(plutil -convert xml1 -o - SnapAndLog/PrivacyInfo.xcprivacy)
+          for key in CFBundleShortVersionString UISupportedInterfaceOrientations UISupportedInterfaceOrientations~iphone; do
+            echo "$key: $(/usr/libexec/PlistBuddy -c "Print :$key" "$app/Info.plist" 2>/dev/null || echo "(not set)")"
+          done
       - name: Pack the build products
         # Build/Products holds the app, the test runner, both test bundles and the .xctestrun file that
         # test-without-building reads. The .xctestrun names each bundle by a path relative to its own

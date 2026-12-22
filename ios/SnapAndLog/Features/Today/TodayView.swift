@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Today: `viewToday` in public/app.js, with its words. A day at a time, back and forward and back to
 /// today; the day's calories against its goal, the macros and the protein line; the four parts of the
-/// day with their meals, each opening the meal editor. Not here yet: the line about a calculated goal, the admins' warnings and the AI notice.
+/// day with their meals, each opening the meal editor. Not here yet: the line about a
+/// calculated goal, the admins' warnings and the AI notice.
 ///
 /// The day is the phone's local date (`Days.localDay`), and the server is asked for it as it is.
 ///
@@ -13,8 +14,8 @@ import SwiftUI
 /// estimate, Numbers or "Change the foods first" puts the meal editor in place of the screens over Today,
 /// so Back from the editor comes here, as on the page. The editor's "Log this again in a different amount"
 /// puts "Log it again" in its place. "Use up the N left" pushes "Use up what's left" (`UseUpView`), whose "Scan
-/// a barcode" pushes the same screen as Barcode does, but comes back with the food. Whenever the screens over Today are all gone, saved, deleted or not,
-/// the day is loaded again (`go("today")`).
+/// a barcode" pushes the same screen as Barcode does, but comes back with the food. Whenever the screens over
+/// Today are all gone, saved, deleted or not, the day is loaded again (`go("today")`).
 ///
 /// Back in the foreground, the day shown is loaded again, since the person may have changed it on the
 /// website or another phone meanwhile; a meal tapped before that answer comes opens once it has, on the

@@ -281,11 +281,13 @@ struct BarcodeView: View {
     /// starting at one serving (`showProduct`), and the label's photos and form gone; with none, the amount
     /// screen on the food, the form kept for "Check the numbers again". "Use up what's left" takes either.
     private func labelDone(_ done: Product, _ screen: LabelScreen) {
-        if screen.barcode == nil, onFood == nil {
+        if let onFood {
+            onFood(done)
+        } else if screen.barcode == nil {
             stage = .labelFood(done)
         } else {
             label = LabelDraft()
-            showProduct(done)
+            stage = .product(done)
         }
     }
 

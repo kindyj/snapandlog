@@ -151,19 +151,22 @@ public struct UseUpDraft: Equatable, Sendable {
     public mutating func typeGrams(_ i: Int, _ text: String) {
         guard let now = several, now.foods.indices.contains(i), !JS.identical(grams(i), text) else { return }
         if now.typing != i { leaveGrams() } // the field the cursor was in, if the screen has not said it left yet
-        several?.type(i, text, kcalToUse: kcal)
+        let calories = kcal
+        several?.type(i, text, kcalToUse: calories)
         typedGrams = text
         followTheGrams()
     }
 
     /// The cursor left the grams fields, or went from one to another.
     public mutating func leaveGrams() {
-        several?.leave(kcalToUse: kcal)
+        let calories = kcal
+        several?.leave(kcalToUse: calories)
         followTheGrams()
     }
 
     public mutating func keep(_ i: Int) {
-        several?.keep(i, kcalToUse: kcal)
+        let calories = kcal
+        several?.keep(i, kcalToUse: calories)
         followTheGrams()
     }
 

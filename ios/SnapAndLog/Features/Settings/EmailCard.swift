@@ -88,6 +88,11 @@ struct EmailCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            // "A link is on its way" is said no longer once the address is confirmed. The app learns that
+            // with the card still on the screen; the page starts its card again before it shows it.
+            .onChange(of: user.email?.confirmed) { _, confirmed in
+                if confirmed == true { done = nil }
+            }
         }
     }
 

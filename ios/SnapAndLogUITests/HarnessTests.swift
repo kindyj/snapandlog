@@ -71,6 +71,22 @@ final class HarnessTests: ScreenshotTestCase {
         XCTAssertEqual(server.failures, [])
     }
 
+    func testAHeldAnswerWaitsForItsRelease() {
+        let hold = StubHold()
+        let sent = OSAllocatedUnfairLock(initialState: [String]())
+        hold.whenReleased { sent.withLock { $0.append("first") } }
+        hold.whenReleased { sent.withLock { $0.append("second") } }
+        XCTAssertEqual(sent.withLock { $0 }, [])
+
+        hold.release()
+        XCTAssertEqual(sent.withLock { $0 }, ["first", "second"])
+
+        // Released, it holds nothing more, and a second release sends nothing again.
+        hold.whenReleased { sent.withLock { $0.append("later") } }
+        hold.release()
+        XCTAssertEqual(sent.withLock { $0 }, ["first", "second", "later"])
+    }
+
     func testRequestWithNoAnswerIsA500NamingTheFile() throws {
         let server = try StubServer(scenarios: ["harness"])
         let answer = server.respond(to: request("POST", "/api/meals"))

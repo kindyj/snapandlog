@@ -1,0 +1,4 @@
+{
+  "status": 200,
+  "body": {"day":"2026-12-22","calorie_goal":1200,"protein_goal_g":null,"protein_goal_own":false,"plan":{"calorie_goal":1200,"floored":true,"tdee":1412,"deficit":328,"adjustment":-164,"weight_lb":131,"goal_weight_lb":128.6,"reached_goal":false},"meals":[],"storage_full":false}
+}

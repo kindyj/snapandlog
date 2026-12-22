@@ -325,6 +325,12 @@ function world(dir, opts = {}) {
       advance(Math.max(t, askedAt + 30_000));
       throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
     }
+    // kuduFetchError: a function making the error this machine's fetch throws for every request to
+    // Kudu, as a fetch does when it never reaches the address (DNS, no route, TLS).
+    // With kuduFetchErrorInWindow it is thrown only inside w.kuduFetchErrorIn = [from, until], set later.
+    if (opts.kuduFetchError && origin === SCM && (!opts.kuduFetchErrorInWindow || (w.kuduFetchErrorIn && t >= w.kuduFetchErrorIn[0] && t < w.kuduFetchErrorIn[1]))) throw opts.kuduFetchError();
+    // kudu502: [from, until] in which Kudu answers 502 to everything, not only to the deployments list.
+    if (w.kudu502 && origin === SCM && t >= w.kudu502[0] && t < w.kudu502[1]) return respond("Bad Gateway", 502, "text/plain");
     tick();
     const u = new URL(url);
     const p = decodeURIComponent(u.pathname);
@@ -443,6 +449,13 @@ function world(dir, opts = {}) {
         // onPut(w): the PUT is in flight (Ctrl-C can come now). putLandsAfter: Kudu writes the file
         // only after that many real ms, and the answer is not given until then.
         opts.onPut?.(w);
+        // putStatus: Kudu answers the request file's PUT with this status, and keeps nothing.
+        // putHangs: it gives no answer within the script's 30-second limit.
+        if (opts.putStatus) return respond("no", opts.putStatus, "text/plain");
+        if (opts.putHangs) {
+          advance(t + 30_000);
+          throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+        }
         if (opts.putLandsAfter) await new Promise((r) => setTimeout(r, opts.putLandsAfter));
         w.asked = (w.asked ?? []).concat(name);
         w.asks.set(name, { text: String(init.body ?? ""), at: t });
@@ -468,6 +481,8 @@ function world(dir, opts = {}) {
     }
     if (p === "/api/vfs/data/calories.db") {
       opts.onDownload?.(w);
+      // dbStatus: Kudu answers the database file's read with this status.
+      if (opts.dbStatus) return respond("no", opts.dbStatus, "text/plain");
       const chunked = chunkedBody(w.db, opts, w, t, "application/octet-stream");
       if (chunked) return chunked;
       return respond(new Uint8Array(w.db), 200, "application/octet-stream");
@@ -832,6 +847,100 @@ test("Kudu not answering before the send: the run says so, with the status and h
     assert.match(text, advice);
     assert.doesNotMatch(text, /TimeoutError|\n\s+at /, "a stack trace was printed");
   }
+});
+
+test("Kudu answering 5xx, or not at all, to the backup request says Kudu is not answering, not to copy through Kudu", async () => {
+  const cases = [
+    [{ putStatus: 503 }, /- Kudu is not answering: kudu\.test\/api\/vfs\/data\/backup-requests\/[^ ]+ answered 503 after 0 s\. The site answers 200\. Try again over about an hour/],
+    [{ putStatus: 500 }, /- Kudu is not answering: kudu\.test\/api\/vfs\/data\/backup-requests\/[^ ]+ answered 500 after 0 s\./],
+    [{ putHangs: true }, /- Kudu is not answering: kudu\.test\/api\/vfs\/data\/backup-requests\/[^ ]+ gave no answer in 30 s \(The operation was aborted due to timeout\)\./],
+  ];
+  for (const [opts, said] of cases) {
+    const { code, w, text } = await run(opts);
+    assert.equal(code, 1, text);
+    assert.deepEqual(sends(w), []);
+    assert.equal(w.posts.length, 0);
+    assert.match(text, said);
+    assert.doesNotMatch(text, /--byte-copy|--skip-backup|when asked to write the backup request/, text);
+  }
+  // A definite refusal is not Kudu being down: the advice stays.
+  const refused = await run({ putStatus: 403 });
+  assert.equal(refused.code, 1, refused.text);
+  assert.match(refused.text, /Kudu answered 403 when asked to write the backup request\. To deploy all the same, pass --byte-copy/);
+});
+
+test("a wait for the app that ends with Kudu's listing unreadable says Kudu is not answering; one in which Kudu answered keeps the copy advice", async () => {
+  const forever = (w) => [w.now(), w.now() + 60 * MINUTE];
+  const where = /kudu\.test\/api\/vfs\/data\/backup-requests\/ /;
+  const cases = [
+    // No answer from just after the request file landed: the wait for the app to take it.
+    [{ onPut: (w) => (w.kuduHangs = forever(w)) }, new RegExp(`- Kudu is not answering: ${where.source}gave no answer in 30 s \\(The operation was aborted due to timeout\\)\\.`)],
+    // 502 to everything from just after it landed.
+    [{ onPut: (w) => (w.kudu502 = forever(w)) }, new RegExp(`- Kudu is not answering: ${where.source}answered 502 after 0 s\\. The site answers 200\\.`)],
+    // 502 to everything once the app has taken the request: the wait for its answer.
+    [{ neverAnswer: true, onSay: (w, line) => /The app took the request/.test(line) && (w.kudu502 = forever(w)) }, new RegExp(`- Kudu is not answering: ${where.source}answered 502 after 0 s\\.`)],
+  ];
+  for (const [opts, said] of cases) {
+    const { code, w, text } = await run(opts);
+    assert.equal(code, 1, text);
+    assert.equal(w.posts.length, 0);
+    assert.match(text, said);
+    assert.doesNotMatch(text, /--byte-copy|did not take the backup request|gave no answer in 10 minutes/, text);
+  }
+  // Kudu failed for a while but answered at the last look: the app's silence is what is reported.
+  const back = await run({ neverPickup: true, onPut: (w) => (w.kudu502 = [w.now(), w.now() + 20_000]) });
+  assert.equal(back.code, 1, back.text);
+  assert.match(back.text, /The running app did not take the backup request in 2 minutes, so no copy was made\..*--byte-copy/);
+});
+
+test("--byte-copy: a 5xx to the database read is Kudu not answering; a 404 is a refusal", async () => {
+  const down = await run({ dbStatus: 502 }, ["--byte-copy"]);
+  assert.equal(down.code, 1, down.text);
+  assert.match(down.text, /- Kudu is not answering: kudu\.test\/api\/vfs\/data\/calories\.db answered 502 after 0 s\. The site answers 200\./);
+  assert.doesNotMatch(down.text, /when asked for the database/);
+  const missing = await run({ dbStatus: 404 }, ["--byte-copy"]);
+  assert.equal(missing.code, 1, missing.text);
+  assert.match(missing.text, /Kudu answered 404 when asked for the database\./);
+});
+
+test("Kudu not answering while the site is down too does not say to wait an hour", async () => {
+  const { code, w, text } = await run({ before: (dir, w) => { w.kuduDown = [T0 - MINUTE, T0 + 60 * MINUTE]; w.siteBrokenFrom = T0 - MINUTE; } }, ["--site-down-ok"]);
+  assert.equal(code, 1, text);
+  assert.deepEqual(sends(w), []);
+  assert.match(text, /- Kudu is not answering: kudu\.test\/api\/deployments answered 502 after 0 s\. The site answers 503\. /);
+  assert.match(text, /The site is not answering 200 either, and waiting about an hour is for a site that is up: tell Josh now\./);
+  assert.doesNotMatch(text, /Try again over about an hour/);
+  assert.match(text, /Do not restart the app, restart or rescale the plan, or change a setting to bring Kudu back unless Josh says so at the time/);
+});
+
+test("a fetch that never reaches Kudu because of this machine is not reported as Kudu not answering", async () => {
+  const fault = (code, message) => () => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error(message), { code }) });
+  for (const [code, message] of [["ENOTFOUND", "getaddrinfo ENOTFOUND kudu.test"], ["EAI_AGAIN", "getaddrinfo EAI_AGAIN kudu.test"], ["ENETUNREACH", "connect ENETUNREACH 10.0.0.1:443"], ["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "unable to verify the first certificate"]]) {
+    const run1 = await run({ kuduFetchError: fault(code, message) });
+    assert.equal(run1.code, 1, run1.text);
+    assert.deepEqual(sends(run1.w), []);
+    assert.match(run1.text, new RegExp(`- This machine could not reach Kudu: kudu\\.test/api/[^ ]+ failed with fetch failed \\(${code}: ${message.replace(/[.]/g, "\\.")}\\)\\. `), run1.text);
+    assert.match(run1.text, /The site answers 200\./);
+    assert.doesNotMatch(run1.text, /Kudu is not answering|Try again over about an hour/);
+    assert.match(run1.text, /Do not restart the app, restart or rescale the plan, or change a setting to bring Kudu back unless Josh says so at the time\./);
+  }
+  // A reset connection could be Kudu's doing: it stays "not answering".
+  const reset = await run({ kuduFetchError: fault("ECONNRESET", "read ECONNRESET") });
+  assert.match(reset.text, /- Kudu is not answering: kudu\.test\/api\/[^ ]+ gave no answer in 0 s \(fetch failed: ECONNRESET\)\./);
+});
+
+test("a fetch that fails on this machine mid-build: the watch and the heartbeat say it is this machine, not Kudu", async () => {
+  const fault = () => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("getaddrinfo ENOTFOUND kudu.test"), { code: "ENOTFOUND" }) });
+  const { code, w, text } = await run({
+    restartAfter: 5 * MINUTE,
+    kuduFetchError: fault,
+    kuduFetchErrorInWindow: true,
+    onTaken: (w, b) => (w.kuduFetchErrorIn = [b.received + 15_000, b.received + 3 * MINUTE]),
+  });
+  assert.equal(code, 0, text);
+  assert.match(text, /  This machine could not reach Kudu \(fetch failed \(ENOTFOUND: getaddrinfo ENOTFOUND kudu\.test\)\); still watching\./);
+  assert.match(text, /still watching\. This machine has not reached Kudu since .* \(fetch failed \(ENOTFOUND: getaddrinfo ENOTFOUND kudu\.test\)\); its last good answer was at /);
+  assert.doesNotMatch(text, /Kudu is not answering|Kudu has not answered properly/);
 });
 
 test("a record that comes back while the site is down stops the resend's wait for a person", async () => {

@@ -8,8 +8,8 @@ import { registerAccountDeletion, registerAccountName, registerAccountSignedIn, 
 import { registerAi } from "./ai-routes.js";
 import { AnalyzeError, PRICE_CEILING, costAtMostUsd, costUsd } from "./analyze.js";
 import {
-  DISK_FULL, HttpError, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES, accountName, appVersion,
-  cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, signupTag, strictContext, versionBefore,
+  DISK_FULL, HttpError, Name, WRITE_FAILED, WRITE_FAILED_CODES, accountName, appVersion,
+  cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, passwordTooLong, signupTag, strictContext, versionBefore,
 } from "./app-helpers.js";
 import { AppleError, makeAppleNonces, nonceClaim } from "./apple.js";
 import {
@@ -773,15 +773,16 @@ export function createApp({
   let confirmAsks = { day: "", n: 0 };
   const confirmAsksToday = () => (confirmAsks.day === mailDay() ? confirmAsks.n : 0);
   /**
-   * "in about 5 hours": how long until the count of `times` (all within the last 24 hours) falls
-   * below `most`, for a message. Rounded up, so the person is let in at the time they are told.
+   * When the count of `times` (all within the last 24 hours) falls below `most`, rounded up to a
+   * whole minute so the person is let in at the time they are told, and how a message says it:
+   * "in about 5 hours".
    */
   const comeBack = (times, t, most) => {
     const free = [...times].sort((a, b) => a - b)[times.length - most] + DAY_MS;
     const minutes = Math.max(1, Math.ceil((free - t) / 60_000));
-    if (minutes < 60) return `in about ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
     const hours = Math.ceil(minutes / 60);
-    return `in about ${hours} ${hours === 1 ? "hour" : "hours"}`;
+    const text = minutes < 60 ? `in about ${minutes} ${minutes === 1 ? "minute" : "minutes"}` : `in about ${hours} ${hours === 1 ? "hour" : "hours"}`;
+    return { at: t + minutes * 60_000, text };
   };
   const resetsToAddress = new Map(); // address -> [times] (the last hour)
   const othersToAddress = new Map(); // address -> [times] (the last hour)
@@ -799,29 +800,40 @@ export function createApp({
     if (!mailOn) return new HttpError(503, MAIL_OFF);
     const t = now();
     const { key, wide } = clientAddress(req);
+    // Every cap that refuses is looked at, and the answer is the one whose time is the latest, so
+    // nobody is told a time and then refused again, at that time, by another cap that was already
+    // refusing them. (Other people's later asks on a count they share can still do that.) A cap's
+    // time is when the person would be let in as far as that cap goes. The hour's cap counts as
+    // an hour. The visitor's and the network's daily caps give no time worked out from the asks:
+    // other people share those counts and a time would date their asks, so they say 24 hours,
+    // which is as late as any count of asks over 24 hours can last. On a tie the first listed is
+    // given.
+    const refusing = []; // { at, refusal }
     if (
       recent(mailAsksByVisitor.get(key), t, HOUR_MS).length >= limits.mailVisitorPerHour ||
       (wide && recent(mailAsksByVisitor.get(wide), t, HOUR_MS).length >= limits.mailNetworkPerHour)
     ) {
-      return new HttpError(429, "A lot of emails have been asked for from your network in the last hour. Try again in an hour.");
+      refusing.push({ at: t + HOUR_MS, refusal: new HttpError(429, "A lot of emails have been asked for from your network in the last hour. Try again in an hour.") });
     }
-    if (kind === "reset") return null;
-    // Only the asker's own asks are counted, so no refusal tells anything about an address. The
-    // network's caps come first and give no time: other people share that count, so a time would
-    // date their asks, and "24 hours" is a time the asker is surely let in by, whatever else refuses.
+    if (kind === "reset") return refusing[0]?.refusal ?? null;
+    // Only the asker's own asks are counted, so no refusal tells anything about an address.
     for (const [k, most] of [[key, limits.mailVisitorConfirmPerDay], [wide, limits.mailNetworkConfirmPerDay]]) {
       if (k && recent(confirmAsksByVisitor.get(k), t, DAY_MS).length >= most) {
-        return new HttpError(429, "A lot of confirming emails have been asked for from your network in the last 24 hours. Try again in 24 hours.");
+        refusing.push({ at: t + DAY_MS, refusal: new HttpError(429, "A lot of confirming emails have been asked for from your network in the last 24 hours. Try again in 24 hours.") });
+        break;
       }
     }
     const own = userId === null ? [] : recent(mailAsksByAccount.get(userId), t, DAY_MS);
     if (own.length >= limits.mailAccountPerDay) {
-      return new HttpError(429, `This account has asked for ${many(limits.mailAccountPerDay)} emails in the last 24 hours, the most it can. Try again ${comeBack(own, t, limits.mailAccountPerDay)}.`);
+      const { at, text } = comeBack(own, t, limits.mailAccountPerDay);
+      refusing.push({ at, refusal: new HttpError(429, `This account has asked for ${many(limits.mailAccountPerDay)} emails in the last 24 hours, the most it can. Try again ${text}.`) });
     }
     if (confirmAsksToday() >= limits.mailsPerDay - limits.mailResetReserve) {
-      return new HttpError(503, "Snap and Log cannot send any more of these emails today. Try again tomorrow.");
+      refusing.push({ at: (Math.floor(t / DAY_MS) + 1) * DAY_MS, refusal: new HttpError(503, "Snap and Log cannot send any more of these emails today. Try again tomorrow.") });
     }
-    return null;
+    let latest = null;
+    for (const r of refusing) if (!latest || r.at > latest.at) latest = r;
+    return latest?.refusal ?? null;
   }
   function checkMailAsk(req, kind, userId = null) {
     const refusal = mailAskRefusal(req, kind, userId);
@@ -1458,7 +1470,7 @@ export function createApp({
   async function confirmWithPassword(req, res, stored) {
     const password = String(req.body?.password ?? "");
     const wrong = new HttpError(401, "Wrong password.", { wrong_password: true });
-    if (password.length > PASSWORD_MAX) throw wrong; // no account has one longer
+    if (passwordTooLong(password)) throw wrong; // no account has one longer
     await checkPassword(req, res, req.user.name, password, stored.pass_hash, wrong);
   }
 

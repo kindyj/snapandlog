@@ -18,10 +18,11 @@ final class BarcodeTests: ScreenshotTestCase {
         let server = try startServer(answers)
         let today = TodayTests.day(0)
         answerTheAccount(server, today)
-        // Held back long enough for a picture of the screen while it is out.
+        // Out until the test has looked at the busy screen and tried to leave it.
+        let lookup = StubHold()
         server.answer(
             "GET", "/api/foods/barcode/051500255162",
-            try .fixture("GET api_foods_barcode_051500255162.json", scenario: answers).delayed(by: 5)
+            try .fixture("GET api_foods_barcode_051500255162.json", scenario: answers).held(by: lookup)
         )
         let app = launchApp(server, token: token)
         openTheScanScreen(app)
@@ -63,7 +64,7 @@ final class BarcodeTests: ScreenshotTestCase {
         pressLookItUp(app)
         // The overlay's words may be read together with its spinner, so they are matched within its label.
         let busy = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Looking up the barcode")).firstMatch
-        let covered = busy.waitForExistence(timeout: 3)
+        let covered = busy.waitForExistence(timeout: 10)
         snap("barcode-looking-up")
         XCTAssertTrue(covered, "the busy screen was not shown")
         let back = app.navigationBars["Scan a barcode"].buttons.firstMatch
@@ -72,8 +73,10 @@ final class BarcodeTests: ScreenshotTestCase {
         swipeBackInThePage(app)
         pause(1)
         XCTAssertFalse(app.navigationBars["Log a food"].exists, "a swipe left while the lookup was out")
+        XCTAssertTrue(busy.exists, "the busy screen went before the lookup was answered")
 
-        let product = app.navigationBars["Scanned food"].waitForExistence(timeout: 15)
+        lookup.release()
+        let product = app.navigationBars["Scanned food"].waitForExistence(timeout: 30)
         pause(1)
         snap("barcode-product")
         XCTAssertTrue(product, "the product was not shown")

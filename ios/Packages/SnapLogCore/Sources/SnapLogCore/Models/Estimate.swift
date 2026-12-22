@@ -1,3 +1,5 @@
+import Foundation
+
 /// The body of POST /api/analyze (`EstimateRequest` in server/ai-routes.js), as `sendToAi` in public/app.js
 /// sends it: `{ image: c.image, note: c.text, weight_g: weight?.grams }`, written as `JSON.stringify`
 /// writes it. The server needs a photo or words, and refuses with "Add a photo or describe the meal."
@@ -14,6 +16,11 @@ public struct EstimateRequest: Encodable, Equatable, Sendable {
         self.image = image
         self.note = note
         self.weightG = weightG
+    }
+
+    /// The same, from the photo's JPEG itself.
+    public init(jpeg: Data?, note: String, weightG: Double?) {
+        self.init(image: jpeg.map { Photo.dataURL(jpeg: $0) }, note: note, weightG: weightG)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -93,7 +100,12 @@ extension MealDraft {
     /// - `note` is the words as typed, trimmed; `weightG` the grams sent, if any (`weightNote`).
     /// - An admin's comparison is linked to the meal when it is saved, with the usual model's estimate
     ///   as the one used: what the page sends when the admin picks no other model.
-    public init(estimate answer: EstimateAnswer, day: String, slot: String?, thumb: String?, note: String, weightG: Double?) {
+    /// - `image`, `weight` and `unit` are what "Ask the AI again" starts from: the JPEG the AI was sent, and
+    ///   the weight field as typed.
+    public init(
+        estimate answer: EstimateAnswer, day: String, slot: String?, thumb: String?, note: String, weightG: Double?,
+        image: Data? = nil, weight: String = "", unit: String = "g"
+    ) {
         let estimate = answer.estimate
         let items = estimate.isFood && !estimate.items.isEmpty
             ? estimate.items.map { item in
@@ -109,6 +121,46 @@ extension MealDraft {
             ai: AINote(isFood: estimate.isFood, confidence: estimate.confidence, notes: estimate.notes), weightG: weightG,
             comparison: answer.comparison.map { ComparisonLink(id: $0.id, pickedModel: $0.results.first?.model) }
         )
+        self.image = image
+        self.weight = weight
+        self.weightUnit = unit
+    }
+
+    /// What pressing "Ask the AI again" comes to.
+    public enum AskAgain: Equatable, Sendable {
+        /// This is sent, and its answer goes to `estimatedAgain`.
+        case send(EstimateRequest)
+        /// The weight typed is not one: this is said, and nothing is sent.
+        case refuse(String)
+    }
+
+    /// `askAgain` in `viewMeal`, up to the request: the same photo, the words and the weight as they are
+    /// now. Nil when there is no estimate to ask about again (`canAskAgain`). With no photo and no words
+    /// the page sends it all the same, and the server says "Add a photo or describe the meal."
+    public func askAgain() -> AskAgain? {
+        guard canAskAgain else { return nil }
+        let grams: Double?
+        switch FoodWeight.weightInGrams(weight, unit: weightUnit) {
+        case .error(let why)?: return .refuse(why)
+        case .grams(let given)?: grams = given
+        case nil: grams = nil
+        }
+        return .send(EstimateRequest(jpeg: image, note: note, weightG: grams))
+    }
+
+    /// The draft once `request`, from `askAgain()`, is answered: `draftFromEstimate` as `askAgain` calls it.
+    /// The name and the foods are the new estimate's, so what was changed in them is gone, and so is an
+    /// earlier comparison. The day, the part of the day, the photo, the words and the weight stay.
+    public func estimatedAgain(_ answer: EstimateAnswer, to request: EstimateRequest) -> MealDraft {
+        var thumb: String?
+        if case .jpeg(let kept) = photo { thumb = kept }
+        var next = MealDraft(
+            estimate: answer, day: day, slot: slot, thumb: thumb, note: note, weightG: request.weightG,
+            image: image, weight: weight, unit: weightUnit
+        )
+        // As typed: the page trims the words only on the way from the Log screen.
+        next.note = note
+        return next
     }
 
     /// The Log screen's "Numbers": a new meal with one blank food, on the day Today showed and in the

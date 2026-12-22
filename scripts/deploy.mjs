@@ -422,7 +422,14 @@ export async function deploy(argv, io) {
       if (res.status >= 500 && audienceFor(url) === KUDU_AUDIENCE) throw new KuduNotAnswering(text, { url, status: res.status, ms: io.now() - askedAt });
       throw new Error(text);
     }
-    return res.json();
+    try {
+      return await res.json();
+    } catch (e) {
+      // The request's time limit covers the body too: one that does not come in time is no answer.
+      if (e.name !== "TimeoutError" || audienceFor(url) !== KUDU_AUDIENCE) throw e;
+      kuduFailed(`no answer: ${fetchErrorText(e)}`);
+      throw new KuduNotAnswering(fetchErrorText(e), { url, ms: io.now() - askedAt, cause: e });
+    }
   }
 
   // --- What the host says ---
@@ -685,6 +692,8 @@ export async function deploy(argv, io) {
     // with the latest look failing because Kudu gave no answer, or a 5xx, says that (a copy of the
     // file's bytes goes through Kudu too), not that the app did not answer.
     let lastLook = null;
+    // The status Kudu gave the latest read of an answer it lists, null while no read was refused.
+    let refusedRead = null;
     while (text === null) {
       await io.sleep(5000);
       const waited = io.now() - askedAt;
@@ -697,10 +706,18 @@ export async function deploy(argv, io) {
       }
       if (names?.has(`${id}.json`)) {
         request = null; // the app has answered: nothing of the request is left to remove
-        const res = await call(vfs(`${folder}${id}.json`));
-        if (res.ok) text = await res.text();
-        else await res.body?.cancel();
-        continue;
+        taken = true; // so from here the limit is the one on the app's answer
+        const readAt = io.now();
+        const url = vfs(`${folder}${id}.json`);
+        const res = await call(url);
+        if (res.ok) {
+          text = await res.text();
+          continue;
+        }
+        await res.body?.cancel();
+        // Read again at the next look, within the same limit.
+        refusedRead = res.status;
+        if (res.status >= 500) lastLook = new KuduNotAnswering(`Kudu answered ${res.status} when asked for the app's answer.`, { url, status: res.status, ms: io.now() - readAt });
       }
       if (names?.has(`${id}.taken`) && !taken) {
         taken = true;
@@ -712,7 +729,9 @@ export async function deploy(argv, io) {
       // The wait can be minutes (2 for the app to take the request, 10 for its answer): a line
       // every 15 seconds says where it stands.
       if (io.now() - toldAt >= 15_000) {
-        say(`  ${Math.round(waited / 1000)} s: ${taken ? "the app is still backing up" : `the app has not taken the request yet${names ? "" : " (Kudu's listing could not be read)"}`}.`);
+        const stands = refusedRead !== null ? `the app has answered, but Kudu answered ${refusedRead} when asked for the answer`
+          : taken ? "the app is still backing up" : `the app has not taken the request yet${names ? "" : " (Kudu's listing could not be read)"}`;
+        say(`  ${Math.round(waited / 1000)} s: ${stands}.`);
         toldAt = io.now();
       }
       if (!taken && waited > T.requestPickup) {
@@ -725,6 +744,7 @@ export async function deploy(argv, io) {
         throw new Refused(`The running app did not take the backup request in ${Math.round(T.requestPickup / 60_000)} minutes, so no copy was made. It may be down, or busy with another backup. ${BYTE_COPY_ADVICE}`);
       }
       if (waited > T.backupWait && lastLook instanceof KuduNotAnswering) throw lastLook;
+      if (waited > T.backupWait && refusedRead !== null) throw new Refused(`The app answered the backup request, but its answer could not be read in ${Math.round(T.backupWait / 60_000)} minutes: Kudu answered ${refusedRead} when asked for it. ${BYTE_COPY_ADVICE}`);
       if (waited > T.backupWait) throw new Refused(`The app took the backup request but gave no answer in ${Math.round(T.backupWait / 60_000)} minutes. Look at its log (Backup FAILED). ${BYTE_COPY_ADVICE}`);
     }
     const answer = readBackupAnswer(text, askedAt, T);

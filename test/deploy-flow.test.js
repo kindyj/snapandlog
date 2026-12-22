@@ -272,7 +272,10 @@ function world(dir, opts = {}) {
       const id = name.replace(/\.(request|taken)$/, "");
       if (name.endsWith(".request") && !opts.neverPickup && t >= ask.at + (opts.pickupAfter ?? 15_000)) {
         w.asks.delete(name);
-        w.asks.set(`${id}.taken`, { text: "", at: t });
+        // answersBetweenLooks: the app takes the request and answers it before the script looks
+        // again, so the listing never shows it as taken.
+        if (opts.answersBetweenLooks) w.asks.set(`${id}.json`, { text: "{}", at: t });
+        else w.asks.set(`${id}.taken`, { text: "", at: t });
       } else if (name.endsWith(".taken") && !opts.neverAnswer && t >= ask.at + (opts.backupTakes ?? 10_000)) {
         const blob = `calories-${new Date(ask.at).toISOString().slice(0, 19).replaceAll(":", "-")}Z.db`;
         const bytes = opts.blobBytes ?? w.db;
@@ -444,6 +447,11 @@ function world(dir, opts = {}) {
     if (p.startsWith("/api/vfs/data/backup-requests/")) {
       if (!w.takesRequests) return respond("not found", 404);
       const name = p.slice("/api/vfs/data/backup-requests/".length);
+      // stalledListing: the folder's listing answers 200, and its body does not come within the limit.
+      if (name === "" && method === "GET" && opts.stalledListing) {
+        const stalled = new ReadableStream({ pull: (c) => c.error(new DOMException("The operation was aborted due to timeout", "TimeoutError")) });
+        return new Response(stalled, { status: 200, headers: { "content-type": "application/json", date: new Date(t).toUTCString() } });
+      }
       if (name === "" && method === "GET") return respond([...w.asks].map(([n, a]) => ({ name: n, size: a.text.length, mtime: iso(a.at), mime: "application/octet-stream" })));
       if (method === "PUT") {
         // onPut(w): the PUT is in flight (Ctrl-C can come now). putLandsAfter: Kudu writes the file
@@ -476,6 +484,9 @@ function world(dir, opts = {}) {
         w.withdrawn = (w.withdrawn ?? []).concat(name);
         return respond("", w.asks.delete(name) ? 200 : 404);
       }
+      // answerStatus(k): Kudu answers the k-th read of the app's answer file with this status.
+      const refused = name.endsWith(".json") && opts.answerStatus?.((w.answerReads = (w.answerReads ?? 0) + 1));
+      if (refused) return respond("no", refused, "text/plain");
       const ask = w.asks.get(name);
       return ask ? respond(ask.text, 200, "application/json") : respond("not found", 404);
     }
@@ -1246,6 +1257,44 @@ test("--skip-backup asks for nothing and reads no container", async () => {
   assert.ok(!w.requests.some((r) => r.includes(BLOB)));
   assert.deepEqual(kept, []);
   assert.match(text, /Skipped \(--skip-backup\)/);
+});
+
+test("a listed answer that Kudu answers 5xx to reading ends the wait at its limit: Kudu is not answering", async () => {
+  // Seen as taken first, and answered between two looks (never seen as taken).
+  for (const answersBetweenLooks of [false, true]) {
+    const { code, w, text } = await run({ answersBetweenLooks, answerStatus: () => 502 });
+    assert.equal(code, 1, text);
+    assert.equal(w.posts.length, 0);
+    assert.deepEqual(sends(w), []);
+    assert.match(text, /Refused\. Nothing was sent:\n {2}- Kudu is not answering: kudu\.test\/api\/vfs\/data\/backup-requests\/[^ ]+\.json answered 502 after 0 s\. The site answers 200\./);
+    assert.match(text, /\d+ s: the app has answered, but Kudu answered 502 when asked for the answer\./);
+    assert.doesNotMatch(text, /--byte-copy|did not take the backup request|gave no answer in 10 minutes/, text);
+    // The limit on the app's answer, not the 2 minutes for taking the request.
+    const ended = w.said.at(-1).at - T0;
+    assert.ok(ended >= TIMING.backupWait && ended < TIMING.backupWait + MINUTE, `ended after ${ended / 1000} s`);
+  }
+});
+
+test("a listed answer whose read Kudu keeps refusing with a 404 ends the wait at its limit, with the copy advice", async () => {
+  const { code, w, text } = await run({ answerStatus: () => 404 });
+  assert.equal(code, 1, text);
+  assert.deepEqual(sends(w), []);
+  assert.match(text, /The app answered the backup request, but its answer could not be read in 10 minutes: Kudu answered 404 when asked for it\. To deploy all the same, pass --byte-copy/);
+});
+
+test("a listed answer whose read fails once is read at the next look, and the deploy goes on", async () => {
+  const { code, w, text } = await run({ answerStatus: (k) => (k === 1 ? 502 : null) });
+  assert.equal(code, 0, text);
+  assert.equal(w.answerReads, 2);
+  assert.equal(w.posts.length, 1);
+});
+
+test("a listing whose body does not come in time is Kudu not answering when the wait ends", async () => {
+  const { code, w, text } = await run({ stalledListing: true });
+  assert.equal(code, 1, text);
+  assert.deepEqual(sends(w), []);
+  assert.match(text, /- Kudu is not answering: kudu\.test\/api\/vfs\/data\/backup-requests\/ gave no answer in \d+ s \(The operation was aborted due to timeout\)\./);
+  assert.doesNotMatch(text, /--byte-copy|did not take the backup request/, text);
 });
 
 test("a request the app never takes is withdrawn after 2 minutes, and nothing is sent (#129)", async () => {

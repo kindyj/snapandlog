@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Today: `viewToday` in public/app.js, with its words. A day at a time, back and forward and back to
 /// today; the day's calories against its goal, the macros and the protein line; the four parts of the
-/// day with their meals, each opening the meal editor. Not here yet: "Use up the N left", the line
-/// about a calculated goal, the admins' warnings and the AI notice.
+/// day with their meals, each opening the meal editor. Not here yet: the line about a
+/// calculated goal, the admins' warnings and the AI notice.
 ///
 /// The day is the phone's local date (`Days.localDay`), and the server is asked for it as it is.
 ///
@@ -13,8 +13,9 @@ import SwiftUI
 /// and its Again "Log a meal again" (`AgainListView`) with "Log it again" over that (`AgainAmountView`). An
 /// estimate, Numbers or "Change the foods first" puts the meal editor in place of the screens over Today,
 /// so Back from the editor comes here, as on the page. The editor's "Log this again in a different amount"
-/// puts "Log it again" in its place. Whenever the screens over Today are all gone, saved, deleted or not,
-/// the day is loaded again (`go("today")`).
+/// puts "Log it again" in its place. "Use up the N left" pushes "Use up what's left" (`UseUpView`), whose "Scan
+/// a barcode" pushes the same screen as Barcode does, but comes back with the food. Whenever the screens over
+/// Today are all gone, saved, deleted or not, the day is loaded again (`go("today")`).
 ///
 /// Back in the foreground, the day shown is loaded again, since the person may have changed it on the
 /// website or another phone meanwhile; a meal tapped before that answer comes opens once it has, on the
@@ -36,6 +37,10 @@ struct TodayView: View {
         case againAmount(AgainPick, day: String, slot: String?)
         /// The meal editor on this draft.
         case meal(MealDraft)
+        /// "Use up what's left" on this day.
+        case useUp(day: String)
+        /// "Scan a barcode" over it.
+        case useUpScan(day: String)
     }
 
     @Environment(AppModel.self) private var model
@@ -52,6 +57,9 @@ struct TodayView: View {
     @State private var notice: String?
     /// The screens over Today: none, the Log screen (and "Scan a barcode" over it), or the editor.
     @State private var path: [Route] = []
+    /// What "Use up what's left" holds, from the press of its button. It outlasts the camera over that
+    /// screen, which puts a food in it.
+    @State private var useUp = UseUpDraft(calories: 0, slot: nil)
     /// The app went to the background since it last came back.
     @State private var wentAway = false
     /// Whether the meals shown may be out of date since a return, and a meal tapped meanwhile.
@@ -91,6 +99,9 @@ struct TodayView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 PrimaryButton("Log a food") { logFood(nil) }
+                if let answer, let left = UseUp.offered(left: DaySummary(meals: answer.meals, goal: answer.calorieGoal).left) {
+                    WideButton(UseUp.button(left: wholeNumber(left))) { openUseUp(left) }
+                }
                 if let answer {
                     if answer.meals.isEmpty {
                         Text("Nothing logged for this day.")
@@ -143,6 +154,20 @@ struct TodayView: View {
                         // A food from a label added to the day: Today, which loads the day again.
                         path = []
                     }
+                case .useUp(let day):
+                    UseUpView(day: day, draft: $useUp) {
+                        path.append(.useUpScan(day: day))
+                    } onAdded: { said in
+                        // Added to the day: Today, which loads the day again.
+                        notice = said
+                        path = []
+                    }
+                case .useUpScan(let day):
+                    BarcodeView(day: day, slot: nil, onFood: { product in
+                        // The food in place on "Use up what's left", which is under the camera.
+                        useUp.show(product)
+                        path = [.useUp(day: day)]
+                    }, onAdded: {})
                 case .meal(let draft):
                     MealEditorView(draft: draft) { said in
                         notice = said
@@ -299,6 +324,16 @@ struct TodayView: View {
         notice = nil
         freshness.forgetTap()
         path = [.log(day: day, slot: slot)]
+    }
+
+    /// "Use up the N left" (`beginEntry()` and a new `state.finish`): the screen on the day shown, in the part
+    /// of the day the clock says. It clears what "Log a food" does.
+    private func openUseUp(_ left: Double) {
+        error = nil
+        notice = nil
+        freshness.forgetTap()
+        useUp = UseUpDraft(calories: left, slot: Slots.slotForTime(Date()))
+        path = [.useUp(day: day)]
     }
 
     // MARK: The summary card

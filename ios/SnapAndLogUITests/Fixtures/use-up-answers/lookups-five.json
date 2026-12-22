@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"lookups":[{"id":6,"text":"cherry ice cream with nutella","used_at":"2026-12-08T17:00:15.000Z","logged":false},{"id":5,"text":"Peanut butter","used_at":"2026-12-08T17:00:13.000Z","logged":true},{"id":4,"text":"cheddar","used_at":"2026-12-08T17:00:07.000Z","logged":false},{"id":3,"text":"cooked rice","used_at":"2026-12-08T17:00:06.000Z","logged":false},{"id":2,"text":"hummus","used_at":"2026-12-08T17:00:05.000Z","logged":false}],"max":30}
+}

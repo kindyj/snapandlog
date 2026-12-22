@@ -292,10 +292,13 @@ public struct MealBody: Encodable, Equatable, Sendable {
     public var comparisonID: Int?
     /// With `comparisonID`: the model whose estimate was used. Left out when nil.
     public var pickedModel: String?
+    /// A new meal from "Use up what's left": the saved lookup its food came from, which the server then
+    /// marks logged. Left out when nil.
+    public var lookupID: Int?
 
     public init(
         day: String, source: Meal.Source, note: String, items: [Item], slot: String?, title: String,
-        thumb: MealDraft.Photo, thumbFrom: Int?, comparisonID: Int? = nil, pickedModel: String? = nil
+        thumb: MealDraft.Photo, thumbFrom: Int?, comparisonID: Int? = nil, pickedModel: String? = nil, lookupID: Int? = nil
     ) {
         self.day = day
         self.source = source
@@ -307,6 +310,7 @@ public struct MealBody: Encodable, Equatable, Sendable {
         self.thumbFrom = thumbFrom
         self.comparisonID = comparisonID
         self.pickedModel = pickedModel
+        self.lookupID = lookupID
     }
 
     public struct Item: Encodable, Equatable, Sendable {
@@ -360,6 +364,7 @@ public struct MealBody: Encodable, Equatable, Sendable {
         case thumbFrom = "thumb_from"
         case comparisonID = "comparison_id"
         case pickedModel = "picked_model"
+        case lookupID = "lookup_id"
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -378,5 +383,6 @@ public struct MealBody: Encodable, Equatable, Sendable {
         try c.encodeIfPresent(thumbFrom, forKey: .thumbFrom)
         try c.encodeIfPresent(comparisonID, forKey: .comparisonID)
         try c.encodeIfPresent(pickedModel, forKey: .pickedModel)
+        try c.encodeIfPresent(lookupID, forKey: .lookupID)
     }
 }

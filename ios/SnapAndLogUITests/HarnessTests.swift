@@ -1,3 +1,4 @@
+import os
 import XCTest
 
 /// The stand-in server and ScreenshotTestCase (docs/ios.md, "Writing a UI test with canned answers"),

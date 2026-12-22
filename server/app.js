@@ -8,8 +8,8 @@ import { registerAccountDeletion, registerAccountName, registerAccountSignedIn, 
 import { registerAi } from "./ai-routes.js";
 import { AnalyzeError, PRICE_CEILING, costAtMostUsd, costUsd } from "./analyze.js";
 import {
-  DISK_FULL, HttpError, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES, accountName, appVersion,
-  cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, signupTag, strictContext, versionBefore,
+  DISK_FULL, HttpError, Name, WRITE_FAILED, WRITE_FAILED_CODES, accountName, appVersion,
+  cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, passwordTooLong, signupTag, strictContext, versionBefore,
 } from "./app-helpers.js";
 import { AppleError, makeAppleNonces, nonceClaim } from "./apple.js";
 import {
@@ -1466,7 +1466,7 @@ export function createApp({
   async function confirmWithPassword(req, res, stored) {
     const password = String(req.body?.password ?? "");
     const wrong = new HttpError(401, "Wrong password.", { wrong_password: true });
-    if (password.length > PASSWORD_MAX) throw wrong; // no account has one longer
+    if (passwordTooLong(password)) throw wrong; // no account has one longer
     await checkPassword(req, res, req.user.name, password, stored.pass_hash, wrong);
   }
 

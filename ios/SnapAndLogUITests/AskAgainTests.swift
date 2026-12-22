@@ -60,6 +60,7 @@ final class AskAgainTests: ScreenshotTestCase {
         bring(weight, app)
         XCTAssertEqual(weight.value as? String, "14.1", "the weight typed on the Log screen did not carry to the editor")
         weight.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        XCTAssertTrue(waitForFocus(weight, timeout: 30), "a tap did not give the weight the cursor")
         weight.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "12")
         done(app)
         XCTAssertTrue(app.staticTexts["= 340.19 g will be sent"].waitForExistence(timeout: 5), "the grams to be sent are not said")
@@ -157,6 +158,7 @@ final class AskAgainTests: ScreenshotTestCase {
         XCTAssertEqual(server.requests("POST", "/api/analyze").count, 1, "a weight that is not one was sent")
         bring(weight, app)
         weight.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        XCTAssertTrue(waitForFocus(weight, timeout: 30), "a tap did not give the weight the cursor")
         weight.typeText(XCUIKeyboardKey.delete.rawValue)
         done(app)
 
@@ -258,15 +260,19 @@ final class AskAgainTests: ScreenshotTestCase {
     private func type(_ text: String, into field: XCUIElement, _ app: XCUIApplication) {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no field \(field)")
         field.tap()
+        XCTAssertTrue(waitForFocus(field, timeout: 30), "a tap did not give \(field) the cursor")
         field.typeText(text)
         done(app)
         XCTAssertTrue(waitFor { field.value as? String == text }, "the field holds \(String(describing: field.value))")
     }
 
+    /// Puts the keyboard away and waits until it has gone: it goes in a process of its own, which XCTest's
+    /// wait for the app does not cover, and a tap made before then on a field it covered lands on it.
     @MainActor
     private func done(_ app: XCUIApplication) {
         let done = app.toolbars.buttons["Done"]
         if done.exists { done.tap() }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 30), "the keyboard did not go")
     }
 
     /// Scrolls the editor in slow drags until `element` is whole between the title bar and the card at the

@@ -225,21 +225,79 @@ export function checkSite(status, flags = {}) {
   return [`https://snapandlog.com/ answered ${status ?? "nothing"} instead of 200 before anything was sent. If the site is down and this deploy is the fix, pass --site-down-ok.`];
 }
 
+/** How long a request to Kudu may take before it counts as no answer (unless its caller sets another). */
+export const KUDU_READ_MS = 30_000;
+
+/**
+ * The code a failed fetch carries in its `cause` (Node's fetch throws TypeError "fetch failed" and
+ * puts the reason there), or "".
+ */
+function fetchCode(e) {
+  return typeof e?.cause?.code === "string" ? e.cause.code : "";
+}
+
+// A fetch that fails with one of these never got as far as Kudu: this machine has no name for the
+// address, no route to it, or does not trust the certificate it was shown. Other TLS failures
+// (a refused handshake, an answer that is not TLS) are the server's doing and are not listed.
+const LOCAL_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "EAI_FAIL", "ENETUNREACH", "ENETDOWN"]);
+const CERT_CODES = /^(CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_(VERIFY|GET)_|ERR_TLS_CERT_)/;
+const localCode = (code) => LOCAL_CODES.has(code) || CERT_CODES.test(code);
+
+/**
+ * Whether a failed fetch points at this machine (DNS, no route, a certificate it does not trust)
+ * rather than at the server it asked. A host with several addresses fails with an AggregateError
+ * whose own code is the first address's: then every address must have failed that way, or a
+ * timeout or reset on another one would be blamed on this machine.
+ */
+export function isLocalFetchFault(e) {
+  const sub = e?.cause?.errors;
+  if (Array.isArray(sub) && sub.length) return sub.every((x) => localCode(typeof x?.code === "string" ? x.code : ""));
+  return localCode(fetchCode(e));
+}
+
+/** What a failed fetch says: "fetch failed" alone says nothing, so the reason in its cause is added. */
+export function fetchErrorText(e) {
+  const code = fetchCode(e);
+  if (!code) return e.message;
+  if (!isLocalFetchFault(e)) return `${e.message}: ${code}`;
+  // An AggregateError (a host with several addresses) has an empty message: its first address's is used.
+  // A cause's message can run over several lines (OpenSSL's does): one line is printed.
+  const said = String(e.cause.message || e.cause.errors?.[0]?.message || "");
+  return `${e.message} (${code}: ${said.split(/\r?\n/)[0].trim()})`;
+}
+
 /**
  * What a run says when Kudu gives no answer, or a 5xx, before anything is sent (#245). On
  * 2026-12-03 Kudu answered 500 after 43 s, or nothing within 30, for hours while the site
  * answered 200, and each run ended in a bare TimeoutError stack trace. Josh's rule (2026-12-06):
- * wait and report. `where` is the address as printed, `status` Kudu's answer (null for none),
- * `ms` how long the request took, `error` the request's own error when there was no answer, and
- * `site` what https://snapandlog.com/ answered just after (null for nothing).
+ * wait and report, while the site is up. `where` is the address as printed, `status` Kudu's
+ * answer (null for none), `ms` how long the request took, `error` the request's own error when
+ * there was no answer, and `site` what https://snapandlog.com/ answered just after (null for
+ * nothing). A request is given up at KUDU_READ_MS, so an answer that slow is printed as no answer.
+ * With the site not answering 200 the rule does not apply: the wait is not advised.
  */
 export function kuduNotAnswering({ where, status = null, ms, error = "", site = null }) {
   const took = `${Math.round(ms / SECOND)} s`;
   const how = status ? `answered ${status} after ${took}` : `gave no answer in ${took}${error ? ` (${error})` : ""}`;
-  return `Kudu is not answering: ${where} ${how}. The site answers ${site ?? "nothing"}. ` +
-    "Try again over about an hour; if Kudu still does not answer, write what was seen on an issue and stop. " +
+  const next = site === 200
+    ? "Try again over about an hour; if Kudu still does not answer, write what was seen on an issue and stop. "
+    : "The site is not answering 200 either, and waiting about an hour is for a site that is up: tell Josh now. ";
+  return `Kudu is not answering: ${where} ${how}. The site answers ${site ?? "nothing"}. ${next}` +
     "Do not restart the app, restart or rescale the plan, or change a setting to bring Kudu back unless Josh says so at the time " +
     '(docs/deploy.md, "When Kudu is not answering").';
+}
+
+/**
+ * What a run says when a request to Kudu failed before it reached anything (isLocalFetchFault):
+ * the fault is usually this machine's, so nothing is said about Kudu. The codes can also come from
+ * Azure's side (a DNS failure upstream, a lapsed certificate on Kudu's host), so the line keeps the
+ * rule of "When Kudu is not answering": no restart, rescale or setting change unless Josh says so.
+ * `error` is fetchErrorText of the failure.
+ */
+export function thisMachineFault({ where, error, site = null }) {
+  return `This machine could not reach Kudu: ${where} failed with ${error}. That points to this machine's network, DNS or TLS, not to Kudu: ` +
+    `check them, then run again. The site answers ${site ?? "nothing"}. ` +
+    "Do not restart the app, restart or rescale the plan, or change a setting to bring Kudu back unless Josh says so at the time.";
 }
 
 /**

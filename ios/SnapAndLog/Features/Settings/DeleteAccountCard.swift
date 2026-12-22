@@ -2,9 +2,9 @@ import AuthenticationServices
 import SnapLogCore
 import SwiftUI
 
-/// Settings' last card: deleting the account (`deleteAccountCard` in public/app.js, with its words), as
-/// App Review asks of an app where an account can be made (guideline 5.1.1(v)). The account confirms it
-/// is its owner the way the server takes for it (`AccountDeletion.way`):
+/// Settings' last card, and the last on "Update the app": deleting the account (`deleteAccountCard` in
+/// public/app.js, with its words), as App Review asks of an app where an account can be made (guideline
+/// 5.1.1(v)). The account confirms it is its owner the way the server takes for it (`AccountDeletion.way`):
 ///
 /// - With Apple and no password: "Delete my account…" asks first, in an alert that says everything goes
 ///   and cannot be undone; then Apple's sheet, and POST /api/me/delete/apple with its identity token
@@ -14,23 +14,30 @@ import SwiftUI
 /// - With a password: "Delete my account…" opens the website's second step in the card, the password
 ///   and "Delete everything for good", which sends DELETE /api/me.
 /// - An admin: not here, as on the website.
+/// - An account the app cannot ask about (`user` is nil, on "Update the app"): a button for each way, each
+///   leading to the same steps (`AccountDeletion.ways`).
 ///
 /// Once deleted, `AppModel.deleteAccount` forgets the token and everything held of the account, its
-/// photos on disk too, and sign-in says the account was deleted.
+/// photos on disk too, and sign-in, or "Update the app", says the account was deleted.
 struct DeleteAccountCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.authorizationController) private var authorizationController
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
-    private let user: User
-    /// What the busy screen over Settings says, while a deletion is under way.
+    private let user: User?
+    /// What the busy screen over the page says, while a deletion is under way.
     @Binding private var busy: String?
     @State private var confirming = false
+    /// Whose sign-in the question is about: Google's, or Apple's.
+    @State private var google = false
+    /// The server said the account is not as the app last saw it, and an app too old cannot ask how it is
+    /// now: every way is offered.
+    @State private var outOfDate = false
     @State private var askingPassword = false
     @State private var password = ""
     @State private var error: String?
     @FocusState private var passwordFocused: Bool
 
-    init(user: User, busy: Binding<String?>) {
+    init(user: User?, busy: Binding<String?>) {
         self.user = user
         _busy = busy
     }
@@ -47,41 +54,35 @@ struct DeleteAccountCard: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            switch AccountDeletion.way(for: user) {
-            case .admin:
+            if ways == [.admin] {
                 Text("An admin account cannot be deleted here.")
                     .foregroundStyle(Theme.ink)
-            case .apple, .google:
-                errorLine
-                DangerButton("Delete my account…") {
-                    guard busy == nil else { return }
-                    error = nil
-                    confirming = true
+            } else if askingPassword, ways.contains(.password) {
+                LabelledField(label: "Your password, to confirm") {
+                    SecureField("Your password, to confirm", text: $password, prompt: Text(""))
+                        .accessibilityLabel("Your password, to confirm")
+                        .accessibilityIdentifier("delete-password")
+                        .textContentType(.password)
+                        .submitLabel(.go)
+                        .focused($passwordFocused)
+                        .onSubmit { deleteWithPassword() }
                 }
-            case .password:
-                if askingPassword {
-                    LabelledField(label: "Your password, to confirm") {
-                        SecureField("Your password, to confirm", text: $password, prompt: Text(""))
-                            .accessibilityLabel("Your password, to confirm")
-                            .accessibilityIdentifier("delete-password")
-                            .textContentType(.password)
-                            .submitLabel(.go)
-                            .focused($passwordFocused)
-                            .onSubmit { deleteWithPassword() }
-                    }
-                    errorLine
-                    DangerButton("Delete everything for good") { deleteWithPassword() }
-                    WideButton("Keep my account") {
-                        askingPassword = false
-                        password = ""
-                        error = nil
-                    }
-                } else {
-                    errorLine
-                    DangerButton("Delete my account…") {
-                        error = nil
-                        askingPassword = true
-                    }
+                errorLine
+                DangerButton("Delete everything for good") { deleteWithPassword() }
+                WideButton("Keep my account") {
+                    askingPassword = false
+                    password = ""
+                    error = nil
+                }
+            } else {
+                if ways.count > 1 {
+                    Text(AccountDeletion.chooseAWay)
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                errorLine
+                ForEach(ways, id: \.self) { way in
+                    DangerButton(ways.count > 1 ? AccountDeletion.choice(way) : "Delete my account…") { ask(way) }
                 }
             }
         }
@@ -97,8 +98,20 @@ struct DeleteAccountCard: View {
         }
     }
 
-    /// The account confirms with Google, not Apple.
-    private var google: Bool { AccountDeletion.way(for: user) == .google }
+    private var ways: [AccountDeletion.Way] { AccountDeletion.ways(for: outOfDate ? nil : user) }
+
+    /// The step before anything is sent: the password's in the card, or the question before Apple's sheet
+    /// or Google's page.
+    private func ask(_ way: AccountDeletion.Way) {
+        guard busy == nil else { return }
+        error = nil
+        if way == .password {
+            askingPassword = true
+        } else {
+            google = way == .google
+            confirming = true
+        }
+    }
 
     @ViewBuilder
     private var errorLine: some View {
@@ -189,11 +202,12 @@ struct DeleteAccountCard: View {
             error = message
         case .showAndCheckTheAccount(let message):
             // The account is not as the app last saw it: asked for again, the card offers the way the
-            // server takes now.
+            // server takes now. An app too old is refused the account, so it offers every way.
             error = message
             askingPassword = false
             password = ""
-            try? await model.refreshUser()
+            if !model.updateNeeded { try? await model.refreshUser() }
+            if model.updateNeeded { outOfDate = true }
         case .nothing:
             break
         }

@@ -20,7 +20,9 @@ import SwiftUI
 /// Back in the foreground, the day shown is loaded again, since the person may have changed it on the
 /// website or another phone meanwhile; a meal tapped before that answer comes opens once it has, on the
 /// fresh copy, so an old copy is never saved over a newer edit (`TodayFreshness`). It opens once, and
-/// only if the person is still on Today.
+/// only if the person is still on Today. The account is asked for again then too (`SignedInView`), and when
+/// the day is loaded by hand (a pull, "Try again"). A day asked for with other goals than the account has
+/// now is not shown (`DayHeld`): it is asked for again.
 struct TodayView: View {
     /// A screen over Today.
     nonisolated enum Route: Hashable {
@@ -49,8 +51,8 @@ struct TodayView: View {
     @State private var today = Days.localDay(Date())
     /// The day shown.
     @State private var day = Days.localDay(Date())
-    /// The server's answer for `day`; nil while it loads.
-    @State private var answer: DayAnswer?
+    /// The server's last answer for `day`; nil until it comes.
+    @State private var held: DayHeld?
     @State private var error: String?
     /// What Today says after a save (`state.notice`): the photos taken off to make room; or after a
     /// sign-up with an email address, where its link went (`AppModel.startNotice`).
@@ -81,6 +83,13 @@ struct TodayView: View {
     init(tab: Binding<AppTab>) {
         _tab = tab
     }
+
+    /// The account's goals now.
+    private var goals: DayGoals? { model.user.map { DayGoals($0) } }
+
+    /// The server's answer for `day`; nil while it loads, and once the account's goals have changed since
+    /// it was asked for.
+    private var answer: DayAnswer? { held?.answer(for: goals) }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -122,7 +131,7 @@ struct TodayView: View {
                         .foregroundStyle(Theme.muted)
                 }
             }
-            .refreshable { await load() }
+            .refreshable { await refresh() }
             // No navigation bar here: `Page` covers the clock with a strip of the page's colour.
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
@@ -200,6 +209,11 @@ struct TodayView: View {
         .onChange(of: path) { before, now in
             if !before.isEmpty, now.isEmpty { Task { await load() } }
         }
+        // The goals changed while Today was shown: the day again, with them. Changed under another tab,
+        // the day is loaded when Today is selected (`.task(id: day)`).
+        .onChange(of: goals) { _, now in
+            if now != nil, tab == .today { reload() }
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background: wentAway = true
@@ -243,7 +257,7 @@ struct TodayView: View {
     private func show(_ next: String) {
         guard next != day else { return }
         day = next
-        answer = nil
+        held = nil
         error = nil
         closeError = nil
         notice = nil
@@ -267,35 +281,48 @@ struct TodayView: View {
         reload()
     }
 
-    /// Loads the day shown again after a return, one load at a time, until a load asked for after the
-    /// last return is answered: a return while one is out needs another. Stops at a failure or a change
-    /// of day, which loads the new day itself.
+    /// Loads the day shown again after a return or a change of the account's goals, one load at a time,
+    /// until a load asked for after the last of them is answered: one while a load is out needs another.
+    /// Stops at a failure or a change of day, which loads the new day itself.
     private func reload() {
         guard !reloading else { return }
         reloading = true
         Task {
-            while await load(), !freshness.isFresh {}
+            while await load(), !freshness.isFresh || answer == nil {}
             reloading = false
         }
     }
 
+    /// The day and the account again, asked for by hand.
+    private func refresh() async {
+        let account = Task { await model.refreshUser() }
+        await load()
+        await account.value
+    }
+
     private func tryAgain() {
         error = nil
-        Task { await load() }
+        Task { await refresh() }
     }
 
     /// GET /api/days/<day>. An answer for a day no longer shown is dropped. An answer asked for since the
     /// last return makes the day fresh again, and opens a meal tapped while it was not, if Today is still
-    /// what the person sees. True when the day shown was answered.
+    /// what the person sees. An answer asked for with other goals than the account has now is dropped too,
+    /// and the day asked for again. True when the day shown was answered.
     @discardableResult
     private func load() async -> Bool {
         let asked = day
         let since = freshness.asked
+        let askedWith = goals
         do {
             let fresh = try await model.api.day(asked)
             guard asked == day else { return false }
-            answer = fresh
             error = nil
+            guard askedWith == goals else {
+                reload()
+                return true
+            }
+            held = DayHeld(fresh, askedWith: askedWith)
             switch freshness.answered(asked: since, onToday: tab == .today && path.isEmpty) {
             case .open(let id):
                 if let meal = fresh.meals.first(where: { $0.id == id }) {

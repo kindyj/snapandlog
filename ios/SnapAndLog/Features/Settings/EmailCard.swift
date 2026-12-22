@@ -2,9 +2,8 @@ import Observation
 import SnapLogCore
 import SwiftUI
 
-/// What the email address card asks for when Settings is selected, or the app comes back to the front
-/// with Settings shown. Held by `SettingsView`, as `AIUseLoader` is, so each is asked once for a
-/// selection, however often the card is made.
+/// What the email address card asks for when Settings is selected. Held by `SettingsView`, as `AIUseLoader`
+/// is, so each is asked once for a selection, however often the card is made.
 @Observable
 final class EmailCardLoader {
     /// GET /api/config, or nil while it has not answered or was not needed (`EmailAddressCard.needsConfig`).
@@ -19,16 +18,12 @@ final class EmailCardLoader {
     }
 
     /// The link in the email opens the website, which confirms the address there and tells the app
-    /// nothing. So while an address waits for it, the account is asked for again (GET /api/me), as the
-    /// website's page does once the link's Confirm is pressed.
+    /// nothing. Opened on this phone, the app comes back to the front and asks for the account
+    /// (`SignedInView`). Opened on another device the app has not left the front, so while an address waits
+    /// for its link, selecting Settings asks too.
     func checkConfirmation(_ model: AppModel) {
-        guard let asked = model.user, EmailAddressCard.waitsForConfirmation(asked) else { return }
-        Task {
-            // Kept only if nothing changed the account meanwhile: an answer from before a change to the
-            // address must not put the old one back.
-            guard let fresh = try? await model.api.me(), model.user == asked else { return }
-            model.update(fresh)
-        }
+        guard let user = model.user, EmailAddressCard.waitsForConfirmation(user) else { return }
+        Task { await model.refreshUser() }
     }
 }
 
@@ -205,7 +200,7 @@ struct EmailCard: View {
                     self.error = message
                 case .showAndCheckTheAccount(let message):
                     self.error = message
-                    try? await model.refreshUser()
+                    await model.refreshUser()
                 case .nothing:
                     break
                 }

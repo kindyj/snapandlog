@@ -32,7 +32,6 @@ struct SettingsView: View {
     @State private var started = false
     @State private var aiUse = AIUseLoader()
     @State private var emailAsks = EmailCardLoader()
-    @Environment(\.scenePhase) private var scenePhase
     /// The goal card's field with the cursor.
     @FocusState private var goalFocus: GoalForm.Field?
     /// The protein goal's or the feedback's field with the cursor.
@@ -123,12 +122,6 @@ struct SettingsView: View {
             } else if !started {
                 started = true
                 startAgain()
-            }
-        }
-        // Back from the browser, where the email's link was opened: is the address confirmed now?
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active && tab == .settings {
-                emailAsks.checkConfirmation(model)
             }
         }
     }

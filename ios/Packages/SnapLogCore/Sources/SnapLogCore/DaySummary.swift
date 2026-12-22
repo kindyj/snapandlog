@@ -83,6 +83,53 @@ public enum TodayDay {
     }
 }
 
+/// What of the account a day's answer is worked out from: the fixed goal, the calculated plan and the
+/// protein goal. The server puts them into the day (`calorie_goal`, `plan`, `protein_goal_g`), and Today
+/// draws the day beside the account (`PlanLine`), so the two must be of the same goals.
+public struct DayGoals: Equatable, Sendable {
+    private let calorieGoal: Int
+    private let sex: String?
+    private let birthDate: String?
+    private let heightIn: Double?
+    private let activity: Double?
+    private let pacePct: Double?
+    private let goalWeightLb: Double?
+    private let proteinGoalG: Int?
+    private let goalDay: String?
+    private let planStartDay: String?
+
+    public init(_ user: User) {
+        calorieGoal = user.calorieGoal
+        sex = user.sex
+        birthDate = user.birthDate
+        heightIn = user.heightIn
+        activity = user.activity
+        pacePct = user.pacePct
+        goalWeightLb = user.goalWeightLb
+        proteinGoalG = user.proteinGoalG
+        goalDay = user.goalDay
+        planStartDay = user.planStartDay
+    }
+}
+
+/// A day's answer as Today keeps it, with the account's goals when it was asked for. Once the account has
+/// other goals, saved in Settings or found changed elsewhere, the day is not shown until it has been asked
+/// for again, as the page forgets its day on a save (`state.dayData = null`).
+public struct DayHeld: Sendable {
+    private let answer: DayAnswer
+    private let goals: DayGoals?
+
+    public init(_ answer: DayAnswer, askedWith goals: DayGoals?) {
+        self.answer = answer
+        self.goals = goals
+    }
+
+    /// The day, or nil when it was asked for with other goals than `goals`, the account's now.
+    public func answer(for goals: DayGoals?) -> DayAnswer? {
+        self.goals == goals ? answer : nil
+    }
+}
+
 /// Whether the meals Today shows may be out of date since the app last came back to the foreground,
 /// and the meal tapped meanwhile, which opens once they are not (docs/ios.md, "Today and the meal
 /// editor").

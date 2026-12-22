@@ -2,7 +2,7 @@ import Foundation
 import SnapLogCore
 import Testing
 
-// Settings' email address card (C8 of #31): what holds the form back, the bodies, the page's words for
+// Settings' email address card (C8): what holds the form back, the bodies, the page's words for
 // each state of an account, and what is done with each refusal, in the server's own words.
 
 /// An account as GET /api/me gives it, with the fields the card reads.

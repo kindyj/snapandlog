@@ -1,4 +1,4 @@
-/// Settings' "Email address" card (C8 of #31): `emailCard` in public/app.js, with its words, for an
+/// Settings' "Email address" card (C8): `emailCard` in public/app.js, with its words, for an
 /// account with a password, and the routes of server/email-routes.js behind it: PUT and DELETE
 /// /api/me/email, which take the password, and POST /api/me/email/resend. The link in the email opens
 /// the website, which confirms the address. Tested on Linux in EmailAddressTests.swift.

@@ -1,6 +1,6 @@
 import XCTest
 
-/// Settings' email address card (`EmailCard`, C8 of #31), on the server's answers kept in
+/// Settings' email address card (`EmailCard`, C8), on the server's answers kept in
 /// Fixtures/email-answers (with the day from today-answers and Settings' AI estimates from
 /// settings-answers).
 final class EmailCardTests: ScreenshotTestCase {

@@ -740,7 +740,7 @@ A9 of #31: the goal card of `viewSettings` in `public/app.js`, with its words. "
 
 ## Settings: the email address
 
-C8 of #31: `emailCard` in `public/app.js`, with its words, after "Signing in" as on the page, for an account with a password. The routes are in `server/email-routes.js`; the rules are in `docs/accounts-and-sign-in.md`. The link in the email opens the website, which confirms the address there.
+C8: `emailCard` in `public/app.js`, with its words, after "Signing in" as on the page, for an account with a password. The routes are in `server/email-routes.js`; the rules are in `docs/accounts-and-sign-in.md`. The link in the email opens the website, which confirms the address there.
 
 - **Where it is:** `EmailAddress.swift` in the core package (the form's holds, the bodies, the words and the refusals; `EmailAddressTests.swift`), `Features/Settings/EmailCard.swift` (the card and `EmailCardLoader`) and `SettingsAPI.swift`.
 - **The form** is held as Safari holds the page's: an empty field takes the cursor, and a value that is not an address says "Enter an email address". "Remove the address" sends whatever is in the password field, as the page's button does. A refusal is the server's sentence, with what was typed kept and what the card said before left, as on the page.

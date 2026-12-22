@@ -3,14 +3,15 @@ import SwiftUI
 
 /// Settings, in the order of `viewSettings` in public/app.js: who is signed in, the daily calorie goal
 /// (`GoalCard`), the protein goal (`ProteinGoalCard`), the AI estimates this month (`AIUseCard`), changing
-/// the account's name (`RenameCard`), Signing in (`SigningInCard`), signing out, signing out everywhere
+/// the account's name (`RenameCard`), Signing in (`SigningInCard`), the email address (`EmailCard`), signing out, signing out everywhere
 /// (`SignOutEverywhereCard`), feedback (`FeedbackCard`), deleting the account (`DeleteAccountCard`), the
 /// policies, the acknowledgements and the GS1 licence (`LicencesView`, from the button above the version),
 /// and the app's version. The rest of the website's Settings comes in later units of #31.
 ///
 /// Selecting the tab starts every card again from the account, nothing said, as the page's
 /// `go("settings")` clears its forms, its words and the deletion's second step, and asks for the AI
-/// estimates again (`AIUseLoader`), the one request it sends; Weight's "Set a goal weight" selects it
+/// estimates again (`AIUseLoader`). An account with an email address, or one the AI is refused for want
+/// of it, sends the email card's asks too (`EmailCardLoader`); Weight's "Set a goal weight" selects it
 /// with the goal card on the plan at the goal weight (`openGoalWeight`). While a card's request is out,
 /// the busy screen covers the tab bar too (`SignedInView`): nothing else can be pressed, as on the page,
 /// so no card is started again before its answer comes.
@@ -23,7 +24,6 @@ struct SettingsView: View {
     /// What the busy screen over the tabs says while a card's request is out.
     @Binding private var busy: String?
     @State private var signingOut = false
-    @State private var showingLicences = false
     /// Counts the cards' starts: each is a new set of cards, with the account's values and nothing said.
     @State private var starts = 0
     /// The goal card last started from "Set a goal weight".
@@ -31,6 +31,8 @@ struct SettingsView: View {
     /// The cards have started for the selection of the tab that shows it now.
     @State private var started = false
     @State private var aiUse = AIUseLoader()
+    @State private var emailAsks = EmailCardLoader()
+    @Environment(\.scenePhase) private var scenePhase
     /// The goal card's field with the cursor.
     @FocusState private var goalFocus: GoalForm.Field?
     /// The protein goal's or the feedback's field with the cursor.
@@ -64,6 +66,10 @@ struct SettingsView: View {
                             .id(starts)
                         SigningInCard(user: user, busy: $busy)
                             .id(starts)
+                        if user.hasPassword {
+                            EmailCard(user: user, loader: emailAsks, busy: $busy)
+                                .id(starts)
+                        }
                     }
                     // Signs out at once, whatever the network (`AppModel.signOut`).
                     WideButton("Sign out") {
@@ -84,13 +90,7 @@ struct SettingsView: View {
                     }
                     LegalLinks()
                         .padding(.top, 12)
-                    // The licence of the GS1 Barcode Syntax Dictionary, whose table of Application Identifiers the
-                    // app carries, in full (`LicencesView`); the website's page of credits is linked from there.
-                    Button("Acknowledgements and licences") { showingLicences = true }
-                        .font(.footnote)
-                        .tint(Theme.brand)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityIdentifier("licences-button")
+                    LicencesLink()
                     if let versionLine {
                         Text(verbatim: versionLine)
                             .font(.footnote)
@@ -116,9 +116,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingLicences) {
-            LicencesView()
-        }
         // Once for each selection of the tab, as Weight does.
         .onChange(of: tab, initial: true) { _, now in
             if now != .settings {
@@ -128,10 +125,17 @@ struct SettingsView: View {
                 startAgain()
             }
         }
+        // Back from the browser, where the email's link was opened: is the address confirmed now?
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active && tab == .settings {
+                emailAsks.checkConfirmation(model)
+            }
+        }
     }
 
     /// `go("settings")`: every card starts again from the account, nothing said, the goal card on the
-    /// plan at the goal weight after "Set a goal weight"; and the AI estimates are asked for again.
+    /// plan at the goal weight after "Set a goal weight"; and the AI estimates are asked for again, with what
+    /// the email card asks.
     private func startAgain() {
         goalAtWeight = goalWeightAsked
         goalWeightAsked = false
@@ -139,9 +143,11 @@ struct SettingsView: View {
         cardFocus = nil
         starts += 1
         aiUse.load(model.api)
+        emailAsks.loadConfig(model)
+        emailAsks.checkConfirmation(model)
     }
 
-    /// "Version 0.1.0 (1)": shown only when the server could read the version too (`AppVersion`).
+    /// "Version 1.0.0 (1)": shown only when the server could read the version too (`AppVersion`).
     private var versionLine: String? {
         guard let version, AppVersion(version) != nil else { return nil }
         guard let build else { return "Version \(version)" }

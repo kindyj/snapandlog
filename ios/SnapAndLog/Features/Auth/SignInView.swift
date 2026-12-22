@@ -131,6 +131,7 @@ struct SignInView: View {
             if !creating {
                 LegalLinks()
             }
+            LicencesLink()
         }
         .overlay {
             if let busy {

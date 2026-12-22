@@ -82,7 +82,7 @@ The iPhone app is native Swift (SwiftUI), built with no Mac (Josh, 2026-12-06, #
   | `SigningIn` (`ways`, `appleLine`, `googleLine`, `link`, `linked`, `unlinked`), `User.canUnlinkGoogle` | `signInCard`'s words, and whether it shows Unlink (`u.can_unlink_google`); the app says it is the app where the page says "in the iPhone app" |
   | `AccountRenameForm` (`missing`, `body`, `asksForThePassword`, `done`) | `nameCard`'s `required` fields, its body, `u.has_password` and its note |
   | `ConsentForm` (`body`, `show`), `ConsentRefusal` | `viewConsent`'s boxes and `signupBoxesBody` |
-  | `AccountDeletion.way`, `AccountDeletion.goodbye` | which card `deleteAccountCard` shows, and `AUTH_WORDS.deleted` |
+  | `AccountDeletion.way`, `ways`, `AccountDeletion.goodbye` | which card `deleteAccountCard` shows, and `AUTH_WORDS.deleted` |
   | `SHA256Hex.of` | `nonceClaim` in `server/apple.js` and the nonce's claim in `server/google.js` (`crypto.createHash("sha256")`) |
   | `Serving.readServingText`, `readCountText`, `servingCount`, `servingUnitNames`, `minServingG` | `readServingText`, `readCountText`, `servingCount`, `servingUnitNames`, `MIN_SERVING_G` |
   | `Serving.productServing`, `productStart`, `gramsPer`, `amountText`, `amountGrams`, `switchUnit`, `typeAmount`, `lineNumber`, `unitChoices`, `unitNote`, `afterServingChange`, `productPortion`, `labelBackView`, `mlPerFlOz`, `gPerOz` | the same names, `ML_PER_FLOZ`, `G_PER_OZ` |
@@ -278,7 +278,11 @@ How the server treats the app's requests (the token, the version, `app_too_old`)
 | `signedOut` | No token, or the session ended | Sign-in |
 | `signedIn` | `user` is set | The tabs: Today, Weight and Settings |
 
-- "Update the app" (`updateNeeded`) is drawn over every state once any answer says `app_too_old`. It offers Sign out while a token is held, so the phone can be handed on.
+- "Update the app" (`updateNeeded`) is drawn over every state once any answer says `app_too_old`. While a token is held it offers Sign out, so the phone can be handed on, and "Delete my account" (`UpdateAppView`). A shipped version cannot be changed, so whatever a person on an old one must be able to do has to be on this screen before it ships.
+  - **It is Settings' own `DeleteAccountCard`, with one difference: after a launch the app does not know how the account signs in,** because GET /api/me is refused as too old like everything but leaving. With no account known (`user` nil) the card offers every way (`AccountDeletion.ways`): "Delete with my password…", "Delete with Apple…" and "Delete with Google…", each leading to the steps it has in Settings. A wrong choice is the server's 409, which says what the account has; nothing is deleted. When the version became too old while the app was open, the account is known and the card is as in Settings, until a 409 says it changed: the app cannot ask again, so it then offers every way.
+  - The app does not keep how the account signs in on the phone to save the choice: that would be one more thing kept, for the privacy policy to name, and it could be out of date.
+  - Signed out, the screen says so, or "Your account was deleted, with everything in it." after a deletion, since sign-in, which says it otherwise, is under this screen. Someone signed out of an app too old cannot sign in there, so cannot delete there ("The version, and an app too old" in `docs/accounts-and-sign-in.md`).
+  - Tested: `UpdateAppTests` (screenshots `update-app*`).
 - **With no token kept, launch sends one request: GET /api/config, from the sign-in screen,** to learn whether Sign in with Apple is on, whether the server sends email ("Forgot password?") and what making an account asks. A failure says nothing on sign-in and shows no Apple button, nor "Forgot password?"; signing in with a password needs no config, so `LaunchTests` runs with no server (its address is one nothing listens on). "Create a new account" says the failure, with "Try again", since it cannot show its form without a config. The sign-in screen asks again when the app comes back to the screen, if it had none, and "Create a new account" asks when it opens without one. Keep any other screen before sign-in free of requests.
 - **A failed check at launch never signs the person out.** A phone with no signal at launch would otherwise lose its sign-in. Only the 401, through `.sessionEnded`, does. The website drops to sign-in instead and keeps its cookie, which the app cannot copy: it would have to keep a token it is not using.
 - **`needs_consent`:** while it is true, every tab but Settings shows "Before you go on" (`Features/Consent/ConsentNeededView.swift`), as `render()` in `public/app.js` does. Settings stays open past it, with "Delete my account…". A new tab goes behind the same gate in `SignedInView` (`App/RootView.swift`).
@@ -319,7 +323,7 @@ A1 of #31: `viewAuth` and `viewForgot` in `public/app.js`, with their words.
 - **"Create a new account"** asks what the page asks, in its order: the name; "Password (8 or more characters)" (`.newPassword`, for Password AutoFill); "Email address (optional)" with the page's line under it, only while `/api/config` says `mail`; the invite code unless sign-up is open; "I am 18 or older."; the consent in `/api/config`'s own words and version (`ConsentForm`, as on "Before you go on"); the three policy links; and "Create account". Its busy screen says "Signing in…", as the page's does.
   - **What Safari would hold back is held back, in Safari's words** (`PasswordSignUpForm.hold`), as `NumberField` does for Weight: an empty `required` field gets the cursor and nothing said; a password under 8 code points, as the server counts (zod), "Use at least 8 characters" (Safari counts UTF-16 units, so it lets four emoji through, and the server refuses them in zod's words for developers; the app holds them back in WebKit's words instead); an address that is not one by the HTML standard's pattern, "Enter an email address". The words are WebKit's (`LocalizedStrings.cpp`), said in an `ErrorLine` under the field, where Safari shows its bubble, until something is typed or the button is pressed again, and the field is scrolled into view, which the cursor going to a field it is already in does not do. The server's last words above the button stay, as the page's do while Safari holds its form back. The server refuses a short password too, but in zod's words for developers. An address the pattern lets through and the server does not (no dot, as `pat@localhost`) gets the server's sentence.
   - The boxes are sent as they are, and an unticked one is refused in the server's words, as on "Finish signing up". A 409 asks for `/api/config` again: what is said is `ConsentForm.afterConflict` ("Sign in with Apple and deleting the account" below), a new wording shown with its box unticked.
-  - Made, the account is signed in as a sign-in signs one in. With an address given, Today then says where its link went, or that it could not be sent, in the page's words. That second sentence says to press "Send the link again" in Settings, a card the app's Settings does not have until C8 of #31.
+  - Made, the account is signed in as a sign-in signs one in. With an address given, Today then says where its link went, or that it could not be sent, in the page's words. That second sentence says to press "Send the link again" in Settings ("Settings: the email address").
   - No ad tag is sent: the app has no link to carry one.
 - **Apple's and Google's buttons show on both halves,** under the form (`providers`), each while `/api/config` has it on, Apple's first. On "Create a new account" a line under them says what the sign-up after them asks, in the page's words under Google's button, naming the buttons shown (`PasswordSignUpForm.providersNote`): "After you continue with Apple or Google, you will be asked for a name and the invite code, and to tick two boxes."
 - **"Forgot password?"** shows under "Sign in" only while `/api/config` says `mail`. Its screen is the page's: the address, "Email me a link", the server's answer, which is the same whether or not the address is on an account, then the page's sentence naming the address. The emailed link opens the website, where the new password is chosen; the app opens no emailed link yet.
@@ -339,8 +343,8 @@ Issue #51, step 2: the app's half of the routes under "Sign in with Apple" in `d
   - `Features/Auth/AppleStandIn.swift`: the Debug build's stand-in.
   - `Features/Auth/AppleButton.swift`: Apple's button.
   - `Features/Auth/AppleAPI.swift`: the two nonce routes.
-  - `Features/Settings/DeleteAccountCard.swift`: deleting the account.
-  - `Features/Settings/LicencesView.swift`: the licence of GS1's Barcode Syntax Dictionary, in a sheet from Settings' "Acknowledgements and licences". The text is `public/vendor/gs1-syntax-dictionary.LICENSE.txt`, added to the app as a resource by `project.yml` (one copy, the website's), as Apache-2.0 section 4(a) asks of an app carrying the derived table. Tested: `LicencesTests` (screenshots `licences*`).
+  - `Features/Settings/DeleteAccountCard.swift`: deleting the account, in Settings and on "Update the app" ("The app's frame").
+  - `Features/Settings/LicencesView.swift`: "Acknowledgements and licences", in a sheet from Settings and from the sign-in screen (`LicencesLink`, under the legal links, as on the website). It carries `public/licenses.html`'s "Food data" and "Barcode standards data" in the page's words and order (`test/ios-licence-resource.test.js` compares them, so change both together), less the sentence about the iPhone app. "Barcode reading software" is left out: the app ships none of those files and reads barcodes with Apple's frameworks. Under them, the licence of GS1's Barcode Syntax Dictionary, from `public/vendor/gs1-syntax-dictionary.LICENSE.txt`, added to the app as a resource by `project.yml` (one copy, the website's), as Apache-2.0 section 4(a) asks of an app carrying the derived table. A third-party library or file added to the app needs its notice here. Tested: `LicencesTests` (screenshots `licences*`).
   - `Features/Settings/RenameCard.swift` and `SettingsAPI.swift`: changing the account's name (#336).
   - In the core package: `Models/Apple.swift`, `AppleSignIn.swift` (the name, the form, the refusals, the way to delete), `AccountRename.swift` (#336) and `SHA256Hex.swift`, tested on Linux with the server's own answers (`AppleAnswers.swift`, `RenameAnswers.swift`).
 - **The button shows only when `/api/config` says `apple: true`,** which the server says once `APPLE_CLIENT_ID` is set. A server from before it says nothing, which reads as off.
@@ -511,7 +515,7 @@ A5 of #31: `viewCompose` and `sendToAi` in `public/app.js`, with their words, an
 - **The notices** (`LogFood.ai(for:)`), shown where the photo and words would be, with Numbers kept:
   - `ai_needs_email`: "The AI is not on for this account yet", worded from /api/config's `mail` and `google` (asked for only then), as `aiLockedNotice` is.
   - No use left (`left` 0, `shared_out` or `paused`): "No AI uses left for now" and the server's `out_text`, its `{date}` written from `renews_at` in the phone's time ("December 31 at 7:00 PM", as `localWhen`).
-  - The page's "Go to Settings" is left out: the app's Settings has no email address or Google account yet.
+  - The page's "Go to Settings" button is not here yet; the address and the Google account are added under the Settings tab.
   - The line under both is the website's, "Meanwhile you can log by barcode, by typing the numbers, or by logging a past meal again." (`LogFood.meanwhile`).
 - **Numbers** opens the editor on `MealDraft.numbers(day:slot:note:)`: "New meal", one blank food, the words as its note, no photo.
 - **The day the meal will be saved to is said whenever it is not the phone's today:** "Saving to Monday, December 7" at the top of the Log screen and of a new meal's editor (`LogFood.dayToName`, the date written by the app; `SavingToDay`). The phone's today is looked at again each time the app comes to the front.
@@ -755,6 +759,20 @@ A9 of #31: the goal card of `viewSettings` in `public/app.js`, with its words. "
 - Tested: `GoalTests.testANumberChosen` (screenshots `settings-goal-fixed`, `settings-goal-too-small`, `settings-goal-saved`, `today-goal-changed`), `testAPlanFromNothing` (`settings-goal-plan-empty`, `settings-goal-birth-date`, `settings-goal-suggestions`, `settings-goal-plan-saved`), `testAGoalDayThenANumberAgain` (`settings-goal-plan`, `settings-goal-by-date`, `settings-goal-too-fast`, `settings-goal-by-date-saved`, `settings-goal-plan-ended`), `testSetAGoalWeightOpensSettingsAtIt` (`weight-road-set-goal-weight`, `settings-goal-weight-asked`).
 
 **Only on a phone:** the wheels' and the calendar's feel; the menus with VoiceOver; the card at the accessibility text sizes, where its rows stack; the decimal pad's comma in the inches and the goal weight in a region that writes decimals with one; the Done over the number pad coming and going as the cursor moves between a goal field and the name or the password with the keyboard up.
+
+## Settings: the email address
+
+C8: `emailCard` in `public/app.js`, with its words, after "Signing in" as on the page, for an account with a password. The routes are in `server/email-routes.js`; the rules are in `docs/accounts-and-sign-in.md`. The link in the email opens the website, which confirms the address there.
+
+- **Where it is:** `EmailAddress.swift` in the core package (the form's holds, the bodies, the words and the refusals; `EmailAddressTests.swift`), `Features/Settings/EmailCard.swift` (the card and `EmailCardLoader`) and `SettingsAPI.swift`.
+- **The form** is held as Safari holds the page's: an empty field takes the cursor, and a value that is not an address says "Enter an email address". "Remove the address" sends whatever is in the password field, as the page's button does. A refusal is the server's sentence, with what was typed kept and what the card said before left, as on the page.
+- **A 409 also asks for the account again** (GET /api/me): the address has been confirmed or changed elsewhere since the app looked. The page does not; its account is as fresh as its last load.
+- **While an address is not confirmed, the app asks GET /api/me** when Settings is selected, and when the app comes back to the front with Settings shown. Why: the link is opened in the browser, which tells the app nothing, and the app keeps the account for days. The answer is dropped if the account changed while it was out. Once it says confirmed, the card's "on its way" note goes.
+- **GET /api/config is asked only for an account with an address, or one the AI is refused** (`EmailAddressCard.needsConfig`), and only its `mail` and `google` are used. Where it differs from the page, on purpose (decided by Claude, C8; Josh may overturn): on a server that cannot send email, an account with no address still shows the card, and "Add the address" is answered with the server's "Email is not set up on this server yet, so no email can be sent." The page hides the card. The live server sends email.
+- **Accessibility identifiers, for the UI tests:** `email-status`, `email-address`, `email-password`.
+- Tested: `EmailCardTests`, on `Fixtures/email-answers` (screenshots `settings-email-*`).
+
+**Only on a phone:** the link opened from the Mail app and the card showing it confirmed on return; Password AutoFill on the two fields.
 
 ## Settings: the protein goal, AI use, feedback and Sign out everywhere
 
@@ -1142,6 +1160,28 @@ Prices, read 2026-12-07 from each vendor's own page:
 
   Either can be weighed again for the TestFlight workflow if macOS minutes become the cost that matters.
 
+## The privacy manifest
+
+`ios/SnapAndLog/PrivacyInfo.xcprivacy`. XcodeGen 2.49.0 puts a file whose extension it does not know among the target's resources (`getDefaultBuildPhase` in its `SourceGenerator.swift`), so it lands at the root of `SnapAndLog.app`, where Apple's "Adding a privacy manifest to your app or third-party SDK" wants it. `ios.yml` checks the built app has it, as the source has it; `testflight.yml` checks the archive has it. Apple's pages below were read on 2026-12-22.
+
+- **Required reason API:** `UserDefaults` only, reason `CA92.1` (information only the app itself can reach): the unit last chosen for weighing food, and the sign-out mark. The app and SnapLogCore call nothing in Apple's other four categories (file timestamps, system boot time, disk space, active keyboards), and there is no third-party package. **A new call to one adds its category and reason here** ("Describing use of required reason API").
+- **Tracking:** no, and no tracking domains. The app has no ads, no analytics SDK and no third-party code.
+- **Collected data,** each linked to the person, not used for tracking, for app functionality only. It must agree with the App Privacy answers in App Store Connect and with `docs/legal/privacy-policy.md`: a change to what the app sends changes all three.
+
+  | Type (`NSPrivacyCollectedDataType...`) | What it stands for |
+  | --- | --- |
+  | `Name` | the first name Apple or Google gives at sign-up, offered as the account name |
+  | `EmailAddress` | the optional address, and the one Apple or Google gives |
+  | `UserID` | the account name and number, and Apple's or Google's number for the account |
+  | `Health` | meals and their nutrition, weigh-ins, goals, sex, birth date, height, sizes |
+  | `Fitness` | the activity level ("Little or no exercise" and the rest) in the calorie plan |
+  | `PhotosorVideos` | meal photos |
+  | `OtherUserContent` | meal names and notes, typed food names, special dates, feedback |
+  | `SearchHistory` | the recent food lookups the server keeps |
+  | `OtherUsageData` | the server's records of use: AI requests and their times, when something was last saved |
+
+- **Not declared:** device ID, location and diagnostics (the app sends none; an internet address is held only in memory, and Apple's TestFlight crash logs are Apple's own collection), purchases and payment details (there are none), and the ad tag (only the website records it).
+
 ## TestFlight: `.github/workflows/testflight.yml`
 
 It signs the app for the App Store and uploads it to App Store Connect, where it becomes a TestFlight build (#280). It first uploaded a build on 2026-12-08 ("The first upload" below).
@@ -1218,7 +1258,8 @@ gh variable list --env testflight
 
 - **Build number:** `github.run_number`, given as `CURRENT_PROJECT_VERSION`, which Apple's build settings reference says sets `CFBundleVersion` and "must be a integer or floating point number". `project.yml` keeps "1" for the simulator builds.
 - Apple's TN2420 "Version Numbers and Build Numbers": "For iOS apps, build numbers must be unique within each release train" and must be "in ascending sequential order". A run number only goes up.
-- **Version:** `MARKETING_VERSION` "0.1.0" in `project.yml`. Once a version is approved for the App Store, its train closes and takes no more builds: raise `MARKETING_VERSION` then.
+- **Version:** `MARKETING_VERSION` "1.0.0" in `project.yml`, the first App Store version (it was "0.1.0" for the TestFlight builds made before this repository). Once a version is approved for the App Store, its train closes and takes no more builds: raise `MARKETING_VERSION` then.
+- **The run number restarts at 1 in a new repository, so a new version has to come with it:** version 0.1.0 already has builds 2, 3, 7 and 8. TN2420: "For iOS apps, build numbers must be unique within each release train, but they do not need to be unique across different release trains", so 1.0.0 takes any build number. Moving the repository, or renaming the workflow file, starts the numbers again: raise the version then too.
 
 ### Getting it onto an iPhone
 

@@ -112,7 +112,7 @@ public enum AppleSignUpRefusal: Equatable, Sendable {
     }
 }
 
-/// Deleting the account from Settings.
+/// Deleting the account, from Settings or from "Update the app".
 public enum AccountDeletion {
     /// How the account confirms it is its owner.
     public enum Way: Equatable, Sendable {
@@ -137,7 +137,31 @@ public enum AccountDeletion {
         return .google
     }
 
-    /// What Settings says when deleting was refused.
+    /// The ways the card offers. One when the account is known. Every one an account can have when it is
+    /// not (`user` is nil), as on "Update the app" after a launch: the server refuses an app too old
+    /// everything but leaving, GET /api/me included, so the app cannot learn how the account signs in.
+    /// The person chooses, and the server's refusal of a wrong choice names the right one or says what
+    /// the account has not got.
+    public static func ways(for user: User?) -> [Way] {
+        guard let user else { return [.password, .apple, .google] }
+        return [way(for: user)]
+    }
+
+    /// Above the buttons when there is more than one way. The server takes Apple or Google only from an
+    /// account with no password.
+    public static let chooseAWay = "Confirm that it is you. If your account has a password, use that. If it has none, use Apple or Google, whichever you sign in with."
+
+    /// A way's button when it is one of several.
+    public static func choice(_ way: Way) -> String {
+        switch way {
+        case .password: "Delete with my password…"
+        case .apple: "Delete with Apple…"
+        case .google: "Delete with Google…"
+        case .admin: "Delete my account…"
+        }
+    }
+
+    /// What the card says when deleting was refused.
     public enum Refusal: Equatable, Sendable {
         /// Show the server's words under the button; the account is as it was.
         case show(String)

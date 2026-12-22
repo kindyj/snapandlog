@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "body": {"error":"Email cannot be delivered to nomail.example, so the link would never arrive. Check the address for a typo."}
+}

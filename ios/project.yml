@@ -77,9 +77,9 @@ targets:
         - SnapAndLogUITests
         - SnapAndLogTests
   # Unit tests of the app target's code that needs Apple's frameworks (PhotoShrink and PhotoLoader, F5;
-  # AppModel and the photos at launch, A5; NewPassword's content type). It compiles the files it tests
+  # AppModel and the photos at launch, A5; Settings' downloads, C9; NewPassword's content type). It compiles the files it tests
   # itself and links SnapLogCore, so it runs with no app to host it. It has no default actor isolation,
-  # so a file it compiles says its own (AppModel and NewPassword are marked @MainActor).
+  # so a file it compiles says its own (AppModel, AccountDownloads and NewPassword are marked @MainActor).
   SnapAndLogTests:
     type: bundle.unit-test
     platform: iOS
@@ -89,6 +89,7 @@ targets:
       - SnapAndLog/Networking/PhotoLoader.swift
       - SnapAndLog/Shared/PhotoTestImage.swift
       - SnapAndLog/App/AppModel.swift
+      - SnapAndLog/Features/Settings/AccountDownloads.swift
       - SnapAndLog/Features/Auth/NewPassword.swift
     dependencies:
       - package: SnapLogCore

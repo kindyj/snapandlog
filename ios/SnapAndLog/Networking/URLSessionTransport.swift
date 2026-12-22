@@ -36,6 +36,26 @@ nonisolated struct URLSessionTransport: HTTPTransport {
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         return (data, http)
     }
+
+    /// A download task, which writes the body to a file of URLSession's as it comes; the file is then
+    /// moved to `file`, on the same disk, so no second copy of it is ever made.
+    func download(_ request: URLRequest, to file: URL) async throws -> HTTPURLResponse {
+        let written: URL
+        let response: URLResponse
+        do {
+            (written, response) = try await session.download(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        }
+        do {
+            guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            try FileManager.default.moveItem(at: written, to: file)
+            return http
+        } catch {
+            try? FileManager.default.removeItem(at: written)
+            throw error
+        }
+    }
 }
 
 /// Refuses every redirect, so the 3xx itself is the answer, its body included (Apple's reference for

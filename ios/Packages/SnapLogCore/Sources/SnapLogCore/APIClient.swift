@@ -9,6 +9,17 @@ public protocol HTTPTransport: Sendable {
     /// 3xx is the answer. Throws only when there is no answer: no connection or a timeout, or
     /// `CancellationError` when the task was cancelled.
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+    /// Sends the request and writes the answer's body, whatever its status, to a new file at `file`,
+    /// holding no more of it in memory than a piece at a time. Redirects and errors are as for `send`; an
+    /// error may also say that the file could not be written.
+    func download(_ request: URLRequest, to file: URL) async throws -> HTTPURLResponse
+}
+
+extension HTTPTransport {
+    /// For a stand-in whose tests download nothing.
+    public func download(_ request: URLRequest, to file: URL) async throws -> HTTPURLResponse {
+        throw URLError(.unsupportedURL)
+    }
 }
 
 /// Where the session's token is kept between launches: the Keychain in the app (`KeychainTokenStore`).
@@ -109,6 +120,47 @@ public actor APIClient {
     /// a meal's photo (`PhotoLoader`). A failure is read and thrown as `send(_:as:)` does.
     public func sendForBody(_ request: APIRequest) async throws -> Data {
         try await exchange(request).0
+    }
+
+    /// Sends the request and keeps the body of a success in a new file at `file`, for an answer too big to
+    /// hold in memory: the downloads of Settings (`AccountDownload`). Gives back the name the server gives the
+    /// file. A failure is read and thrown as `send(_:as:)` does, with `DownloadFailure.notWritten` when the
+    /// phone could not write the file, and leaves nothing at `file`.
+    ///
+    /// Only an answer that names its file (`AccountDownload.fileName`) is one: a success without a name is
+    /// something in between answering for the server, such as a Wi-Fi sign-in page.
+    public func download(_ request: APIRequest, to file: URL) async throws -> String {
+        var kept = false
+        defer {
+            if !kept { try? FileManager.default.removeItem(at: file) }
+        }
+        let sent = token
+        let sentAt = epoch
+        let response: HTTPURLResponse
+        do {
+            response = try await transport.download(request.urlRequest(baseURL: baseURL, appVersion: appVersion, token: sent), to: file)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error where DownloadFailure.isAboutTheFile(error) {
+            throw DownloadFailure.notWritten
+        } catch {
+            throw APIError.noConnection
+        }
+        let isFile = (200..<300).contains(response.statusCode)
+        let name = isFile ? AccountDownload.fileName(response.value(forHTTPHeaderField: "Content-Disposition")) : nil
+        // A refusal is a line of JSON; a file is not read here at all.
+        let body = name == nil ? Self.start(of: file) : Data()
+        try await check(body, response, to: request, sent: sent, sentAt: sentAt)
+        guard let name else { throw APIError.unreadable(status: response.statusCode) }
+        kept = true
+        return name
+    }
+
+    /// The first 64 KB of a file, more than any refusal of the server's.
+    private static func start(of file: URL) -> Data {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return Data() }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 64 << 10)) ?? Data()
     }
 
     /// GET /api/config: what the sign-in screen needs.
@@ -258,6 +310,13 @@ public actor APIClient {
         let sent = token
         let sentAt = epoch
         let (data, response) = try await transfer(request, token: sent)
+        try await check(data, response, to: request, sent: sent, sentAt: sentAt)
+        return (data, response.statusCode)
+    }
+
+    /// Reads the answer to a request sent with the token `sent` when the epoch was `sentAt`: tells the app
+    /// what it means for the whole app, and throws unless it is a success to keep.
+    private func check(_ data: Data, _ response: HTTPURLResponse, to request: APIRequest, sent: String?, sentAt: Int) async throws {
         // Sent with a token the client has let go of since: not an answer for the session held now.
         // A request sent with no token holds nothing of an account, and is never thrown away.
         func forgotten() -> Bool { sent != nil && epoch != sentAt }
@@ -287,7 +346,6 @@ public actor APIClient {
             if forgotten() { throw StaleAnswer() }
         }
         if let failure { throw failure }
-        return (data, response.statusCode)
     }
 
     /// Signing in: sends the request with the token held, if any (the server ends that session when it

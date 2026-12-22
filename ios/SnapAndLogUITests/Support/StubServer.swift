@@ -287,6 +287,8 @@ struct StubAnswer: Sendable {
     /// How long the stand-in waits before it sends the answer, in seconds (`delayed(by:)`). The request
     /// is recorded when it comes, so `requests` has it while its answer waits.
     var delay: TimeInterval = 0
+    /// What the answer waits for instead, when the test lets it go itself (`held(by:)`).
+    var hold: StubHold?
 
     init(status: Int = 200, headers: [String: String] = [:], body: Data = Data()) {
         self.status = status
@@ -299,6 +301,14 @@ struct StubAnswer: Sendable {
     func delayed(by seconds: TimeInterval) -> StubAnswer {
         var later = self
         later.delay = seconds
+        return later
+    }
+
+    /// The same answer, sent only once the test calls `hold.release()`: for a test that does something
+    /// while the request is out, which on a slow runner can outlast any delay.
+    func held(by hold: StubHold) -> StubAnswer {
+        var later = self
+        later.hold = hold
         return later
     }
 
@@ -326,6 +336,33 @@ struct StubAnswer: Sendable {
         }
         head += "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         return Data(head.utf8) + body
+    }
+}
+
+/// Holds the answers given to it (`StubAnswer.held(by:)`) until the test releases them. Once released it
+/// holds nothing: a request that comes later is answered at once.
+final class StubHold: @unchecked Sendable {
+    private let lock = NSLock()
+    private var released = false
+    private var waiting: [@Sendable () -> Void] = []
+
+    /// Lets go of every answer held. Safe to call more than once.
+    func release() {
+        let ready = lock.withLock {
+            released = true
+            defer { waiting = [] }
+            return waiting
+        }
+        for action in ready { action() }
+    }
+
+    /// Runs `action` once, when released, or now if it has been.
+    func whenReleased(_ action: @escaping @Sendable () -> Void) {
+        let now = lock.withLock {
+            if !released { waiting.append(action) }
+            return released
+        }
+        if now { action() }
     }
 }
 
@@ -590,7 +627,9 @@ private final class StubConnection: @unchecked Sendable {
             switch HTTPRequestParser.parse(buffer) {
             case .complete(let request):
                 let answer = server?.respond(to: request) ?? .text("The stand-in server has stopped", status: 503)
-                if answer.delay > 0, let queue {
+                if let hold = answer.hold, let queue {
+                    hold.whenReleased { queue.async { self.send(answer, to: request) } }
+                } else if answer.delay > 0, let queue {
                     queue.asyncAfter(deadline: .now() + answer.delay) { [self] in send(answer, to: request) }
                 } else {
                     send(answer, to: request)

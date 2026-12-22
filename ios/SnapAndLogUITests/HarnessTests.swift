@@ -1,3 +1,4 @@
+import os
 import XCTest
 
 /// The stand-in server and ScreenshotTestCase (docs/ios.md, "Writing a UI test with canned answers"),
@@ -69,6 +70,22 @@ final class HarnessTests: ScreenshotTestCase {
 
         XCTAssertEqual(server.requests.map(\.target), ["/api/me", "/api/me", "/api/me", "/api/me?again=1", "/api/config?again=1", "/api/config"])
         XCTAssertEqual(server.failures, [])
+    }
+
+    func testAHeldAnswerWaitsForItsRelease() {
+        let hold = StubHold()
+        let sent = OSAllocatedUnfairLock(initialState: [String]())
+        hold.whenReleased { sent.withLock { $0.append("first") } }
+        hold.whenReleased { sent.withLock { $0.append("second") } }
+        XCTAssertEqual(sent.withLock { $0 }, [])
+
+        hold.release()
+        XCTAssertEqual(sent.withLock { $0 }, ["first", "second"])
+
+        // Released, it holds nothing more, and a second release sends nothing again.
+        hold.whenReleased { sent.withLock { $0.append("later") } }
+        hold.release()
+        XCTAssertEqual(sent.withLock { $0 }, ["first", "second", "later"])
     }
 
     func testRequestWithNoAnswerIsA500NamingTheFile() throws {

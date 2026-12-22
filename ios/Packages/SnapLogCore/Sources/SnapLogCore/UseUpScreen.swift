@@ -1,7 +1,7 @@
 /// The state and words of "Use up what's left" around the split (UseUp.swift): `viewFinish` and the pins
 /// block of public/app.js (`useUpAnswer`, `useUpSettle`, `useUpType`, `useUpLeave`, `useUpKeep`,
-/// `useUpSlide`, `useUpSliderAt`), and what `refresh` and Add work out from the one answer. The lookup, the
-/// recent lookups, the barcode and the label that fill the screen are not here (C2b of #31).
+/// `useUpSlide`, `useUpSliderAt`), and what `refresh` and Add work out from the one answer. The food they
+/// start from, looked up, scanned or typed in from a label, and the rest of the screen are `UseUpDraft`'s.
 extension UseUp {
     /// The screen's title.
     public static let title = "Use up what's left"

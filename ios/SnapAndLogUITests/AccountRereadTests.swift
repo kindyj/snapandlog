@@ -107,7 +107,10 @@ final class AccountRereadTests: ScreenshotTestCase {
         let line = app.staticTexts["plan-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 30), "no line about the plan to begin with")
 
-        app.tabBars.buttons["Settings"].tap()
+        // Just after a launch the tab bar can be there and not yet laid out, and a tap on it is then lost.
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(waitFor { settings.isHittable }, "the tab bar cannot be tapped")
+        settings.tap()
         let save = app.buttons["Save goal"]
         reach(save, app)
         save.tap()

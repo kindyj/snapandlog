@@ -267,10 +267,10 @@ private func jar(
     d.gone(4)
     #expect(d.lookups.shown.map(\.id) == [5, 6, 3, 2, 1])
     // One in, the oldest out, at the most the server keeps.
-    let two = LookupsAnswer(lookups: Array(d.lookups.shown.prefix(2)), max: 2)
-    _ = d.lookups.loaded(two, asked: d.lookups.changes)
+    let five = try listed(ServerAnswers.lookupsFive.replacingOccurrences(of: #""max":30"#, with: #""max":5"#))
+    _ = d.lookups.loaded(five, asked: d.lookups.changes)
     _ = d.show(try lookup(ServerAnswers.lookupThree))
-    #expect(d.lookups.shown.map(\.id) == [7, 5])
+    #expect(d.lookups.shown.map(\.id) == [7, 5, 4, 3, 2])
 }
 
 @Test func theListsNotes() throws {

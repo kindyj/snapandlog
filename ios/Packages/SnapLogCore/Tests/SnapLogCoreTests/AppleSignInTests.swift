@@ -169,6 +169,16 @@ private func failure(_ status: Int, _ body: String) -> APIError {
     #expect(AccountDeletion.way(for: try decode(UserAnswer.self, googleOnly).user) == .google)
 }
 
+@Test func anAccountTheAppCannotAskAboutIsOfferedEveryWay() throws {
+    // "Update the app" after a launch: GET /api/me was refused as too old.
+    #expect(AccountDeletion.ways(for: nil) == [.password, .apple, .google])
+    #expect(AccountDeletion.ways(for: nil).map(AccountDeletion.choice) ==
+        ["Delete with my password…", "Delete with Apple…", "Delete with Google…"])
+    // Known: the one way the server takes.
+    #expect(AccountDeletion.ways(for: try decode(UserAnswer.self, ServerAnswers.meAppleOnly).user) == [.apple])
+    #expect(AccountDeletion.ways(for: try decode(UserAnswer.self, ServerAnswers.me).user) == [.password])
+}
+
 @Test func eachDeletionRefusalLeadsWhereItShould() {
     #expect(AccountDeletion.refusal(for: failure(403, ServerAnswers.deleteWrongAccount)) ==
         .show("That is not the Apple account linked to this one. Nothing was deleted."))

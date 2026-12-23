@@ -185,7 +185,7 @@ The rules are Josh's, on #65; what #65 did not say was chosen as the smallest sa
   - Its subject is "Your early-adopter seat on Snap and Log is about to end"; it says the holder holds an early-adopter seat of 10 free AI uses a day, that the seat ends on a given day unless a meal or a weight is saved, and the 3 a month after it.
   - The full outbox is `LIMITS.mailOutbox` (200 emails waiting).
   - It is not sent once the seat has lapsed, though the seat tick has not yet marked it. It names no one and carries no token.
-  - Not sent to a holder with no confirmed address, such as one with only Google: Google gives an address, but it was never confirmed by this app's link. Josh, 2026-12-07, #278: "The in-app notice is enough".
+  - Not sent to a holder with no confirmed address, such as one with only Google, whose address the app does not keep. Josh, 2026-12-07, #278: "The in-app notice is enough".
 - **Before deploying.** The workspace's Anthropic spend limit must be above the free budget plus what seats can spend. See "Settings and the API key" in `docs/hosting.md`.
 - **A rollback after the launch** to code from before the program (left as it is; a question for Josh on PR #279): the old code opens the database and works, but the program is off while it runs.
   - Every account has the daily cap of 20 and no budget.

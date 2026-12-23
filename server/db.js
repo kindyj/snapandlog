@@ -698,7 +698,8 @@ function keepOffApart(db, log = console.log) {
  * The app keeps no Google address: every linked Google account's identities.email,
  * and every half-finished Google sign-up's pending_signups.email, is blanked to ''. In one transaction;
  * a later start finds nothing to blank, unless the code before this wrote one during a deploy's
- * overlap. secure_delete (above) overwrites the old text in the file. Apple's rows are left as they are.
+ * overlap. Apple's rows are left as they are. Run before keepBirthYears: when that writes the file over,
+ * the addresses are already out of the rows it copies.
  */
 function forgetGoogleEmails(db, log = console.log) {
   db.exec("BEGIN");

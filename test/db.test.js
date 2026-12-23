@@ -351,6 +351,28 @@ for (const journalMode of ["WAL", "DELETE"]) {
   });
 }
 
+test("one start of a database from before both takes out the Google addresses, then the birth dates, and the next start changes nothing", () => {
+  const file = newFile();
+  const old = withBirthDates(file, DATES);
+  old.exec(`INSERT INTO identities (provider, subject, user_id, email) VALUES ('google', 'g-ann', 1, 'ann@gmail.example'), ('apple', 'a-bo', 2, 'bo@apple.example')`);
+  old.close();
+  let db;
+  const said = quietly(() => (db = openDb(file, "DELETE")));
+  // The file is written over last, once both are out of the rows.
+  assert.deepEqual(said.slice(0, 2), ["Google addresses no longer kept: blanked on 1 linked accounts and 0 half-finished sign-ups.", "Kept only the year of 3 birth dates."]);
+  assert.match(said[2], /^Wrote the database file over \(VACUUM\)/);
+  assert.equal(said.length, 3, said.join("\n"));
+  const state = () => [birthYears(db), db.prepare("SELECT provider, subject, user_id, email FROM identities ORDER BY user_id").all().map((r) => ({ ...r }))];
+  const after = [YEARS, [{ provider: "google", subject: "g-ann", user_id: 1, email: "" }, { provider: "apple", subject: "a-bo", user_id: 2, email: "bo@apple.example" }]];
+  assert.deepEqual(state(), after);
+  assert.ok(!columnsOf(db).includes("birth_date"));
+  db.close();
+  assert.ok(!fs.readFileSync(file, "latin1").includes("ann@gmail.example"));
+  assert.deepEqual(quietly(() => (db = openDb(file, "DELETE"))), []);
+  assert.deepEqual(state(), after);
+  db.close();
+});
+
 test("no birth date is left anywhere in the database file, whatever a page kept of one", () => {
   // Enough accounts, of enough lengths, that SQLite splits pages; the date's own bytes are looked for.
   const dates = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => ["n".repeat(1 + (i % 40)) + i, `19${50 + (i % 49)}-0${1 + (i % 9)}-${10 + (i % 19)}`]));

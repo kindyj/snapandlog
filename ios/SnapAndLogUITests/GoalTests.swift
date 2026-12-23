@@ -126,14 +126,20 @@ final class GoalTests: ScreenshotTestCase {
         pause(1)
         snap("settings-goal-birth-year")
         XCTAssertTrue(asked, "an empty birth year did not take the cursor")
+        // Its label, above it, is in view too: what scrolls past the page's top, about 62 points down, is covered.
+        XCTAssertGreaterThan(birthYear.frame.minY, 90, "the birth year's label is off the top of the page")
 
         // A year still to come: Safari's words.
         let thisYear = try XCTUnwrap(Int(today.prefix(4)))
         birthYear.typeText(String(thisYear + 1))
         save(app)
-        let refused = app.staticTexts["Value must be less than or equal to \(thisYear)"].waitForExistence(timeout: 5)
+        let why = app.staticTexts["Value must be less than or equal to \(thisYear)"]
+        let refused = why.waitForExistence(timeout: 5) && waitFor(timeout: 5) { birthYear.holdsTheCursor }
+        pause(1)
         snap("settings-goal-birth-year-to-come")
         XCTAssertTrue(refused, "a birth year still to come was not refused")
+        XCTAssertGreaterThan(birthYear.frame.minY, 90, "the birth year's label is off the top of the page")
+        XCTAssertLessThan(why.frame.maxY, app.keyboards.firstMatch.frame.minY, "why it was refused is under the keyboard")
         XCTAssertTrue(server.requests("PUT", "/api/plan").isEmpty, "a plan with no birth year was sent")
         replace(in: birthYear, with: "1990", app)
 

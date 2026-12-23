@@ -100,16 +100,19 @@ struct GoalCard: View {
                 numberField(GoalForm.birthYearLabel, text: $form.birthYear, field: .birthYear, id: "goal-birth-year", keyboard: .numberPad)
             }
             .frame(maxWidth: .infinity)
+            .id(GoalForm.Field.birthYear)
         }
         row {
             LabelledField(label: GoalForm.feetLabel) {
                 numberField(GoalForm.feetLabel, text: $form.feet, field: .feet, id: "goal-feet", keyboard: .numberPad)
             }
             .frame(maxWidth: .infinity)
+            .id(GoalForm.Field.feet)
             LabelledField(label: GoalForm.inchesLabel) {
                 numberField(GoalForm.inchesLabel, text: $form.inches, field: .inches, id: "goal-inches", keyboard: .decimalPad)
             }
             .frame(maxWidth: .infinity)
+            .id(GoalForm.Field.inches)
         }
         LabelledField(label: GoalForm.activityLabel) {
             menu(GoalForm.activityLabel, id: "goal-activity", selection: Binding(get: { form.shownActivity }, set: { form.activity = $0 })) {
@@ -315,10 +318,13 @@ struct GoalCard: View {
     private static let typed: Set<GoalForm.Field> = [.calorieGoal, .birthYear, .feet, .inches, .goalWeight]
 
     /// Takes the person to a field, as a browser does to the first it refuses: into view, then the cursor
-    /// in a typed one, or a day's calendar open.
+    /// in a typed one, or a day's calendar open. A typed one goes near the top, its label with it: the
+    /// cursor alone brings only the line of text into view, its label left under the top of the page, and
+    /// what is wrong with it is said above Save, which the keyboard would cover were it any lower.
     private func take(_ field: GoalForm.Field) {
         if Self.typed.contains(field) {
             picking = nil
+            scroller.scrollTo(field, anchor: UnitPoint(x: 0.5, y: 0.05))
             focus.wrappedValue = field
         } else {
             focus.wrappedValue = nil

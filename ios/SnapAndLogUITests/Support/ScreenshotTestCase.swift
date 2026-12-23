@@ -187,6 +187,15 @@ class ScreenshotTestCase: XCTestCase {
         XCTAssertTrue(clear(), "\(element) could not be scrolled to", file: file, line: line)
     }
 
+    /// To the home screen and back, as to the browser.
+    @MainActor
+    func awayAndBack(_ app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(waitFor { [.runningBackground, .runningBackgroundSuspended].contains(app.state) }, "the app did not go to the background")
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    }
+
     /// A request's JSON body, as an object.
     func body(_ request: RecordedRequest?) -> [String: Any] {
         guard let request, let object = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] else {

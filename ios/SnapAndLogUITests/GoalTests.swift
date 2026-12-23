@@ -105,6 +105,9 @@ final class GoalTests: ScreenshotTestCase {
             + "It follows your 7-day average weight, so log your weight on the Weight tab. For adults only."
         // By its label: a query by text longer than 128 characters throws.
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", intro)).firstMatch.exists)
+        let doctor = "This is not medical advice: talk to a doctor or dietitian before you change how you eat, above all if you are pregnant or breastfeeding, "
+            + "have or have had an eating disorder, have diabetes or another condition that food affects, or take a medicine that diet affects."
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", doctor)).firstMatch.exists, "the line to ask a doctor is not shown")
         XCTAssertEqual(app.textFields["goal-weight"].label, "Goal weight (lb, optional)")
         XCTAssertEqual(app.buttons["goal-birth-date"].value as? String, "Choose a day")
         XCTAssertEqual(app.buttons["goal-start-day"].value as? String, Self.written(today))

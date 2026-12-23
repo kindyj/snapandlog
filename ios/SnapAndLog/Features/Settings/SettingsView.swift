@@ -5,8 +5,8 @@ import SwiftUI
 /// (`GoalCard`), the protein goal (`ProteinGoalCard`), the AI estimates this month (`AIUseCard`), changing
 /// the account's name (`RenameCard`), Signing in (`SigningInCard`), the email address (`EmailCard`),
 /// downloading the account's data and photos (`DownloadsCard`), signing out, signing out everywhere
-/// (`SignOutEverywhereCard`), feedback (`FeedbackCard`), deleting the account (`DeleteAccountCard`), the
-/// policies, the acknowledgements and the GS1 licence (`LicencesView`, from the button above the version),
+/// (`SignOutEverywhereCard`), feedback (`FeedbackCard`), the support address (`SupportCard`), deleting the
+/// account (`DeleteAccountCard`), the policies, the acknowledgements and the GS1 licence (`LicencesView`, from the button above the version),
 /// and the app's version. The rest of the website's Settings comes in later units of #31.
 ///
 /// Selecting the tab starts every card again from the account, nothing said, as the page's
@@ -86,6 +86,7 @@ struct SettingsView: View {
                             .id(starts)
                         FeedbackCard(busy: $busy, focus: $cardFocus)
                             .id(starts)
+                        SupportCard()
                         // Set apart from what is above it, as on the website.
                         DeleteAccountCard(user: user, busy: $busy)
                             .id(starts)

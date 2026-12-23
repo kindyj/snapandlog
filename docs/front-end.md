@@ -138,7 +138,7 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
   - The same test fails while a `{{TOKEN}}` or a `[JOSH:` note is left in a Markdown file or a page, and the script exits 1 then. No deploy step checks this; the deploy relies on CI being green on main.
 - `STATIC_PAGES` in `server/front-end-routes.js` serves them, with `licenses.html`, under their own policy, `default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'`, before `express.static`. Another spelling (a trailing slash, `.html`, capitals, a percent-encoded letter) is redirected (308) to the one address, so none reaches `express.static` and its deny-all policy.
 - They load `/style.css` (the bare address, so `no-cache`; see "Versioned files" above), `/legal.css` and `/icon.svg`, and nothing else: no script, so a link is the only thing that moves.
-- `public/legal.css` makes them dark always, with the dark palette of `style.css`. The website itself still follows the phone's setting (#226 is to make it dark by default with a light choice); a page with no script cannot read a choice made in the app, and Josh's decision is dark by default.
+- They are always dark, as `licenses.html` is: `style.css` is dark unless a script says otherwise, and a page with no script cannot read the choice made in Settings ("Dark by default" below).
 - Below 640 px a table becomes one card per row, each cell headed by its column's name (`data-label`, written by the script), because the retention and sharing tables are too wide for a phone.
 - Linked, each policy on its own link (`legalLinks` in `public/app.js`), from the sign-in screen, both sign-up screens (with a password and with Google), "Before you go on" and Settings; they open in a new tab, so a half-filled form is kept. The consent box's words do not link to the health policy yet: that needs a new `HEALTH_CONSENT` version.
 - **The support page** is `/support`, made from `docs/support.md` by the same script, held to it by the same test and served the same way. App Store Connect needs a support address that leads to contact information.
@@ -148,6 +148,16 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
   - `legalLinks` links to it wherever it links to the policies.
 - Each of the four pages links to the other three at its foot. The iPhone app links to the three legal pages on its sign-in screen, "Finish signing up" and Settings (`LegalLinks`, `docs/ios.md`).
 - Seen in headless Chromium against a local server (2026-12-08), at 390x844 and 1280x900: the pages styled, no console message, the table as cards on the phone and as a table on the desktop, and the links on the sign-in screen. Not seen: Safari, an iPhone, a screen reader.
+
+## Dark by default, with Light a choice (kindyj/snapandlog#90)
+
+- Josh's rule (2026-12-02): dark by default, even on a device set to light, with light a choice in Settings, and no white flash on opening. So no colour in `style.css` follows `prefers-color-scheme`.
+- `:root` in `style.css` is the dark set and `:root[data-appearance="light"]` the light one. A new colour gets a value in both, and in the iPhone app's `Theme.swift`; `test/appearance.test.js` fails otherwise, and when words fall under 4.5 to 1 in either look.
+- `app.js` sets the attribute as the first thing it does (`showAppearance(savedAppearance())`), from `localStorage` (`appearance`). The card is `appearanceCard`, after the AI card. The choice is the device's: never sent to the server, not in the data export, and kept when an account signs out. The privacy policy's table of browser storage lists it.
+- **No white flash:** every page has `<meta name="color-scheme" content="dark">`, for the moment before the stylesheet comes, and the manifest's `background_color`, the installed app's opening screen, is the dark page colour.
+- **Someone who chose Light sees the empty page dark until `app.js` runs,** since nothing before it can read the choice: the policy allows no inline script. The rule forbids a white flash, not a dark one, and a second script file in the page's head, to be versioned and fetched before anything is drawn, was not judged worth it.
+- The Smart Invert rule on photos still asks for the device's setting; the comment there says why.
+- Seen in Chromium with the device set to light and the page's policy on (2026-12-23): dark first, Light at once and after a reload, dark while `app.js` was held back, Dark again, and the privacy, support and licences pages dark with Light chosen; no message in the console. Not seen: Safari, an iPhone, the installed app's opening screen.
 
 ## The Log a food screen (issue #107; renamed from "Log a meal" in #204)
 

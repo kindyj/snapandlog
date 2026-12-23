@@ -379,6 +379,17 @@ jobs:
           echo "orientations=$all, for iPhone alone=$iphone"
           # The key for iPhone alone would be read instead of the general one.
           [ "${iphone:-$all}" = "Array{UIInterfaceOrientationPortrait}" ] || { echo "::error::The built app's orientations are '${iphone:-$all}', not portrait only."; exit 1; }
+      - name: Check the launch screen is dark
+        # With no colour it follows the phone, and flashes white on one set to light. testflight.yml checks
+        # the archived app the same way. LaunchBackground is the colour in Assets.xcassets.
+        run: |
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SnapAndLog.app"
+          colour=$(/usr/libexec/PlistBuddy -c "Print :UILaunchScreen:UIColorName" "$app/Info.plist" 2>/dev/null || true)
+          echo "launch screen colour=$colour"
+          [ "$colour" = LaunchBackground ] || { echo "::error::The built app's launch screen colour is '$colour', not LaunchBackground."; exit 1; }
+          names=$(xcrun assetutil --info "$app/Assets.car" | grep '"Name"' | sort -u)
+          echo "$names"
+          case "$names" in *'"LaunchBackground"'*) ;; *) echo "::error::The built app has no colour named LaunchBackground."; exit 1 ;; esac
       - name: Pack the build products
         # Build/Products holds the app, the test runner, both test bundles and the .xctestrun file that
         # test-without-building reads. The .xctestrun names each bundle by a path relative to its own

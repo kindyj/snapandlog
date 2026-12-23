@@ -32,8 +32,7 @@ final class GoogleSignInTests: ScreenshotTestCase {
         let google = app.buttons["google-sign-in"]
         XCTAssertTrue(google.waitForExistence(timeout: 30), "the Google button is not on the sign-in screen")
         reach(google, app)
-        pause(1)
-        snap("google-sign-in")
+        snap("google-sign-in", after: 1)
         XCTAssertEqual(google.label, "Continue with Google")
         let apple = app.buttons["apple-sign-in"]
         XCTAssertTrue(apple.exists, "Apple's button went with Google's on")
@@ -117,8 +116,7 @@ final class GoogleSignInTests: ScreenshotTestCase {
         google.tap()
         let name = app.textFields["signup-name"]
         let opened = name.waitForExistence(timeout: 10)
-        pause(1)
-        snap("google-sign-up")
+        snap("google-sign-up", after: 1)
         XCTAssertTrue(opened, "Finish signing up did not open")
         XCTAssertTrue(app.staticTexts["Finish signing up"].exists)
         XCTAssertTrue(app.staticTexts["You are signing up with your Google account (pat@example.com). A few more things and you are in."].exists)
@@ -217,15 +215,14 @@ final class GoogleSignInTests: ScreenshotTestCase {
 
         let apple = app.buttons["apple-sign-in"]
         XCTAssertTrue(apple.waitForExistence(timeout: 30), "Apple's button is not there")
-        pause(1)
-        snap("google-off")
+        snap("google-off", after: 1)
         XCTAssertFalse(app.buttons["google-sign-in"].exists, "the Google button shows with Google off for the app")
         XCTAssertEqual(sent(server), ["GET /api/config 200"])
     }
 
     /// Larger text, as an accessibility size: the sign-in screen, the button no smaller than Sign in;
     /// "Create a new account" with the line under both buttons; and "Finish signing up" read down to its
-    /// button, then back.
+    /// button, then back. Every text on the way is drawn whole, and every control can be tapped.
     @MainActor
     func testLargerText() throws {
         let server = try startServer(answers)
@@ -237,28 +234,38 @@ final class GoogleSignInTests: ScreenshotTestCase {
         let google = app.buttons["google-sign-in"]
         XCTAssertTrue(google.waitForExistence(timeout: 30))
         reach(google, app)
-        pause(1)
-        snap("google-sign-in-larger-text")
+        snap("google-sign-in-larger-text", after: 1)
         checkTheSize(google, app)
 
         let createNew = app.buttons["Create a new account"]
         reach(createNew, app)
+        checkWordsAreWhole(createNew, at: .accessibilityLarge, app)
         createNew.tap()
         let note = app.staticTexts["After you continue with Apple or Google, you will be asked for a name and the invite code, and to tick two boxes."]
         reach(note, app)
         snap("google-create-account-larger-text")
+        checkWordsAreWhole(note, style: .footnote, at: .accessibilityLarge, app)
         XCTAssertTrue(app.buttons["apple-sign-in"].exists)
 
         reach(google, app)
         google.tap()
         XCTAssertTrue(app.textFields["signup-name"].waitForExistence(timeout: 10))
-        pause(1)
-        snap("google-sign-up-larger-text")
+        snap("google-sign-up-larger-text", after: 1)
+        let intro = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You are signing up with your Google account")).firstMatch
+        checkWordsAreWhole(intro, at: .accessibilityLarge, app)
+        for id in ["signup-name", "signup-code"] { reach(app.textFields[id], app) }
+        reach(checkBox("signup-adult", app), app)
+        // The box and the gap beside the words, at the least.
+        checkWordsAreWhole(checkBox("signup-adult", app), at: .accessibilityLarge, padding: 40, app)
+        checkWordsAreWhole(checkBox("signup-consent", app), at: .accessibilityLarge, padding: 40, app)
         let create = app.buttons["Create account"]
         reach(create, app)
         snap("google-sign-up-larger-text-2")
+        let existing = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Already have an account")).firstMatch
+        checkWordsAreWhole(existing, at: .accessibilityLarge, app)
         let back = app.buttons["Back to sign-in"]
         reach(back, app)
+        checkWordsAreWhole(back, at: .accessibilityLarge, app)
         back.tap()
         XCTAssertTrue(google.waitForExistence(timeout: 10), "Back to sign-in did not come back")
         XCTAssertFalse(app.staticTexts["That took too long. Sign in with Google again."].exists, "going back said something")

@@ -26,8 +26,7 @@ final class ForgotPasswordTests: ScreenshotTestCase {
 
         let email = app.textFields["forgot-email"]
         let opened = email.waitForExistence(timeout: 10)
-        pause(1)
-        snap("forgot-password")
+        snap("forgot-password", after: 1)
         XCTAssertTrue(opened, "Forgot password did not open")
         XCTAssertTrue(app.staticTexts["Forgot password"].exists)
         XCTAssertTrue(app.staticTexts["Type the email address you confirmed on your account, and we will email it a link to choose a new password."].exists)

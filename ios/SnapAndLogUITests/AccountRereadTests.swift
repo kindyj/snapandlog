@@ -33,8 +33,7 @@ final class AccountRereadTests: ScreenshotTestCase {
 
         awayAndBack(app)
         let on = app.buttons["Estimate with AI"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("log-ai-on-after-confirming")
+        snap("log-ai-on-after-confirming", after: 1)
         XCTAssertTrue(on, "back from the browser, the AI is still not on")
         XCTAssertFalse(locked.exists)
         XCTAssertTrue(app.staticTexts["3 of 3 free AI uses left this month."].exists)
@@ -151,8 +150,7 @@ final class AccountRereadTests: ScreenshotTestCase {
         let how = "It needs a confirmed email address first. In Settings, add your email address and open the link we send to it."
         let button = app.buttons["Go to Settings"]
         let offered = button.waitForExistence(timeout: 10)
-        pause(1)
-        snap("log-ai-locked-go-to-settings")
+        snap("log-ai-locked-go-to-settings", after: 1)
         XCTAssertTrue(offered, "the Log screen's notice has no Go to Settings")
         XCTAssertTrue(app.staticTexts[how].exists, "the notice names a way the app has not got")
 
@@ -163,8 +161,7 @@ final class AccountRereadTests: ScreenshotTestCase {
         XCTAssertTrue(app.navigationBars["Nutrition label"].waitForExistence(timeout: 10))
         XCTAssertTrue(button.waitForExistence(timeout: 10), "the label screen's notice has no Go to Settings")
         XCTAssertTrue(app.staticTexts[how].exists)
-        pause(1)
-        snap("label-ai-locked-go-to-settings")
+        snap("label-ai-locked-go-to-settings", after: 1)
         goToSettings(button, app)
 
         // Today's tab again: the label screen as it was, and the Log screen under it.

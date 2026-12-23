@@ -60,8 +60,7 @@ final class WeightTests: ScreenshotTestCase {
 
         day.tap()
         let calendar = app.datePickers.firstMatch.waitForExistence(timeout: 5)
-        pause(1)
-        snap("weight-day-picker")
+        snap("weight-day-picker", after: 1)
         XCTAssertTrue(calendar, "the day opened no calendar")
         // Below the calendar, which hangs from the day at the top, and above the tab bar.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
@@ -93,8 +92,7 @@ final class WeightTests: ScreenshotTestCase {
         XCTAssertEqual(app.staticTexts["road-big"].label, "15.5 lb to go")
         // The chart is under the lead card and the road.
         if shown { reach(chart, app) }
-        pause(1)
-        snap("weight-several")
+        snap("weight-several", after: 1)
         XCTAssertTrue(shown, "no chart")
         XCTAssertEqual(chart.label, "Weight from 184.8 to 188.4 pounds over 12 entries")
         for text in ["Low 184.8 lb", "High 188.4 lb", "Each weigh-in", "7-day average", "Goal"] {
@@ -144,12 +142,12 @@ final class WeightTests: ScreenshotTestCase {
         let weight = app.textFields["weigh-in-weight"]
         XCTAssertTrue(waitFor(timeout: 5) { weight.value as? String == "185.3" }, "Change did not put the weight in the row")
         XCTAssertTrue(weight.isHittable, "the row did not come into view")
-        pause(1)
-        snap("weight-change")
+        snap("weight-change", after: 1)
         let day = app.buttons["weigh-in-day"]
         XCTAssertNotEqual(day.value as? String, "Today", "Change did not put the day in the row")
+        // The keyboard, if Change brings it, comes up after the row has its weight.
         let done = app.toolbars.buttons["Done"]
-        if done.exists { done.tap() }
+        if done.waitForExistence(timeout: 3) { done.tap() }
 
         let delete = app.buttons["Delete weight for 2026-12-08"]
         reach(delete, app)
@@ -285,8 +283,7 @@ final class WeightTests: ScreenshotTestCase {
         }
         cell.tap()
         XCTAssertTrue(picker.waitForNonExistence(timeout: 5), "picking a day did not close the calendar")
-        pause(1)
-        snap("weight-picked-day")
+        snap("weight-picked-day", after: 1)
         XCTAssertEqual(day.value as? String, word, "the row does not name the day picked")
 
         let weight = app.textFields["weigh-in-weight"]
@@ -362,8 +359,7 @@ final class WeightTests: ScreenshotTestCase {
 
         let big = app.staticTexts["road-big"]
         let shown = big.waitForExistence(timeout: 10)
-        pause(1)
-        snap("weight-road")
+        snap("weight-road", after: 1)
         XCTAssertTrue(shown, "no lead card")
         XCTAssertEqual(big.label, "31.5 lb to go")
         XCTAssertEqual(
@@ -443,8 +439,7 @@ final class WeightTests: ScreenshotTestCase {
 
         // A plan with no goal weight.
         let noGoal = waitFor { big.exists && big.label == "198.2 lb" }
-        pause(1)
-        snap("weight-road-no-goal")
+        snap("weight-road-no-goal", after: 1)
         XCTAssertTrue(noGoal, "the average does not lead with no goal weight")
         XCTAssertTrue(app.staticTexts["Your 7-day average"].exists)
         XCTAssertTrue(app.staticTexts["Down 2.8 lb from 201 lb in 38 days."].exists)
@@ -462,8 +457,7 @@ final class WeightTests: ScreenshotTestCase {
         // A goal weight above the weight the plan started at.
         try selectWeightAgain(app, server, "weights-road-gaining.json")
         let gaining = waitFor { big.exists && big.label == "142.5 lb" }
-        pause(1)
-        snap("weight-road-gaining")
+        snap("weight-road-gaining", after: 1)
         XCTAssertTrue(gaining, "the average does not lead while gaining")
         XCTAssertTrue(app.staticTexts["Your goal weight is 150 lb, 7.5 lb above your average."].exists)
         XCTAssertTrue(app.staticTexts["Up 2.5 lb from 140 lb in 38 days."].exists)
@@ -474,8 +468,7 @@ final class WeightTests: ScreenshotTestCase {
         // The goal weight reached.
         try selectWeightAgain(app, server, "weights-road-reached.json")
         let reached = app.staticTexts["Goal reached"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("weight-road-reached")
+        snap("weight-road-reached", after: 1)
         XCTAssertTrue(reached, "Goal reached is not said")
         XCTAssertFalse(big.exists, "a number leads once the goal is reached")
         XCTAssertEqual(bar.label, "From 176 lb at the start to your goal of 170 lb. Your 7-day average is 169.6 lb.")
@@ -486,8 +479,7 @@ final class WeightTests: ScreenshotTestCase {
         // A goal weight and a pace of zero: weights with no days.
         try selectWeightAgain(app, server, "weights-road-no-pace.json")
         let noPace = waitFor { big.exists && big.label == "18.2 lb to go" }
-        pause(1)
-        snap("weight-road-no-pace")
+        snap("weight-road-no-pace", after: 1)
         XCTAssertTrue(noPace, "what is left does not lead")
         XCTAssertEqual(app.buttons["road-passed"].label, "✓ 1 milestone reached")
         XCTAssertTrue(app.staticTexts["Next 190 lb"].exists)
@@ -498,8 +490,7 @@ final class WeightTests: ScreenshotTestCase {
         try selectWeightAgain(app, server, answer: laterRoad("weights-several.json"))
         let unreadable = app.staticTexts["This version of the app cannot show your road. Update the app to see it."]
         let toldWhy = unreadable.waitForExistence(timeout: 10)
-        pause(1)
-        snap("weight-road-unreadable")
+        snap("weight-road-unreadable", after: 1)
         XCTAssertTrue(toldWhy, "a road this version cannot read is not said")
         XCTAssertFalse(big.exists, "a lead card with no road")
         XCTAssertTrue(app.buttons["road-edit"].exists, "no Edit beside a road this version cannot read")

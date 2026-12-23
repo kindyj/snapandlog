@@ -65,8 +65,7 @@ final class TodayTests: ScreenshotTestCase {
 
         let shown = app.buttons["meal-2"].waitForExistence(timeout: 30)
         let photo = server.waitForRequest("GET", "/api/meals/2/thumb")
-        pause(1) // for the photo to be drawn
-        snap("today-under-goal")
+        snap("today-under-goal", after: 1)
         XCTAssertTrue(shown, "the day's meals were not shown")
         XCTAssertTrue(app.staticTexts["804 kcal"].exists)
         XCTAssertTrue(app.staticTexts["1,196 left of 2,000"].exists)
@@ -109,8 +108,7 @@ final class TodayTests: ScreenshotTestCase {
         app.buttons["Previous day"].tap()
         let shown = app.buttons["meal-7"].waitForExistence(timeout: 10)
         _ = server.waitForRequest("GET", "/api/meals/5/thumb")
-        pause(1)
-        snap("today-over-goal")
+        snap("today-over-goal", after: 1)
         XCTAssertTrue(shown, "the day before was not shown")
         XCTAssertTrue(app.staticTexts["Yesterday"].exists)
         XCTAssertTrue(app.staticTexts["2,713 kcal"].exists)
@@ -123,8 +121,7 @@ final class TodayTests: ScreenshotTestCase {
         app.buttons["Log a food"].tap()
         let line = app.staticTexts["saving-to-day"]
         let named = line.waitForExistence(timeout: 10)
-        pause(1)
-        snap("log-saving-to-yesterday")
+        snap("log-saving-to-yesterday", after: 1)
         XCTAssertTrue(named, "the Log screen on yesterday does not say which day")
         let date = try XCTUnwrap(Calendar(identifier: .gregorian).date(byAdding: .day, value: -1, to: Date()))
         XCTAssertEqual(line.label, "Saving to \(date.formatted(.dateTime.weekday(.wide).month(.wide).day()))")
@@ -186,8 +183,7 @@ final class TodayTests: ScreenshotTestCase {
         editor.buttons["Back"].tap()
         let question = app.alerts["Discard your changes?"]
         let asked = question.waitForExistence(timeout: 5)
-        pause(1)
-        snap("meal-discard-changes")
+        snap("meal-discard-changes", after: 1)
         XCTAssertTrue(asked, "Back did not ask before throwing the edits away")
         question.buttons["Discard"].tap()
         XCTAssertTrue(editor.waitForNonExistence(timeout: 5), "Discard did not go back")
@@ -216,8 +212,7 @@ final class TodayTests: ScreenshotTestCase {
         app.buttons["meal-2"].tap()
         let title = app.textFields["meal-title"]
         let opened = title.waitForExistence(timeout: 10)
-        pause(1)
-        snap("meal-editor")
+        snap("meal-editor", after: 1)
         XCTAssertTrue(opened, "the editor did not open")
         XCTAssertTrue(app.navigationBars["Edit meal"].exists)
         XCTAssertEqual(title.value as? String, "Turkey sandwich and an apple")

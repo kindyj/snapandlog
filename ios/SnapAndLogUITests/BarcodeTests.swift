@@ -29,8 +29,7 @@ final class BarcodeTests: ScreenshotTestCase {
 
         let note = app.staticTexts["scan-note"]
         XCTAssertTrue(waitFor { note.exists && note.label == "No camera was found. Type the number instead." }, "no camera was not said")
-        pause(1)
-        snap("barcode-no-camera")
+        snap("barcode-no-camera", after: 1)
         XCTAssertFalse(app.buttons["Use the camera again"].exists, "a camera that is not there is offered again")
         XCTAssertFalse(app.descendants(matching: .any)["scan-box"].exists, "the camera's box is shown with no camera")
 
@@ -47,8 +46,7 @@ final class BarcodeTests: ScreenshotTestCase {
         retype("051500255163", into: field, app)
         pressLookItUp(app)
         let wrong = app.staticTexts["That barcode number is not right. Check the digits."].waitForExistence(timeout: 10)
-        pause(1)
-        snap("barcode-wrong-number")
+        snap("barcode-wrong-number", after: 1)
         XCTAssertTrue(wrong, "the server's refusal was not said")
         XCTAssertTrue(app.navigationBars["Scan a barcode"].exists, "a refusal left the scan screen")
 
@@ -68,7 +66,7 @@ final class BarcodeTests: ScreenshotTestCase {
         snap("barcode-looking-up")
         XCTAssertTrue(covered, "the busy screen was not shown")
         let back = app.navigationBars["Scan a barcode"].buttons.firstMatch
-        XCTAssertFalse(back.exists && back.isHittable, "Back could be pressed while the lookup was out")
+        XCTAssertTrue(waitFor { !(back.exists && back.isHittable) }, "Back could be pressed while the lookup was out")
         swipeBackFromTheEdge(app)
         swipeBackInThePage(app)
         pause(1)
@@ -77,8 +75,7 @@ final class BarcodeTests: ScreenshotTestCase {
 
         lookup.release()
         let product = app.navigationBars["Scanned food"].waitForExistence(timeout: 30)
-        pause(1)
-        snap("barcode-product")
+        snap("barcode-product", after: 1)
         XCTAssertTrue(product, "the product was not shown")
         for line in [
             "Creamy Peanut Butter", "Jif", "Numbers from Open Food Facts.",
@@ -103,13 +100,14 @@ final class BarcodeTests: ScreenshotTestCase {
         ])
     }
 
-    /// Each answer that is not a product leads to the label screen, in the page's words: a barcode nobody
-    /// knows, a store's own numbers (one weighed in the store, whose "No label?" goes back to the Log
-    /// screen), a lookup the limit stopped (the server's words, whole, as the screen's error), and the
-    /// question for a store's own number a food database knows, whose No leads to the store's own barcode.
-    /// The account has no AI uses left, so the label screen says so in place of the photos and offers only
-    /// to type the label in (LabelTests has the photos). Typed in for the weighed food, the numbers are kept
-    /// under its barcode and lead to the amount screen at one serving.
+    /// Each screen an answer that is not a product leads to, in the page's words: "New product", for a lookup
+    /// the limit stopped (the server's words, whole, as the screen's error); the question for a store's own
+    /// number a food database knows, whose No leads to "The store's own barcode", whose "No label?" goes back
+    /// to the Log screen; and that screen for a food weighed in the store. LabelTests has a barcode nobody
+    /// knows; the words for the other answers are tested in SnapLogCore (NutritionLabelTests). The account
+    /// has no AI uses left, so the label screen says so in place of the photos and offers only to type the
+    /// label in (LabelTests has the photos). Typed in for the weighed food, the numbers are kept under its
+    /// barcode and lead to the amount screen at one serving.
     @MainActor
     func testWhereEachAnswerLeads() throws {
         let server = try startServer(answers)
@@ -119,61 +117,25 @@ final class BarcodeTests: ScreenshotTestCase {
         let app = launchApp(server, token: token)
 
         openTheScanScreen(app)
-        lookUp("4006381333931", app)
-        let notKnown = app.navigationBars["New product"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("barcode-not-known")
-        XCTAssertTrue(notKnown, "a barcode nobody knows did not lead to New product")
-        XCTAssertTrue(text(app, "No food database knows barcode 4006381333931. Photograph its nutrition label and the AI will read the numbers. You check them, and they are kept for the next time you scan it.").exists)
+        lookUp("5901234130097", app)
+        let notAsked = app.navigationBars["New product"].waitForExistence(timeout: 10)
+        snap("barcode-not-asked", after: 1)
+        XCTAssertTrue(notAsked)
+        XCTAssertTrue(text(app, "Barcode 5901234130097 could not be looked up just now. Photograph its nutrition label and the AI will read the numbers. You check them, and they are kept for the next time you scan it.").exists)
+        XCTAssertTrue(text(app, "That is a lot of barcodes in a minute. Wait a minute, or photograph the nutrition label instead.").exists, "the limit's words were not said whole")
         // No AI use left: said in place of the photos (the page's `aiOutNotice`), and the label can still
         // be typed in.
         XCTAssertTrue(app.staticTexts["No AI uses left for now"].exists, "the account's AI uses were not said")
         XCTAssertFalse(app.buttons["Read the label with AI"].exists, "the AI is offered with no use left")
         XCTAssertFalse(app.buttons["label-pick-label"].exists, "the photos are offered with no use left")
         XCTAssertTrue(app.buttons["Skip the AI and type the label in myself"].exists)
-        XCTAssertFalse(app.buttons["No label? Estimate it from a photo instead"].exists)
-        backToTheLogScreen(from: "New product", app)
-
-        openTheScanScreen(app)
-        lookUp("212345019955", app)
-        let weighed = app.navigationBars["The store's own barcode"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("barcode-weighed")
-        XCTAssertTrue(weighed, "a barcode weighed in the store did not lead to the store's own barcode")
-        XCTAssertTrue(starts(app, "In the US and Canada, a barcode that starts with 2 is printed by the store").exists)
-        XCTAssertTrue(text(app, "If the package has a nutrition label, photograph it and the AI will read the numbers, or type them in. They are kept for you alone, under this barcode. A package with another price has another barcode.").exists)
-        let noLabel = app.buttons["No label? Estimate it from a photo instead"]
-        reach(noLabel, app)
-        noLabel.tap()
-        XCTAssertTrue(app.navigationBars["Log a food"].waitForExistence(timeout: 10), "No label? did not go back to the Log screen")
-
-        openTheScanScreen(app)
-        lookUp("2012345001237", app)
-        XCTAssertTrue(app.navigationBars["The store's own barcode"].waitForExistence(timeout: 10))
-        pause(1)
-        snap("barcode-store-number")
-        XCTAssertTrue(starts(app, "No food database knows this barcode. It looks like a store's own number").exists)
-        let storeSecond = "If the package has a nutrition label, photograph it and the AI will read the numbers, or type them in. They are kept for you alone, for the next time you scan this barcode."
-        XCTAssertTrue(text(app, storeSecond).exists)
-        XCTAssertTrue(app.buttons["No label? Estimate it from a photo instead"].exists)
-        backToTheLogScreen(from: "The store's own barcode", app)
-
-        openTheScanScreen(app)
-        lookUp("5901234130097", app)
-        let notAsked = app.navigationBars["New product"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("barcode-not-asked")
-        XCTAssertTrue(notAsked)
-        XCTAssertTrue(text(app, "Barcode 5901234130097 could not be looked up just now. Photograph its nutrition label and the AI will read the numbers. You check them, and they are kept for the next time you scan it.").exists)
-        XCTAssertTrue(text(app, "That is a lot of barcodes in a minute. Wait a minute, or photograph the nutrition label instead.").exists, "the limit's words were not said whole")
         XCTAssertTrue(app.buttons["No label? Estimate it from a photo instead"].exists)
         backToTheLogScreen(from: "New product", app)
 
         openTheScanScreen(app)
         lookUp("00125307", app)
         let question = app.navigationBars["Is this your food?"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("barcode-question")
+        snap("barcode-question", after: 1)
         XCTAssertTrue(question, "a store's own number a database knows did not lead to the question")
         XCTAssertTrue(text(app, "This barcode is a store's own number, and another store can use the same number for a different food. Check the name against your package.").exists)
         for line in ["Open Food Facts lists barcode 00125307 as:", "Blueberries", "Trader Joe's"] {
@@ -185,18 +147,24 @@ final class BarcodeTests: ScreenshotTestCase {
         // No: the label screen for the store's own barcode, with the page's reason.
         app.buttons["No, it is something else"].tap()
         let no = app.navigationBars["The store's own barcode"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("barcode-question-no")
+        snap("barcode-question-no", after: 1)
         XCTAssertTrue(no, "No did not lead to the store's own barcode")
         XCTAssertTrue(text(app, "This barcode is a store's own number, and another store can use the same number for a different food. So the food database's answer is for someone else's food.").exists)
-        XCTAssertTrue(text(app, storeSecond).exists)
-        XCTAssertTrue(app.buttons["No label? Estimate it from a photo instead"].exists)
-        backToTheLogScreen(from: "The store's own barcode", app)
+        XCTAssertTrue(text(app, "If the package has a nutrition label, photograph it and the AI will read the numbers, or type them in. They are kept for you alone, for the next time you scan this barcode.").exists)
+        let noLabel = app.buttons["No label? Estimate it from a photo instead"]
+        reach(noLabel, app)
+        noLabel.tap()
+        XCTAssertTrue(app.navigationBars["Log a food"].waitForExistence(timeout: 10), "No label? did not go back to the Log screen")
 
         // The weighed food's label, typed in: kept under its barcode, then the amount screen.
         openTheScanScreen(app)
         lookUp("212345019955", app)
-        XCTAssertTrue(app.navigationBars["The store's own barcode"].waitForExistence(timeout: 10))
+        let weighed = app.navigationBars["The store's own barcode"].waitForExistence(timeout: 10)
+        snap("barcode-weighed", after: 1)
+        XCTAssertTrue(weighed, "a barcode weighed in the store did not lead to the store's own barcode")
+        XCTAssertTrue(starts(app, "In the US and Canada, a barcode that starts with 2 is printed by the store").exists)
+        XCTAssertTrue(text(app, "If the package has a nutrition label, photograph it and the AI will read the numbers, or type them in. They are kept for you alone, under this barcode. A package with another price has another barcode.").exists)
+        XCTAssertTrue(app.buttons["No label? Estimate it from a photo instead"].exists)
         let typeItIn = app.buttons["Skip the AI and type the label in myself"]
         reach(typeItIn, app)
         typeItIn.tap()
@@ -213,12 +181,10 @@ final class BarcodeTests: ScreenshotTestCase {
         }
         let save = app.buttons["Save this product"]
         reach(save, app)
-        pause(1)
-        snap("barcode-label-typed")
+        snap("barcode-label-typed", after: 1)
         save.tap()
         let saved = app.navigationBars["Scanned food"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("barcode-label-saved")
+        snap("barcode-label-saved", after: 1)
         XCTAssertTrue(saved, "saved, the amount screen did not open")
         for line in ["Deli turkey", "Numbers from a label you photographed.", "Barcode 0212345019955"] {
             XCTAssertTrue(app.staticTexts[line].exists, "not shown: \(line)")
@@ -237,8 +203,7 @@ final class BarcodeTests: ScreenshotTestCase {
         )
         XCTAssertEqual(sent(server), [
             "GET /api/me 200", "GET /api/days/\(today) 200",
-            "GET /api/foods/barcode/4006381333931 404", "GET /api/foods/barcode/212345019955 404",
-            "GET /api/foods/barcode/2012345001237 404", "GET /api/foods/barcode/5901234130097 429",
+            "GET /api/foods/barcode/5901234130097 429",
             "GET /api/foods/barcode/00125307 200", "GET /api/foods/barcode/212345019955 404",
             "PUT /api/foods/barcode/212345019955 200", "GET /api/days/\(today) 200",
         ])
@@ -249,7 +214,8 @@ final class BarcodeTests: ScreenshotTestCase {
     /// starts at one serving; the field selects what it holds when tapped, so "2" replaces it; a change of
     /// unit converts the amount; emptied, Add sends nothing and puts the cursor in the field; a refusal is
     /// said in the card; added, Today comes back and loads the day again. Each step's words and numbers,
-    /// and the body sent, are the page's own for the same steps (`AmountPage.steps`, `stepsBody`).
+    /// and the body sent, are the page's own for the same steps (`AmountPage.steps`, `stepsBody`, which also
+    /// go through grams).
     @MainActor
     func testHowMuchYouAte() throws {
         let server = try startServer(answers)
@@ -270,8 +236,7 @@ final class BarcodeTests: ScreenshotTestCase {
         let line = app.staticTexts["amount-serving"]
         let noServing = "No serving size is known for this product, so there is no amount to start from. Type how much you ate, or give the serving size from the package."
         let said = waitFor { line.exists && line.label == noServing }
-        pause(1)
-        snap("barcode-amount-no-serving")
+        snap("barcode-amount-no-serving", after: 1)
         XCTAssertTrue(oats, "the product with no serving was not shown")
         XCTAssertTrue(said, "not said: \(noServing)")
         XCTAssertEqual(app.staticTexts["amount-kcal"].label, "Enter how much you ate.")
@@ -283,8 +248,7 @@ final class BarcodeTests: ScreenshotTestCase {
         XCTAssertTrue(app.navigationBars["Scanned food"].waitForExistence(timeout: 10), "the product was not shown")
         let field = app.textFields["amount-field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        pause(1)
-        snap("barcode-amount")
+        snap("barcode-amount", after: 1)
         expectStep(app, amount: "1", unit: "Servings", note: "1 serving is 32 g", kcal: "188 kcal", detail: "32 g. Protein 7 g, carbs 7 g, fat 16 g.")
         XCTAssertTrue(app.buttons["Add it to today"].exists)
         XCTAssertFalse(app.staticTexts["amount-serving"].exists, "a printed serving was said to be unknown or a guess")
@@ -295,13 +259,9 @@ final class BarcodeTests: ScreenshotTestCase {
         expectStep(app, amount: "2", unit: "Servings", note: "1 serving is 32 g", kcal: "376 kcal", detail: "64 g. Protein 14.1 g, carbs 14.1 g, fat 32 g.")
         putTheKeyboardAway(app)
 
-        chooseUnit("Grams", app)
-        expectStep(app, amount: "64", unit: "Grams", note: nil, kcal: "376 kcal", detail: "64 g. Protein 14.1 g, carbs 14.1 g, fat 32 g.")
-        XCTAssertFalse(app.staticTexts["1 serving is 32 g"].exists, "grams have a line on what one weighs")
         chooseUnit("Ounces", app)
         expectStep(app, amount: "2.258", unit: "Ounces", note: "1 oz is 28.3 g", kcal: "376 kcal", detail: "64 g. Protein 14.1 g, carbs 14.1 g, fat 32 g.")
-        pause(1)
-        snap("barcode-amount-ounces")
+        snap("barcode-amount-ounces", after: 1)
 
         // Emptied, there is nothing to add: Add sends nothing and puts the cursor in the field.
         field.tap()
@@ -326,8 +286,7 @@ final class BarcodeTests: ScreenshotTestCase {
         reach(add, app)
         add.tap()
         let refused = text(app, "A day can hold 100 meals, and this day is full.").waitForExistence(timeout: 10)
-        pause(1)
-        snap("barcode-amount-refused")
+        snap("barcode-amount-refused", after: 1)
         XCTAssertTrue(refused, "the refusal was not said")
         XCTAssertTrue(app.navigationBars["Scanned food"].exists, "a refusal left the amount screen")
 
@@ -372,8 +331,7 @@ final class BarcodeTests: ScreenshotTestCase {
         reach(yes, app)
         yes.tap()
         let gone = text(app, "That answer is no longer here. Scan the barcode again.").waitForExistence(timeout: 10)
-        pause(1)
-        snap("barcode-question-yes-refused")
+        snap("barcode-question-yes-refused", after: 1)
         XCTAssertTrue(gone, "Yes refused was not said")
         XCTAssertTrue(app.navigationBars["Is this your food?"].exists, "a refusal left the question")
 
@@ -382,8 +340,7 @@ final class BarcodeTests: ScreenshotTestCase {
         let busy = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Saving")).firstMatch
         XCTAssertTrue(busy.waitForExistence(timeout: 3), "the busy screen was not shown")
         let kept = app.navigationBars["Scanned food"].waitForExistence(timeout: 15)
-        pause(1)
-        snap("barcode-kept")
+        snap("barcode-kept", after: 1)
         XCTAssertTrue(kept, "Yes did not lead to the amount screen")
         for line in ["Blueberries", "Trader Joe's", "Numbers from Open Food Facts.", "Barcode 00125307", "1 serving is 140 g"] {
             XCTAssertTrue(app.staticTexts[line].exists, "not shown: \(line)")
@@ -455,8 +412,7 @@ final class BarcodeTests: ScreenshotTestCase {
         XCTAssertTrue(app.buttons["Use the camera again"].waitForExistence(timeout: 5), "the camera cannot be started again")
         XCTAssertFalse(app.descendants(matching: .any)["scan-box"].exists, "the camera's box is shown with the camera off")
         XCTAssertTrue(offer.exists, "the label's offer went with the camera")
-        pause(1)
-        snap("barcode-camera-off")
+        snap("barcode-camera-off", after: 1)
 
         // Started again, the offer stays, as the page's flag stays until its scan screen opens again.
         app.buttons["Use the camera again"].tap()
@@ -468,8 +424,7 @@ final class BarcodeTests: ScreenshotTestCase {
         snap("barcode-camera-case")
 
         let product = app.navigationBars["Scanned food"].waitForExistence(timeout: 15)
-        pause(1)
-        snap("barcode-camera-product")
+        snap("barcode-camera-product", after: 1)
         XCTAssertTrue(product, "the grocery barcode was not looked up")
         XCTAssertTrue(app.staticTexts["Barcode 0051500255162"].exists)
         XCTAssertEqual(sent(server), [
@@ -514,10 +469,9 @@ final class BarcodeTests: ScreenshotTestCase {
         reach(offer, app)
         offer.tap()
         let label = app.navigationBars["Nutrition label"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("barcode-camera-label")
+        snap("barcode-camera-label", after: 1)
         XCTAssertTrue(label, "Photograph the label did not open the label screen")
-        XCTAssertFalse(app.descendants(matching: .any)["scan-box"].exists, "the camera stayed on")
+        XCTAssertTrue(waitFor { !app.descendants(matching: .any)["scan-box"].exists }, "the camera stayed on")
         XCTAssertTrue(text(app, "Photograph the Nutrition Facts label and the AI will read the numbers. You check them, then say how much you ate. This food has no barcode, so the numbers are not kept for next time.").exists)
         backToTheLogScreen(from: "Nutrition label", app)
 

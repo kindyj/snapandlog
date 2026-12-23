@@ -28,8 +28,7 @@ final class LicencesTests: ScreenshotTestCase {
         let title = app.staticTexts["Acknowledgements and licences"]
         XCTAssertTrue(app.staticTexts["licence-text"].waitForExistence(timeout: 10), "the screen did not open")
         XCTAssertTrue(title.exists)
-        pause(1)
-        snap("licences-signed-out")
+        snap("licences-signed-out", after: 1)
         app.buttons["Close"].tap()
         XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 10), "Close did not come back to signing in")
 
@@ -55,8 +54,7 @@ final class LicencesTests: ScreenshotTestCase {
 
         let text = app.staticTexts["licence-text"]
         let shown = text.waitForExistence(timeout: 10)
-        pause(1)
-        snap(name)
+        snap(name, after: 1)
         XCTAssertTrue(shown, "the licence screen did not open")
         let label = text.label
         for part in [

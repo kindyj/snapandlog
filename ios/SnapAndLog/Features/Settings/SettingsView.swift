@@ -2,8 +2,8 @@ import SnapLogCore
 import SwiftUI
 
 /// Settings, in the order of `viewSettings` in public/app.js: who is signed in, the daily calorie goal
-/// (`GoalCard`), the protein goal (`ProteinGoalCard`), the AI estimates this month (`AIUseCard`), changing
-/// the account's name (`RenameCard`), Signing in (`SigningInCard`), the email address (`EmailCard`),
+/// (`GoalCard`), the protein goal (`ProteinGoalCard`), the AI estimates this month (`AIUseCard`), dark or
+/// light (`AppearanceCard`), changing the account's name (`RenameCard`), Signing in (`SigningInCard`), the email address (`EmailCard`),
 /// downloading the account's data and photos (`DownloadsCard`), signing out, signing out everywhere
 /// (`SignOutEverywhereCard`), feedback (`FeedbackCard`), the support address (`SupportCard`), deleting the
 /// account (`DeleteAccountCard`), the policies, the acknowledgements and the GS1 licence (`LicencesView`, from the button above the version),
@@ -62,6 +62,7 @@ struct SettingsView: View {
                         ProteinGoalCard(user: user, busy: $busy, focus: $cardFocus)
                             .id(starts)
                         AIUseCard(user: user, loader: aiUse)
+                        AppearanceCard()
                         RenameCard(user: user, busy: $busy)
                             .id(starts)
                         SigningInCard(user: user, busy: $busy)
@@ -86,6 +87,7 @@ struct SettingsView: View {
                         FeedbackCard(busy: $busy, focus: $cardFocus)
                             .id(starts)
                         SupportCard()
+                            .id(starts)
                         // Set apart from what is above it, as on the website.
                         DeleteAccountCard(user: user, busy: $busy)
                             .id(starts)

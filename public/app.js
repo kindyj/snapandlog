@@ -1,3 +1,22 @@
+// ---------- dark or light ----------
+
+const APPEARANCE_KEY = "appearance";
+const APPEARANCES = [["dark", "Dark"], ["light", "Light"]];
+/** The choice made in Settings on this device: dark, whatever the device is set to, until Light is chosen. */
+function savedAppearance() {
+  try {
+    return localStorage.getItem(APPEARANCE_KEY) === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
+/** style.css draws the page by this attribute of the root element. */
+function showAppearance(appearance) {
+  document.documentElement.dataset.appearance = appearance;
+}
+// Before anything else, so the first screen is drawn in the look chosen.
+showAppearance(savedAppearance());
+
 const root = document.getElementById("app");
 // The version of the front end this page was loaded as, written in by the server; every API answer
 // carries the server's current one (X-Front-End-Version). When they differ, a deploy has happened
@@ -5470,6 +5489,7 @@ function viewSettings() {
         u.ai && h("p", {}, aiOut(u.ai) ? aiOutText(u.ai) : aiLeftText(u.ai)),
         u.ai?.note && h("p", { class: "muted small" }, aiNoteText(u.ai.note)),
       ),
+    appearanceCard(),
     nameCard(),
     signInCard(),
     emailCard(),
@@ -5571,6 +5591,39 @@ function feedbackCard() {
     fb.error && h("div", { class: "error", role: "alert" }, fb.error),
     fb.sent && h("div", { class: "notice", role: "status" }, "Thank you. Your message was sent."),
     h("button", { type: "submit", class: "wide" }, "Send"),
+  );
+}
+
+/**
+ * Settings: dark or light, kept on this device and never sent to the server. A tap changes the page and
+ * the buttons in place, so nothing typed on the screen is touched. Without storage it lasts until a reload.
+ */
+function appearanceCard() {
+  const buttons = APPEARANCES.map(([appearance, label]) =>
+    h("button", { type: "button", "data-appearance": appearance, onclick: () => choose(appearance) }, label),
+  );
+  const paint = () =>
+    buttons.forEach((b) => {
+      const on = b.dataset.appearance === document.documentElement.dataset.appearance;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  const choose = (appearance) => {
+    showAppearance(appearance);
+    try {
+      localStorage.setItem(APPEARANCE_KEY, appearance);
+    } catch {
+      /* the page works without it */
+    }
+    paint();
+  };
+  paint();
+  return h(
+    "div",
+    { class: "card" },
+    h("strong", {}, "Appearance"),
+    h("div", { class: "slots", role: "group", "aria-label": "Appearance" }, buttons),
+    h("div", { class: "muted small" }, "Your choice is kept on this device only."),
   );
 }
 

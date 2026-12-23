@@ -33,6 +33,11 @@ final class FeedbackCardTests: ScreenshotTestCase {
         let said = waitFor { copy.label == "Address copied" }
         snap("settings-support-copied", after: 1)
         XCTAssertTrue(said, "the button does not say the address was copied: \(copy.label)")
+
+        // Selected again, Settings starts the card again.
+        app.tabBars.buttons["Today"].tap()
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(waitFor { copy.exists && copy.label == "Copy address" }, "the card did not start again")
     }
 
     /// Empty, nothing is sent; a message sent as typed, then the field empty and the thanks; another

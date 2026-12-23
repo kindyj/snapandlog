@@ -18,6 +18,7 @@
 import { z } from "zod";
 import {
   Credentials, HttpError, NAME_MAX, Name, accountName, cleanName, emailAddress, many, parse, passwordTooLong, signupTag,
+  textSent,
 } from "./app-helpers.js";
 import { checkHashRoom, endAllSessions, hashPassword, needsRehash, startSession, userById } from "./auth.js";
 
@@ -84,8 +85,8 @@ export function registerAccountSignedOut(app, {
   }));
 
   app.post("/api/login", jsonOnly, smallBody, twoAtATime(async (req, res) => {
-    const name = String(req.body?.name ?? "").trim();
-    const password = String(req.body?.password ?? "");
+    const name = textSent(req.body?.name).trim();
+    const password = textSent(req.body?.password);
     // A name is stored cleaned (accountName, #277), and a person types it as they did at sign-up,
     // so the cleaned form is tried too. The name as typed comes first: an account made before the
     // rule keeps a name that cleaning would change.
@@ -219,7 +220,7 @@ export function registerAccountDeletion(app, {
     const { pass_hash } = db.prepare("SELECT pass_hash FROM users WHERE id = ?").get(req.user.id) ?? {};
     if (pass_hash == null) throw new HttpError(401, "Please sign in."); // deleted a moment ago
     if (pass_hash === "") throw new HttpError(409, `This account has no password. Confirm with ${providerOf(req.user)} instead.`);
-    const password = String(req.body?.password ?? "");
+    const password = textSent(req.body?.password);
     // The page tells this 401 from one for a session that has ended by wrong_password.
     const wrong = new HttpError(401, "Wrong password.", { wrong_password: true });
     // No account has a longer password, so it is refused before it is counted or hashed.

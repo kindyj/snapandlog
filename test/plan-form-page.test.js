@@ -34,7 +34,7 @@ function settings(user) {
     return { user };
   };
   let running = null;
-  const nothing = ["proteinCard", "nameCard", "signInCard", "emailCard", "feedbackCard", "feedbackReadCard", "adminModuleCard", "deleteAccountCard", "legalLinks", "forgetAccountData", "startDownload"];
+  const nothing = ["proteinCard", "nameCard", "signInCard", "emailCard", "feedbackCard", "supportCard", "feedbackReadCard", "adminModuleCard", "deleteAccountCard", "legalLinks", "forgetAccountData", "startDownload"];
   const make = new Function(
     "state", "h", "api", "run", "render", "localDay", ...nothing,
     `${cut("const round1 = ", "\n")}\n${cut("const ACTIVITY_LEVELS = [", "\n// What a download already")}\n${cut("function viewSettings() {", "\n}\n")}\n}\nreturn viewSettings;`,

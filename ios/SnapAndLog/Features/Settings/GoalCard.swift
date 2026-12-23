@@ -87,6 +87,10 @@ struct GoalCard: View {
             .font(.callout)
             .foregroundStyle(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
+        Text(GoalForm.doctorLine)
+            .font(.callout)
+            .foregroundStyle(Theme.muted)
+            .fixedSize(horizontal: false, vertical: true)
         row {
             LabelledField(label: GoalForm.sexLabel) {
                 menu(GoalForm.sexLabel, id: "goal-sex", selection: Binding(get: { form.shownSex }, set: { form.sex = $0 })) {

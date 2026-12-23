@@ -900,7 +900,7 @@ function checkBox(s, key, id, text) {
 /**
  * The privacy policy, the consumer health data privacy policy and the terms (#141), each its own
  * link: Washington's law wants the health policy as a separate, distinct link wherever personal
- * information is collected. A new tab, so nothing typed on the screen is lost.
+ * information is collected. The support page is beside them. A new tab, so nothing typed on the screen is lost.
  */
 function legalLinks(attrs = { class: "muted small center" }) {
   const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
@@ -912,6 +912,8 @@ function legalLinks(attrs = { class: "muted small center" }) {
     link("/health-data", "Consumer health data privacy policy"),
     " · ",
     link("/terms", "Terms of use"),
+    " · ",
+    link("/support", "Support"),
   );
 }
 
@@ -5394,6 +5396,13 @@ function viewSettings() {
           "The goal is what you burn in a day, less what it takes to lose weight at the pace you pick. " +
             "It follows your 7-day average weight, so log your weight on the Weight tab. For adults only.",
         ),
+        // From "The app is not medical advice" in the terms (docs/legal/terms-of-use.md).
+        h(
+          "p",
+          { class: "muted small" },
+          "This is not medical advice: talk to a doctor or dietitian before you change how you eat, above all if you are pregnant or breastfeeding, " +
+            "have or have had an eating disorder, have diabetes or another condition that food affects, or take a medicine that diet affects.",
+        ),
         h(
           "div",
           { class: "row" },
@@ -5472,6 +5481,7 @@ function viewSettings() {
       h("div", { class: "muted small" }, "Signs this account out of every phone and browser, this one too. For a lost phone, or a sign-in left on someone else's computer."),
     ),
     feedbackCard(),
+    supportCard(),
     state.user.role === "admin" && feedbackReadCard(),
     state.user.role === "admin" && adminModuleCard(),
     deleteAccountCard(),
@@ -5550,6 +5560,18 @@ function feedbackCard() {
     fb.error && h("div", { class: "error", role: "alert" }, fb.error),
     fb.sent && h("div", { class: "notice", role: "status" }, "Thank you. Your message was sent."),
     h("button", { type: "submit", class: "wide" }, "Send"),
+  );
+}
+
+/** Settings: where to write for help, since feedback gets no reply. Requests about a person's data go to the address in the privacy policy. */
+const SUPPORT_EMAIL = "support@snapandlog.com";
+function supportCard() {
+  return h(
+    "div",
+    { class: "card stack" },
+    h("strong", {}, "Contact support"),
+    h("div", {}, "For help with the app, send an email to this address:"),
+    h("div", {}, h("a", { href: `mailto:${SUPPORT_EMAIL}` }, SUPPORT_EMAIL)),
   );
 }
 

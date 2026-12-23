@@ -388,16 +388,24 @@ jobs:
           [ -n "$want" ] && [ "$got" = "$want" ] || { echo "::error::The built app's URL scheme is '$got', not '$want'."; exit 1; }
       - name: Check the app holds its privacy manifest
         # App Store Connect refuses an app that uses a required reason API without one, and no test sees
-        # it. It belongs at the root of the bundle (docs/ios.md, "The privacy manifest"). The version and
-        # orientations are printed for the record.
+        # it. It belongs at the root of the bundle (docs/ios.md, "The privacy manifest"). The version is
+        # printed for the record.
         working-directory: ios
         run: |
           app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SnapAndLog.app"
           plutil -lint "$app/PrivacyInfo.xcprivacy"
           cmp <(plutil -convert xml1 -o - "$app/PrivacyInfo.xcprivacy") <(plutil -convert xml1 -o - SnapAndLog/PrivacyInfo.xcprivacy)
-          for key in CFBundleShortVersionString UISupportedInterfaceOrientations UISupportedInterfaceOrientations~iphone; do
-            echo "$key: $(/usr/libexec/PlistBuddy -c "Print :$key" "$app/Info.plist" 2>/dev/null || echo "(not set)")"
-          done
+          echo "version: $(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Info.plist")"
+      - name: Check the app is portrait only
+        # testflight.yml checks the archived app the same way.
+        run: |
+          info="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SnapAndLog.app/Info.plist"
+          read_key() { /usr/libexec/PlistBuddy -c "Print :$1" "$info" 2>/dev/null | tr -d '[:space:]' || true; }
+          all=$(read_key UISupportedInterfaceOrientations)
+          iphone=$(read_key UISupportedInterfaceOrientations~iphone)
+          echo "orientations=$all, for iPhone alone=$iphone"
+          # The key for iPhone alone would be read instead of the general one.
+          [ "${iphone:-$all}" = "Array{UIInterfaceOrientationPortrait}" ] || { echo "::error::The built app's orientations are '${iphone:-$all}', not portrait only."; exit 1; }
       - name: Pack the build products
         # Build/Products holds the app, the test runner, both test bundles and the .xctestrun file that
         # test-without-building reads. The .xctestrun names each bundle by a path relative to its own

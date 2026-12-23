@@ -7,7 +7,7 @@ import {
 } from "./analyze.js";
 import { LIMITS, createApp, frontEndFromDiskOn, openSignupOn } from "./app.js";
 import { HASH_COST, timeOneHash } from "./auth.js";
-import { appleFromEnv } from "./apple.js";
+import { appleFromEnv, appleTokensFromEnv } from "./apple.js";
 import { makeBackupRequests, scheduleBackupRequests } from "./backup-requests.js";
 import { makeBackups, makeBlobUploader, makeDeletionRecords, makeRecordWriter, scheduleBackups } from "./backup.js";
 import { fakeBarcodeLookup, makeBarcodeLookup } from "./barcode.js";
@@ -107,6 +107,8 @@ const google = fakeGoogleOn
 // id. FAKE_APPLE=1 stands in for Apple; it signs people in with no Apple at all, so the server will
 // not start with it on a real site.
 const { apple, fake: fakeAppleOn, off: appleOff } = appleFromEnv(env, { realSite });
+// Telling Apple when an account with Sign in with Apple is deleted, on with a Sign in with Apple key.
+const { appleTokens, off: appleTokensOff } = appleTokensFromEnv(env, { apple, fake: fakeAppleOn });
 
 // Sign in with Google in the iPhone app (issue #351) is on when GOOGLE_IOS_CLIENT_ID is the app's
 // iOS OAuth client, apart from the website's Google sign-in above. FAKE_GOOGLE=1 stands in here too.
@@ -143,6 +145,7 @@ const app = createApp({
   googleApp,
   googleIdKey: googleIdKey.key,
   apple,
+  appleTokens,
   publicUrl,
   aiModel: model,
   analyze: fake ? fakeAnalyzer : makeAnalyzer({ model }),
@@ -241,6 +244,13 @@ const server = app.listen(port, () => {
       ? `Sign in with Apple is on for the iPhone app${fakeAppleOn ? " (FAKE: no real Apple)" : `, for the bundle id ${env.APPLE_CLIENT_ID.trim()}`}.`
       : `${appleOff}, so there is no Sign in with Apple.`,
   );
+  if (apple) {
+    console.log(
+      appleTokens
+        ? "Apple is told when an account with Sign in with Apple is deleted."
+        : `${appleTokensOff}, so Apple is not told when an account with Sign in with Apple is deleted.`,
+    );
+  }
   console.log(
     googleApp
       ? `Sign in with Google is on for the iPhone app${fakeGoogleAppOn ? " (FAKE: no real Google)" : `, for the iOS client ${env.GOOGLE_IOS_CLIENT_ID.trim()}`}.`

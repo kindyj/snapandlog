@@ -383,7 +383,7 @@ function client() {
       headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...(cookie ? { cookie } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-    const set = res.headers.get("set-cookie");
+    const set = res.headers.getSetCookie().find((c) => /^(__Host-)?sid=/.test(c)); // the marker has its own line; only the session cookie's is followed (#241)
     if (set) cookie = set.split(";")[0];
     const text = await res.text();
     return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? JSON.parse(text) : text };
@@ -408,7 +408,7 @@ test("a special date is added, changed and removed, and shows on the road with t
   const ray = await person("RoadRay");
   assert.equal((await ray("PUT", "/api/weights/2026-09-01", { weight_lb: 248 })).status, 200);
   assert.equal((await ray("PUT", "/api/weights/2026-12-05", { weight_lb: 229.5 })).status, 200);
-  const plan = { sex: "male", birth_date: "1985-03-14", height_in: 70, activity: 1.375, pace_pct: 1, goal_weight_lb: 198, start_day: "2026-09-01" };
+  const plan = { sex: "male", birth_year: 1985, height_in: 70, activity: 1.375, pace_pct: 1, goal_weight_lb: 198, start_day: "2026-09-01" };
   assert.equal((await ray("PUT", "/api/plan", plan)).status, 200, "a plan");
 
   const added = await ray("POST", "/api/special-dates", { name: "  Christmas  ", day: "2026-12-25", yearly: true });

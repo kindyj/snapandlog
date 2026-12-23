@@ -32,6 +32,7 @@ const PAGE = [
   cut("function h(tag, attrs = {}, ...kids) {", "\n/**\n * A meal photo's address"),
   cut("async function run(busyText, fn) {", "\n// ---------- which ad link"),
   cut("const NUMBER_INPUT = ", "\n"),
+  cut("function labelReport(p) {", "\nfunction sourceText"),
   // addToDayText, useUpSplit, the pins block, the lookups' helpers and viewFinish, in one piece.
   cut("const G_PER_OZ = ", "// ---------- barcodes ----------"),
 ].join("\n");

@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
+import { PHOTO_CACHE_SECONDS } from "./app-helpers.js";
 
 // A session ends this long after the sign-in that made it, however much it is used, and the
 // server is what ends it (`sessions.expires_at`); the cookie's own age only tidies the browser.
 // 30 days is NIST SP 800-63B-4's limit for a sign-in of this strength (AAL1, section 2.1.3:
 // an overall timeout "SHOULD be no more than 30 days"; an inactivity timeout is optional).
-const SESSION_DAYS = 30;
+export const SESSION_DAYS = 30;
 // The session cookie. Over https it carries the `__Host-` prefix (NIST SP 800-63B-4 section
 // 5.1.1; OWASP's session cheat sheet): a browser then takes it only from this exact host, over
 // https, with Path=/ and no Domain, so no other host under the domain can plant or replace it.
@@ -12,6 +13,17 @@ const SESSION_DAYS = 30;
 const OLD_COOKIE = "sid";
 const HOST_COOKIE = "__Host-sid";
 export const sessionCookieName = (secure) => (secure ? HOST_COOKIE : OLD_COOKIE);
+// The marker of a browser that has been signed in. Its value is always "1": it says nothing of who,
+// and signs nobody in (`currentUser` never reads it). It outlives the session so that the server
+// can tell a sign-in that ran out from a browser that never signed in, and ask the browser to empty
+// its cache then (`hadSession`). It lasts the session's days plus the year a browser may keep a meal
+// photo (`PHOTO_CACHE_SECONDS`, server/app-helpers.js, the photo route's `max-age`), so it is still there for as long
+// as a copy kept during the last day of a session can be. The same rules as the session cookie:
+// `__Host-` over https, the bare name over plain http, and no cookie for the app.
+const SEEN_COOKIE = "was-in";
+const HOST_SEEN_COOKIE = "__Host-was-in";
+const seenCookieName = (secure) => (secure ? HOST_SEEN_COOKIE : SEEN_COOKIE);
+export const SEEN_SECONDS = SESSION_DAYS * 86400 + PHOTO_CACHE_SECONDS;
 // Until 2026-12-01 the live site named the cookie `sid`. Over https the bare `sid` is no longer
 // read to sign anyone in (issue #148): it is the plantable name, so honouring it, for any
 // session, let whoever planted `sid=<their own token>` sign a signed-out visitor in to their
@@ -80,14 +92,15 @@ function derive(password, salt, { ln, r, p }, length) {
 
 // Hashing runs on libuv's pool of 4 threads, which the server's file reads share. One hash runs
 // at a time and 8 more wait their turn; past that a sign-in is refused as busy, so a burst
-// queues instead of taking the core, and the queue cannot grow without bound.
+// queues instead of taking the CPU, and the queue cannot grow without bound.
 //
-// Sized on 2026-12-02 (issue #161) for a MEASURED 983 ms per hash on the live host, which has
-// ONE core shared with two other apps: two hashes at once cannot overlap there (each takes twice
-// as long, the throughput is the same, and more of the core goes to this app), and 9 places
-// are about 9 seconds of work, the longest a person should be made to wait. If HASH_COST or the
-// host changes, measure again (the "Hash timings" log lines) and size these again: about 8 to
-// 10 seconds of work in all.
+// Sized on 2026-12-02 (issue #161) for a MEASURED 983 ms per hash on the live host as it was
+// then, a B1 with ONE core shared with two other apps: two hashes at once cannot overlap on one
+// core (each takes twice as long, the throughput is the same, and more of the core goes to this
+// app), and 9 places are about 9 seconds of work, the longest a person should be made to wait.
+// The plan has had 2 cores since 2026-12-03 and these numbers are still the one-core sizing. If
+// HASH_COST or the host changes, measure again (the "Hash timings" log lines) and size these
+// again: about 8 to 10 seconds of work in all.
 const MAX_HASHING = 1;
 const MAX_WAITING = 8;
 let hashing = 0;
@@ -289,9 +302,29 @@ export function carriesSession(req, secure) {
   return Boolean(readCookie(req, sessionCookieName(secure)));
 }
 
-/** Removes the session cookie from this browser, under the old name too over https. */
+/**
+ * True when this browser sent the marker that it has been signed in, whether or not it still
+ * holds a session cookie. Used only to tell a sign-in that ran out from a browser that never
+ * signed in; it signs nobody in. Never for the app.
+ */
+export function hadSession(req, secure) {
+  return Boolean(readCookie(req, seenCookieName(secure)));
+}
+
+/** Gives this browser the marker, with its full life. Nothing for the app. */
+export function setSeenCookie(res, secure) {
+  setCookie(res, seenCookieName(secure), "1", { maxAge: SEEN_SECONDS, secure });
+}
+
+/** Removes the marker from this browser. */
+export function clearSeenCookie(res, secure) {
+  setCookie(res, seenCookieName(secure), "", { maxAge: 0, secure });
+}
+
+/** Removes the session cookie and the marker from this browser, under the old name too over https. */
 export function clearSessionCookie(res, secure) {
   setCookie(res, sessionCookieName(secure), "", { maxAge: 0, secure });
+  clearSeenCookie(res, secure);
   if (secure) setCookie(res, OLD_COOKIE, "", { maxAge: 0, secure });
 }
 
@@ -325,6 +358,7 @@ export function startSession(db, res, userId, secure, keep) {
   ).run(userId, userId, keep);
   if (app) return token;
   setCookie(res, sessionCookieName(secure), token, { maxAge, secure });
+  setSeenCookie(res, secure);
   // A browser signing in again from before the rename: its old cookie is of no more use.
   if (secure && readCookie(res.req, OLD_COOKIE)) setCookie(res, OLD_COOKIE, "", { maxAge: 0, secure });
   return null;
@@ -353,7 +387,7 @@ export function endAllSessions(db, res, userId, secure) {
 // (issue #260, table health_consents), NULL with none; open_signup is 1 on an account made with no
 // invite code (issue #65).
 const USER = `
-  SELECT u.id, u.name, u.role, u.calorie_goal, u.sex, u.birth_date, u.height_in, u.activity,
+  SELECT u.id, u.name, u.role, u.calorie_goal, u.sex, u.birth_year, u.height_in, u.activity,
          u.pace_pct, u.goal_weight_lb, u.protein_goal_g, u.goal_day, u.plan_start_day, u.waist_in, u.waist_weight_lb,
          u.shirt_size, u.shirt_weight_lb, u.email, u.email_verified_at, u.open_signup,
          (SELECT c.version FROM health_consents c WHERE c.user_id = u.id ORDER BY c.id DESC LIMIT 1) AS health_consent_version,

@@ -20,6 +20,8 @@ struct ForgotPasswordView: View {
     /// The address the link was asked for, once the server has taken the ask.
     @State private var sent: String?
     @State private var error: String?
+    /// "Type your email address.", under the field, until the next press or anything typed.
+    @State private var held: Held<PasswordSignUpForm.Field>?
     @State private var busy = false
     @FocusState private var focused: Bool
 
@@ -56,6 +58,7 @@ struct ForgotPasswordView: View {
                             .focused($focused)
                             .onSubmit { ask() }
                     }
+                    HeldLine(held, at: .email)
                     if let error {
                         ErrorLine(error)
                     }
@@ -68,6 +71,8 @@ struct ForgotPasswordView: View {
                 .fixedSize(horizontal: false, vertical: true)
             LinkButton("Back to sign-in") { back() }
         }
+        .onChange(of: email) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         .overlay {
             if busy {
                 BusyOverlay("Sending…")
@@ -82,10 +87,12 @@ struct ForgotPasswordView: View {
 
     private func ask() {
         guard !busy else { return }
-        // As Safari holds the page's form back: nothing typed puts the cursor in the field, and what is
-        // not an address says so in Safari's words.
+        // As Safari holds the page's form back: nothing typed is said under the field, what is not an
+        // address is said in Safari's words, and the cursor goes to the field.
+        held = nil
         switch ForgotPassword.hold(email) {
         case .empty?:
+            held = Held(.email, MissingField.email)
             focused = true
             return
         case .say(let words, _)?:

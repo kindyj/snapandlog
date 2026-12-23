@@ -16,8 +16,9 @@ import SwiftUI
 /// many wrong tries for that name. Wait 4 seconds and try again.", "Too many tries. Wait 15 minutes."),
 /// the busy 503, a refusal of the sign-up ("That name is taken.", "That invite code is not right."), an
 /// Apple or Google sign-in it could not check, or "No connection to the server.". What Safari says before the
-/// page sends anything (a password too short, an address that is not one) is said in its words under
-/// that field, where Safari shows its bubble, and the field is scrolled to (`PasswordSignUpForm.hold`).
+/// page sends anything (an empty field, a password too short, an address that is not one) is said under
+/// that field, where Safari shows its bubble, and the field is scrolled to (`PasswordSignUpForm.hold`
+/// and `signInHold`; an empty field in the app's own words, `MissingField`).
 /// Closing Apple's sheet or Google's says nothing.
 struct SignInView: View {
     /// Which of the page's `state.authMode` is shown.
@@ -36,11 +37,9 @@ struct SignInView: View {
     /// as the page keeps `state.authBoxes`.
     @State private var boxes: ConsentForm?
     @State private var error: String?
-    /// What Safari would say of a field, said under it until the next "Create account" or anything typed,
-    /// as Safari's bubble goes once something is typed.
-    @State private var held: PasswordSignUpForm.Hold?
-    /// The field to scroll into view: one held back, the cursor perhaps already in it.
-    @State private var scrollTarget: PasswordSignUpForm.Field?
+    /// What holds the form back, said under its field until the next press of the button or anything
+    /// typed, as Safari's bubble goes once something is typed.
+    @State private var held: Held<PasswordSignUpForm.Field>?
     /// A failure of Sign in with Apple, said under its button.
     @State private var appleError: String?
     /// A failure of Sign in with Google, said under its button.
@@ -95,16 +94,10 @@ struct SignInView: View {
     private var creating: Bool { mode == .create }
 
     private var authPage: some View {
-        ScrollViewReader { scroller in
-            page
-                .onChange(of: scrollTarget) { _, target in
-                    guard let target else { return }
-                    withAnimation { scroller.scrollTo(target, anchor: .center) }
-                    scrollTarget = nil
-                }
-        }
-        // Safari's bubble goes once something is typed.
-        .onChange(of: form) { held = nil }
+        page
+            // Safari's bubble goes once something is typed.
+            .onChange(of: form) { held = nil }
+            .dropsRefusal(for: held) { _ in error = nil }
     }
 
     private var page: some View {
@@ -131,6 +124,7 @@ struct SignInView: View {
             if !creating {
                 LegalLinks()
             }
+            LicencesLink()
         }
         .overlay {
             if let busy {
@@ -153,7 +147,7 @@ struct SignInView: View {
                 .focused($focus, equals: .name)
                 .onSubmit { focus = .password }
         }
-        .id(PasswordSignUpForm.Field.name)
+        HeldLine(held, at: .name)
         if creating {
             Text(verbatim: SignUpName.note)
                 .font(.footnote)
@@ -170,8 +164,7 @@ struct SignInView: View {
                     if creating { focus = afterPassword } else { signIn() }
                 }
         }
-        .id(PasswordSignUpForm.Field.password)
-        heldWords(.password)
+        HeldLine(held, at: .password)
         if creating, let config, let boxes {
             signUpFields(config, boxes)
         }
@@ -204,8 +197,7 @@ struct SignInView: View {
                     .focused($focus, equals: .email)
                     .onSubmit { focus = PasswordSignUpForm.asksForTheCode(config) ? .code : nil }
             }
-            .id(PasswordSignUpForm.Field.email)
-            heldWords(.email)
+            HeldLine(held, at: .email)
             Text(verbatim: PasswordSignUpForm.emailNote(config))
                 .font(.footnote)
                 .foregroundStyle(Theme.muted)
@@ -221,18 +213,11 @@ struct SignInView: View {
                     .submitLabel(.done)
                     .focused($focus, equals: .code)
             }
-            .id(PasswordSignUpForm.Field.code)
+            HeldLine(held, at: .code)
         }
         CheckBox("I am 18 or older.", isOn: adult, id: "signup-adult")
         CheckBox(boxes.wording.text, isOn: consent, id: "signup-consent")
         LegalLinks()
-    }
-
-    /// Safari's words for `field`, under it, while it is the one held back.
-    @ViewBuilder private func heldWords(_ field: PasswordSignUpForm.Field) -> some View {
-        if case .say(let words, field)? = held {
-            ErrorLine(words)
-        }
     }
 
     /// Making an account before /api/config has come: what it asks is not known yet.
@@ -282,6 +267,12 @@ struct SignInView: View {
                     .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    /// Holds the form back at a field: its sentence under it, the cursor in it. Nil lets go of the last.
+    private func holdBack(_ hold: PasswordSignUpForm.Hold?) {
+        held = hold.map { Held($0.field, $0.words) }
+        if let hold { focus = hold.field }
     }
 
     /// The field after the password when making an account, as Return moves through the form.
@@ -339,16 +330,11 @@ struct SignInView: View {
 
     private func signIn() {
         guard busy == nil else { return }
-        // Both fields are `required` on the page: a browser sends nothing and puts the cursor in the
-        // first empty one. So does this.
-        if form.name.isEmpty {
-            focus = .name
-            return
-        }
-        if form.password.isEmpty {
-            focus = .password
-            return
-        }
+        // Both fields are `required` on the page: a browser sends nothing and says so at the first empty
+        // one. So does this.
+        let hold = form.signInHold()
+        holdBack(hold)
+        guard hold == nil else { return }
         busy = "Signing in…"
         error = nil
         appleError = nil
@@ -372,19 +358,12 @@ struct SignInView: View {
         guard busy == nil, let config, let boxes else { return }
         let askCode = PasswordSignUpForm.asksForTheCode(config)
         let withEmail = PasswordSignUpForm.asksForTheEmail(config)
-        // As Safari holds the page's form back: an empty `required` field puts the cursor in it, and a
-        // password too short or an address that is not one says so in Safari's words.
-        // The server's last words stay, as the page's do while Safari holds its form back.
+        // As Safari holds the page's form back: an empty `required` field, a password too short or an
+        // address that is not one says so at the field. The server's last words go then (`dropsRefusal`),
+        // where the page's stay while Safari holds its form back.
         let hold = form.hold(askingForTheCode: askCode, withEmail: withEmail)
-        held = hold
-        switch hold {
-        case .empty(let field)?, .say(_, let field)?:
-            focus = field
-            scrollTarget = field
-            return
-        case nil:
-            break
-        }
+        holdBack(hold)
+        guard hold == nil else { return }
         busy = "Signing in…"
         error = nil
         appleError = nil
@@ -442,7 +421,10 @@ struct SignInView: View {
                     givenName = given
                 }
                 busy = "Signing in…"
-                let sent = AppleSignInBody(identityToken: credential.identityToken, nonce: nonce.nonce, name: givenName)
+                let sent = AppleSignInBody(
+                    identityToken: credential.identityToken, nonce: nonce.nonce, name: givenName,
+                    authorizationCode: credential.authorizationCode
+                )
                 if let pending = try await model.signInWithApple(sent) {
                     signUp = pending
                 }

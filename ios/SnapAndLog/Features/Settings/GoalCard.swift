@@ -4,14 +4,14 @@ import UIKit
 
 /// Settings: the daily calorie goal (A9 of #31), the goal card of `viewSettings` in public/app.js, with
 /// its words (`GoalForm`). "A number I choose" is the fixed goal (PUT /api/me); "Worked out from my
-/// weight" is the calculated plan (PUT /api/plan): sex and birth date, height, activity, pace or a day to
+/// weight" is the calculated plan (PUT /api/plan): sex and birth year, height, activity, pace or a day to
 /// reach the goal weight by, the goal weight with the weights suggested for a man's height, and the day
 /// the plan starts. Saving a number while a plan is on ends the plan (DELETE /api/plan).
 ///
 /// What Safari checks before the page sends anything is checked first (`GoalForm.check`): an empty field
-/// gets the cursor, or its calendar opens; a value the field would refuse is said in WebKit's words above
-/// Save. The server's refusals are said there in its words, and the form stays as typed. Saved, the card
-/// starts again from the account as the server answered it.
+/// is said under its row and gets the cursor, or its calendar opens; a value the field would refuse is
+/// said in WebKit's words above Save. The server's refusals are said there in its words, and the form
+/// stays as typed. Saved, the card starts again from the account as the server answered it.
 ///
 /// Settings starts the card again each time the tab is selected (`go("settings")`); Weight's "Set a goal
 /// weight" opens it on the plan with the cursor in the goal weight (`openGoalWeight`).
@@ -27,6 +27,9 @@ struct GoalCard: View {
     private let scroller: ScrollViewProxy
     @State private var form: GoalForm
     @State private var error: String?
+    /// The empty field that holds "Save goal" back, said under its row until the next press or a change
+    /// to the form, the choice of goal included.
+    @State private var held: Held<GoalForm.Field>?
     /// The date field whose calendar is open.
     @State private var picking: GoalForm.Field?
 
@@ -55,6 +58,7 @@ struct GoalCard: View {
                     numberField(GoalForm.calorieLabel, text: $form.calorieGoal, field: .calorieGoal, id: "goal-calories", keyboard: .numberPad)
                 }
                 .id(GoalForm.Field.calorieGoal)
+                HeldLine(held, at: .calorieGoal)
             case .plan:
                 plan
             }
@@ -63,9 +67,10 @@ struct GoalCard: View {
             }
             PrimaryButton(GoalForm.save) { save() }
         }
+        .onChange(of: form) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         .onChange(of: picking) { _, open in
-            // An empty calendar day takes the day it opens on; the birth date only when a wheel is turned
-            // (`GoalForm.opened`).
+            // An empty day takes the day its calendar opens on (`GoalForm.opened`).
             guard let open else { return }
             form.opened(open, today: Days.localDay(Date()))
         }
@@ -88,6 +93,22 @@ struct GoalCard: View {
             .font(.callout)
             .foregroundStyle(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
+        Text(GoalForm.equationLine)
+            .font(.callout)
+            .foregroundStyle(Theme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        Link(destination: GoalForm.equationLink) {
+            Text(GoalForm.equationSource)
+                .font(.callout)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .tint(Theme.brand)
+        .accessibilityIdentifier("goal-equation-source")
+        Text(GoalForm.doctorLine)
+            .font(.callout)
+            .foregroundStyle(Theme.muted)
+            .fixedSize(horizontal: false, vertical: true)
         row {
             LabelledField(label: GoalForm.sexLabel) {
                 menu(GoalForm.sexLabel, id: "goal-sex", selection: Binding(get: { form.shownSex }, set: { form.sex = $0 })) {
@@ -97,22 +118,27 @@ struct GoalCard: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            LabelledField(label: GoalForm.birthDateLabel) {
-                dayButton(.birthDate, label: GoalForm.birthDateLabel, day: form.birthDate, id: "goal-birth-date")
+            LabelledField(label: GoalForm.birthYearLabel) {
+                numberField(GoalForm.birthYearLabel, text: $form.birthYear, field: .birthYear, id: "goal-birth-year", keyboard: .numberPad)
             }
             .frame(maxWidth: .infinity)
-            .id(GoalForm.Field.birthDate)
+            .id(GoalForm.Field.birthYear)
         }
+        HeldLine(held, at: .birthYear)
         row {
             LabelledField(label: GoalForm.feetLabel) {
                 numberField(GoalForm.feetLabel, text: $form.feet, field: .feet, id: "goal-feet", keyboard: .numberPad)
             }
             .frame(maxWidth: .infinity)
+            .id(GoalForm.Field.feet)
             LabelledField(label: GoalForm.inchesLabel) {
                 numberField(GoalForm.inchesLabel, text: $form.inches, field: .inches, id: "goal-inches", keyboard: .decimalPad)
             }
             .frame(maxWidth: .infinity)
+            .id(GoalForm.Field.inches)
         }
+        HeldLine(held, at: .feet)
+        HeldLine(held, at: .inches)
         LabelledField(label: GoalForm.activityLabel) {
             menu(GoalForm.activityLabel, id: "goal-activity", selection: Binding(get: { form.shownActivity }, set: { form.activity = $0 })) {
                 ForEach(GoalForm.activityLevels.indices, id: \.self) { i in
@@ -132,6 +158,7 @@ struct GoalCard: View {
                 dayButton(.goalDay, label: GoalForm.goalDayLabel, day: form.goalDay, id: "goal-day")
             }
             .id(GoalForm.Field.goalDay)
+            HeldLine(held, at: .goalDay)
         }
         if let line = form.paceLine(user: user) {
             Text(line)
@@ -152,6 +179,8 @@ struct GoalCard: View {
             .frame(maxWidth: .infinity)
             .id(GoalForm.Field.startDay)
         }
+        HeldLine(held, at: .goalWeight)
+        HeldLine(held, at: .startDay)
         let suggestions = form.suggestions
         if !suggestions.isEmpty {
             Text(GoalForm.suggestionsHint)
@@ -206,7 +235,7 @@ struct GoalCard: View {
     }
 
     /// An `<input type="date">`: the day as the phone writes a date, or "Choose a day" while empty. It opens
-    /// a calendar, or for the birth date the wheels, between the field's first and last days.
+    /// a calendar between the field's first and last days, which closes when a day is picked.
     private func dayButton(_ field: GoalForm.Field, label: String, day: String, id: String) -> some View {
         let words = day.isEmpty ? SpecialDateForm.noDay : Self.written(day)
         return Button {
@@ -227,7 +256,9 @@ struct GoalCard: View {
         .accessibilityValue(words)
         .accessibilityIdentifier(id)
         .popover(isPresented: Binding(get: { picking == field }, set: { if !$0, picking == field { picking = nil } })) {
-            calendar(field, label: label)
+            DatePicker(label, selection: picked(field), in: range(field), displayedComponents: .date)
+                .datePickerStyle(.graphical)
+                .labelsHidden()
                 .tint(Theme.brand)
                 .padding(12)
                 .frame(minWidth: 320)
@@ -235,55 +266,29 @@ struct GoalCard: View {
         }
     }
 
-    /// The birth date on wheels, which reach a year decades back in a few turns; it closes with a tap
-    /// outside. The other days on a calendar, which closes when a day is picked.
-    @ViewBuilder
-    private func calendar(_ field: GoalForm.Field, label: String) -> some View {
-        switch field {
-        case .birthDate:
-            DatePicker(label, selection: picked(.birthDate, closing: false), in: range(.birthDate), displayedComponents: .date)
-                .datePickerStyle(.wheel)
-                .labelsHidden()
-        default:
-            DatePicker(label, selection: picked(field, closing: true), in: range(field), displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-        }
-    }
-
-    /// The days a field's calendar offers: a birth date from 1900 to today (`max` today; the server takes
-    /// none before 1900); the goal day from the plan's start (`min`); the start from 2000; both to the last
-    /// day of 2100, as the server takes them.
+    /// The days a field's calendar offers: the goal day from the plan's start (`min`), the start from 2000;
+    /// both to the last day of 2100, as the server takes them.
     private func range(_ field: GoalForm.Field) -> ClosedRange<Date> {
-        let today = Days.localDay(Date())
-        let (firstDay, lastDay): (String, String) = switch field {
-        case .birthDate: (GoalForm.firstBirthDate, today)
-        case .goalDay: (form.firstGoalDay, GoalForm.lastDay)
-        default: (GoalForm.firstDay, GoalForm.lastDay)
-        }
+        let firstDay = field == .goalDay ? form.firstGoalDay : GoalForm.firstDay
         let first = Days.parseDay(firstDay) ?? .distantPast
-        let last = Days.parseDay(Days.shiftDay(lastDay, 1)).map { $0.addingTimeInterval(-1) } ?? .distantFuture
+        let last = Days.parseDay(Days.shiftDay(GoalForm.lastDay, 1)).map { $0.addingTimeInterval(-1) } ?? .distantFuture
         return first...max(first, last)
     }
 
     /// The calendar shows the field's day, or while it is empty the day it opens on; a day picked becomes
-    /// the field's.
-    private func picked(_ field: GoalForm.Field, closing: Bool) -> Binding<Date> {
+    /// the field's and closes it.
+    private func picked(_ field: GoalForm.Field) -> Binding<Date> {
         Binding(
             get: { Days.parseDay(form.shownDay(field, today: Days.localDay(Date()))) ?? Date() },
             set: { date in
                 let picked = Days.localDay(date)
-                switch field {
-                case .birthDate: form.birthDate = picked
-                case .goalDay: form.goalDay = picked
-                default: form.startDay = picked
-                }
-                if closing { picking = nil }
+                if field == .goalDay { form.goalDay = picked } else { form.startDay = picked }
+                picking = nil
             }
         )
     }
 
-    /// A day as the phone writes a date with its year: "May 1, 1990".
+    /// A day as the phone writes a date with its year: "May 1, 2027".
     private static func written(_ day: String) -> String {
         guard let date = Days.parseDay(day) else { return day }
         return date.formatted(date: .abbreviated, time: .omitted)
@@ -298,9 +303,10 @@ struct GoalCard: View {
     private func save() {
         guard busy == nil else { return }
         let body: GoalBody
+        held = nil
         switch form.check(today: Days.localDay(Date())) {
         case .missing(let field):
-            error = nil
+            held = Held(field, GoalForm.words(missing: field))
             take(field)
             return
         case .refused(let words, let field):
@@ -338,13 +344,16 @@ struct GoalCard: View {
     }
 
     /// The fields typed into, which take the cursor.
-    private static let typed: Set<GoalForm.Field> = [.calorieGoal, .feet, .inches, .goalWeight]
+    private static let typed: Set<GoalForm.Field> = [.calorieGoal, .birthYear, .feet, .inches, .goalWeight]
 
     /// Takes the person to a field, as a browser does to the first it refuses: into view, then the cursor
-    /// in a typed one, or a day's calendar open.
+    /// in a typed one, or a day's calendar open. A typed one goes near the top, its label with it: the
+    /// cursor alone brings only the line of text into view, its label left under the top of the page, and
+    /// what is wrong with it is said above Save, which the keyboard and its Done would cover were it lower.
     private func take(_ field: GoalForm.Field) {
         if Self.typed.contains(field) {
             picking = nil
+            scroller.scrollTo(field, anchor: UnitPoint(x: 0.5, y: 0.01))
             focus.wrappedValue = field
         } else {
             focus.wrappedValue = nil

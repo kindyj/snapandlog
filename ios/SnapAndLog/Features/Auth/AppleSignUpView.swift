@@ -18,6 +18,9 @@ struct AppleSignUpView: View {
     @State private var config: Config
     @State private var form: AppleSignUpForm
     @State private var error: String?
+    /// The empty field that holds the form back, its sentence said under it until the next "Create
+    /// account" or anything typed.
+    @State private var held: Held<AppleSignUpForm.Field>?
     @State private var busy = false
     @FocusState private var focus: AppleSignUpForm.Field?
 
@@ -68,6 +71,7 @@ struct AppleSignUpView: View {
                             .submitLabel(.done)
                             .focused($focus, equals: .code)
                     }
+                    HeldLine(held, at: .code)
                 }
                 CheckBox("I am 18 or older.", isOn: $form.adult, id: "signup-adult")
                 CheckBox(config.consent.text, isOn: $form.consent, id: "signup-consent")
@@ -89,6 +93,8 @@ struct AppleSignUpView: View {
                 .foregroundStyle(Theme.brand)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
+        .onChange(of: form) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         .overlay {
             if busy {
                 BusyOverlay("Creating your account…")
@@ -103,8 +109,11 @@ struct AppleSignUpView: View {
 
     private func create() {
         guard !busy else { return }
-        // Empty `required` fields: nothing is sent, and the cursor goes to the first, as in a browser.
-        if let missing = form.missing(askingForTheCode: askCode) {
+        // Empty `required` fields: nothing is sent, and the first says so, the cursor in it, as in a
+        // browser.
+        let missing = form.missing(askingForTheCode: askCode)
+        held = missing.map { Held($0, AppleSignUpForm.words(missing: $0)) }
+        if let missing {
             focus = missing
             return
         }

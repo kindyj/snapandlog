@@ -224,6 +224,14 @@ public struct GoogleSignUpForm: Equatable, Sendable {
         return nil
     }
 
+    /// What is said under an empty field `missing` names.
+    public static func words(missing field: Field) -> String {
+        switch field {
+        case .name: MissingField.name
+        case .code: MissingField.inviteCode
+        }
+    }
+
     /// The body, as `viewSignup` sends it: the name and the code as typed (the server cleans the name).
     public func body(signupToken: String, consentVersion: String, askingForTheCode: Bool) -> GoogleSignUpBody {
         GoogleSignUpBody(

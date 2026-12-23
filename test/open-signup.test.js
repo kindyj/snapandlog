@@ -298,8 +298,8 @@ test("a new account records when consent was given and to which wording, and the
     assert.deepEqual(health_consents, [{ version: HEALTH_CONSENT.version, agreed_at: "2026-12-06 12:00:00" }]);
     assert.equal(account.open_signup, true);
   }
-  // Nothing is stored for the age box: no birth date is asked for it.
-  assert.equal(env.db.prepare("SELECT birth_date FROM users WHERE id = ?").get(ann.id).birth_date, null);
+  // Nothing is stored for the age box: no birth year is asked for it.
+  assert.equal(env.db.prepare("SELECT birth_year FROM users WHERE id = ?").get(ann.id).birth_year, null);
 });
 
 test("a consent is only ever added to: no UPDATE, REPLACE or DELETE changes one, and only the account's deletion takes it", async (t) => {
@@ -401,7 +401,20 @@ test("an account with no consent is asked both boxes once, and every consent it 
 // without pinning its words, fails here. Add a line for a new version; never change an old one.
 const CONSENT_WORDING = {
   "2026-12-06": "7aca193deb92bdc9803e2873dac24c96af5287a9d3fa9335054c3d6c0ce15686",
+  "2026-12-22": "0dfcc929624da548c9f271178a9eee06130cdf5b30891cedd340df7c53609ddf", // "birth year" for "birth date"
 };
+
+test("the consent of 2026-12-22 differs from the one before only in naming the birth year, and an account that agreed to that one is asked again", async (t) => {
+  const before = HEALTH_CONSENT.text.replace("birth year", "birth date");
+  assert.equal(crypto.createHash("sha256").update(before).digest("hex"), CONSENT_WORDING["2026-12-06"]);
+
+  const env = await start(t);
+  const ann = await env.oldAccount("Ann", "2026-12-06");
+  assert.equal((await ann("GET", "/api/me")).body.user.needs_consent, true);
+  const given = await ann("POST", "/api/me/consent", BOXES);
+  assert.deepEqual([given.status, given.body.user.needs_consent], [200, false]);
+  assert.deepEqual(consents(env, ann.id).map((c) => c.version), ["2026-12-06", HEALTH_CONSENT.version], "both are kept");
+});
 
 test("the consent's words are pinned to their version, and name the address to write to", () => {
   const hash = crypto.createHash("sha256").update(HEALTH_CONSENT.text).digest("hex");

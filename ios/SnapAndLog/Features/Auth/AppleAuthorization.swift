@@ -9,6 +9,9 @@ nonisolated struct AppleCredential: Equatable, Sendable {
     /// The given name the person shared, which Apple hands over at the first authorization for this app
     /// only, and nil every time after.
     let givenName: String?
+    /// The authorization code, as text: single use and good for five minutes, so it is sent at once. Nil
+    /// when Apple gave none, which stops nothing.
+    let authorizationCode: String?
 }
 
 /// Why Apple's sheet handed nothing over.
@@ -72,6 +75,9 @@ private struct AppleSheet: AppleAuthorizing {
               let data = credential.identityToken,
               let token = String(data: data, encoding: .utf8)
         else { throw AppleSheetError.failed }
-        return AppleCredential(identityToken: token, givenName: credential.fullName?.givenName)
+        return AppleCredential(
+            identityToken: token, givenName: credential.fullName?.givenName,
+            authorizationCode: credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
+        )
     }
 }

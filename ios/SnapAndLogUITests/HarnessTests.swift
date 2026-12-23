@@ -1,3 +1,4 @@
+import os
 import XCTest
 
 /// The stand-in server and ScreenshotTestCase (docs/ios.md, "Writing a UI test with canned answers"),
@@ -71,6 +72,22 @@ final class HarnessTests: ScreenshotTestCase {
         XCTAssertEqual(server.failures, [])
     }
 
+    func testAHeldAnswerWaitsForItsRelease() {
+        let hold = StubHold()
+        let sent = OSAllocatedUnfairLock(initialState: [String]())
+        hold.whenReleased { sent.withLock { $0.append("first") } }
+        hold.whenReleased { sent.withLock { $0.append("second") } }
+        XCTAssertEqual(sent.withLock { $0 }, [])
+
+        hold.release()
+        XCTAssertEqual(sent.withLock { $0 }, ["first", "second"])
+
+        // Released, it holds nothing more, and a second release sends nothing again.
+        hold.whenReleased { sent.withLock { $0.append("later") } }
+        hold.release()
+        XCTAssertEqual(sent.withLock { $0 }, ["first", "second", "later"])
+    }
+
     func testRequestWithNoAnswerIsA500NamingTheFile() throws {
         let server = try StubServer(scenarios: ["harness"])
         let answer = server.respond(to: request("POST", "/api/meals"))
@@ -85,7 +102,7 @@ final class HarnessTests: ScreenshotTestCase {
         XCTAssertEqual(answer.status, 200)
         XCTAssertEqual(answer.headers["Cache-Control"], "no-store")
         XCTAssertEqual(answer.headers["Content-Type"], "application/json; charset=utf-8")
-        XCTAssertTrue(text(answer).hasPrefix(#"{"google":false,"mail":true,"signup":"invite","consent":{"#), text(answer))
+        XCTAssertTrue(text(answer).hasPrefix(#"{"google":false,"google_app":false,"apple":false,"mail":true,"signup":"invite","consent":{"#), text(answer))
 
         let file = #"{ "status" : 201, "body" : {"weight": 160.2, "note": "a } and a \" and a ]", "list": [1, {"x": []}]} , "z": 1}"#
         let body = RawJSON.member("body", of: Data(file.utf8)).map { String(decoding: $0, as: UTF8.self) }

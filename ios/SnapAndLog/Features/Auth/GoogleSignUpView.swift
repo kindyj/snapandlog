@@ -18,6 +18,9 @@ struct GoogleSignUpView: View {
     @State private var config: Config
     @State private var form: GoogleSignUpForm
     @State private var error: String?
+    /// The empty field that holds the form back, its sentence said under it until the next "Create
+    /// account" or anything typed.
+    @State private var held: Held<GoogleSignUpForm.Field>?
     @State private var busy = false
     @FocusState private var focus: GoogleSignUpForm.Field?
 
@@ -48,6 +51,7 @@ struct GoogleSignUpView: View {
                         .focused($focus, equals: .name)
                         .onSubmit { focus = askCode ? .code : nil }
                 }
+                HeldLine(held, at: .name)
                 if askCode {
                     LabelledField(label: "Invite code") {
                         TextField("Invite code", text: $form.code, prompt: Text(""))
@@ -58,6 +62,7 @@ struct GoogleSignUpView: View {
                             .submitLabel(.done)
                             .focused($focus, equals: .code)
                     }
+                    HeldLine(held, at: .code)
                 }
                 CheckBox("I am 18 or older.", isOn: $form.adult, id: "signup-adult")
                 CheckBox(config.consent.text, isOn: $form.consent, id: "signup-consent")
@@ -77,6 +82,8 @@ struct GoogleSignUpView: View {
                 .foregroundStyle(Theme.brand)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
+        .onChange(of: form) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         .overlay {
             if busy {
                 BusyOverlay("Creating your account…")
@@ -91,8 +98,11 @@ struct GoogleSignUpView: View {
 
     private func create() {
         guard !busy else { return }
-        // Empty `required` fields: nothing is sent, and the cursor goes to the first, as in a browser.
-        if let missing = form.missing(askingForTheCode: askCode) {
+        // Empty `required` fields: nothing is sent, and the first says so, the cursor in it, as in a
+        // browser.
+        let missing = form.missing(askingForTheCode: askCode)
+        held = missing.map { Held($0, GoogleSignUpForm.words(missing: $0)) }
+        if let missing {
             focus = missing
             return
         }

@@ -39,6 +39,9 @@ public enum LogFood {
         public let offersSettings: Bool
     }
 
+    /// The page's button under the locked notice, where `offersSettings` is true.
+    public static let goToSettings = "Go to Settings"
+
     /// The line under both notices, the website's.
     public static let meanwhile = "Meanwhile you can log by barcode, by typing the numbers, or by logging a past meal again."
 
@@ -51,6 +54,12 @@ public enum LogFood {
     /// website does the same and says nothing. So the app says which day.
     public static func dayToName(_ day: String, today: String, in timeZone: TimeZone = .current) -> Date? {
         day == today ? nil : Days.parseDay(day, in: timeZone)
+    }
+
+    /// The locked notice for the app on this server. Its Settings links Google with the app's own switch
+    /// (`Config.googleApp`); `Config.google` is the website's.
+    public static func lockedNotice(_ config: Config) -> Notice {
+        lockedNotice(mail: config.mail, google: config.googleApp)
     }
 
     /// `aiLockedNotice()`, worded for what this server can do (`GET /api/config`): confirm an address

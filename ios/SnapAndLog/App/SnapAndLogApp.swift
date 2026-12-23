@@ -1,3 +1,4 @@
+import SnapLogCore
 import SwiftUI
 
 @main
@@ -6,14 +7,17 @@ struct SnapAndLogApp: App {
     /// frame").
     @State private var model = AppModel(api: .live())
 
+    /// Dark, whatever the phone is set to, until Light is chosen in Settings (`AppearanceCard`).
+    @AppStorage(Appearance.key) private var appearance = Appearance.standard
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
                 .environment(\.photoLoader, model.photos)
                 .tint(Theme.brand)
-                // Dark by default, as the website is. A light choice can be added in Settings later.
-                .preferredColorScheme(.dark)
+                // On the root, so it holds for the whole window: sheets, alerts and the system's own screens.
+                .preferredColorScheme(appearance == .light ? .light : .dark)
         }
     }
 }

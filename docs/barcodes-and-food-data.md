@@ -90,6 +90,23 @@ The routes are in `server/barcode-routes.js` (`registerBarcodes`): the barcode r
   - "Check the numbers again" (and Back) return to the filled form. From "Use up the N left" it fills that screen as a scanned product does.
   - Remembering such a food under a name instead is not built (#207's second option; the `products` table is keyed by barcode).
 
+### Reporting another person's label, and removing one (2026-12-23)
+
+App Review guideline 1.2 asks for a way to report what other people wrote and a way to act on it. The owner's decision (2026-12-23): the name and brand stay shown, there is no word filter, and a reported label stays visible to others until an admin removes it.
+
+- **What can be reported:** the row another person read from a label (step 4 of "Scanning a barcode"). Only on one, the product carries `label_id` (the row's id) and `reported` (whether this person has reported it).
+- **"Report these numbers"** is on the product's screen, under "Nobody has checked these", and on "Use up the N left", which shows the same name and numbers: `labelReport` in `public/app.js`, `LabelReportControl` in the iPhone app. Once made, "You reported these numbers. We will look at them." stands in its place, now and at each later scan.
+- **`POST /api/foods/barcode/:code/report`** with `{label_id}` writes one row of `label_reports` (person, label, time). A second report answers the same and changes nothing. `label_id` says which label was on the screen, as a newer one may have come since; it must be a shared label of that barcode, not one's own and not removed, or the answer is a 404. The limits are in `docs/limits-and-storage.md`.
+- **The admin's list** is on the website's Settings (`labelsCard` in `admin/admin.js`): `GET /api/admin/labels`, the last reported first, 100 at most with the total, each with its count. It names neither the saver nor the reporters. A label its saver has since turned into a correction is shown to nobody, so it is not listed.
+- **Removing one** (`DELETE /api/admin/labels/:id`) sets `products.unshared_at` and deletes the label's reports.
+  - The saver keeps the row as it was: their scans still show it, and they can still change it. Only the sharing stops. They are not told; the time is in their data export.
+  - It stays stopped when they save over the row, so a removed name cannot be put back by saving it again.
+  - It lasts only as long as the saver's account, as the mark is on their row. Someone who deletes their account, signs up again and saves the same label has it shown to others again; it can be reported and removed again.
+  - The next person to scan the barcode gets the newest label of anyone else, or the label screen.
+  - Only a label with a report can be removed. A row's id is given out again after its account is deleted, and a new row has no reports, so an old list cannot remove the wrong label.
+- **Not built:** dismissing a report whose label is fine (it stays in the list), undoing a removal, and telling the saver or the reporter what came of it.
+- `test/label-report.test.js` covers the routes, the page's control and the admin's card.
+
 ## The amount screen and serving sizes (issue #212)
 
 - The "How much you ate" screen starts at one serving when a serving can be known, and otherwise with the amount empty.
@@ -328,8 +345,8 @@ The routes are in `server/barcode-routes.js` (`registerBarcodes`): the barcode r
 - The page loads them only when the browser has no barcode reader of its own.
 - They must be committed, because a deploy is a `git archive` of the repo.
 - **Licence notices for those files** (issue #37) sit beside them: `zxing-cpp.LICENSE.txt` (Apache-2.0 and the copyright holders named in zxing-cpp's source; the project has no NOTICE file), `zxing-wasm.LICENSE.txt` and `barcode-detector.LICENSE.txt` (MIT), and `THIRD-PARTY-NOTICES.txt` for what is compiled inside the .wasm.
-- `gs1-syntax-dictionary.LICENSE.txt` (Apache-2.0, with the three copyright lines of the Dictionary's own header) is the licence of GS1's Barcode Syntax Dictionary, from which the table of GS1 Application Identifiers in `public/app.js` and in the iPhone app's `GS1.swift` is derived (#377). Apache-2.0 section 4(a) asks that whoever gets the Work or a Derivative Work gets a copy of the licence, 4(b) that a changed file says so, and 4(c) that the Source form keeps the copyright notices. The website serves this file and `licenses.html` links it. The iPhone app carries the same file as a resource (`ios/project.yml` adds it from `public/vendor/`, so there is one copy) and shows it from Settings, "Acknowledgements and licences" (`LicencesView`, test `LicencesTests`). Both comments beside the table repeat the copyright lines and say how the table was changed.
-- `public/licenses.html` names them, the GS1 Barcode Syntax Dictionary and the food-data sources, and is linked from Settings and the sign-in screen.
+- `gs1-syntax-dictionary.LICENSE.txt` (Apache-2.0, with the three copyright lines of the Dictionary's own header) is the licence of GS1's Barcode Syntax Dictionary, from which the table of GS1 Application Identifiers in `public/app.js` and in the iPhone app's `GS1.swift` is derived (#377). Apache-2.0 section 4(a) asks that whoever gets the Work or a Derivative Work gets a copy of the licence, 4(b) that a changed file says so, and 4(c) that the Source form keeps the copyright notices. The website serves this file and `licenses.html` links it. The iPhone app carries the same file as a resource (`ios/project.yml` adds it from `public/vendor/`, so there is one copy) and shows it in "Acknowledgements and licences", reached from Settings and the sign-in screen (`LicencesView`, test `LicencesTests`), with the page's food-data credits but not its barcode reader's notices, which the app has no use for. Both comments beside the table repeat the copyright lines and say how the table was changed.
+- `public/licenses.html` names them, the GS1 Barcode Syntax Dictionary, the food-data sources, and the app's own licence with the "Source code" link, and is linked from Settings and the sign-in screen.
 - Replacing a vendored file means re-reading these notices. `.github/vendored.json` pins the two files' versions and sha256 hashes (change them with the file; `docs/dependencies.md`), but not the notices.
 - How each third-party entry was established is written in `THIRD-PARTY-NOTICES.txt` itself, in three grades:
   - seen as text in the binary (stb_image's error strings; libc++'s mangled `NSt3__2`, 35 times);

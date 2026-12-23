@@ -245,11 +245,12 @@ final class LogTests: ScreenshotTestCase {
     /// page stops moving (its end: the element then stays where it is). Small, because at the largest text
     /// size `reach`'s full swipes have jumped over the element and back.
     ///
-    /// Each drag is made in the page's right margin, where no control takes the touch. Made down the middle
+    /// Each drag is made in the page's left margin, where no control takes the touch. Made down the middle
     /// of the screen at AccessibilityXXXL, the drags stopped moving the page with the weight field lying under
     /// their start, so the page's end seemed reached with the ways in still below the screen (2026-12-21).
-    /// Each moves the page about a fifth of the screen, and at that size the page is at its longest, hence up
-    /// to 25 of them.
+    /// Made in the right margin, some took hold of the scroll indicator, and dragging that up scrolls the page
+    /// back up: 25 drags did not bring the unit menu into place (2026-12-23). Each moves the page nearly a fifth of
+    /// the screen.
     @MainActor
     private func nudgeTo(_ element: XCUIElement, _ app: XCUIApplication) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there")
@@ -258,8 +259,8 @@ final class LogTests: ScreenshotTestCase {
         for step in 0..<25 {
             if element.isHittable, element.frame.midY > height * 0.15, element.frame.midY < height * 0.5 { return }
             let up = element.frame.midY >= height * 0.5
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.975, dy: up ? 0.45 : 0.25))
-            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.975, dy: up ? 0.25 : 0.45))
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.45 : 0.25))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.25 : 0.45))
             from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
             // The page did not move: the end of it. Fine if the element can be tapped there.
             if step > 0, abs(element.frame.midY - last) < 2 {

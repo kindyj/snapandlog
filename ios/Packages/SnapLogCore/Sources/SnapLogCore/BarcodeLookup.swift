@@ -117,6 +117,29 @@ public struct BarcodeKept: Decodable, Equatable, Sendable {
     public let product: Product
 }
 
+/// "Report these numbers", on another person's label: `labelReport` in public/app.js, and the body of POST
+/// /api/foods/barcode/:code/report, which names the label shown. The server keeps one report a person and
+/// label, and answers a second as the first.
+public struct LabelReport: Encodable, Equatable, Sendable {
+    public static let button = "Report these numbers"
+    public static let done = "You reported these numbers. We will look at them."
+
+    public let labelID: Int
+    /// The request's path, not in its body.
+    public let path: String
+
+    /// Nil for a product that is not another person's label, which has nothing to report.
+    public init?(_ p: Product) {
+        guard let labelID = p.labelID, let barcode = p.barcode else { return nil }
+        self.labelID = labelID
+        path = "\(BarcodeScan.lookUpPath(barcode))/report"
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case labelID = "label_id"
+    }
+}
+
 /// The words of the screens a lookup leads to: the top of `viewProduct`, and `viewQuestion`. The label
 /// screen's are `LabelScreen`'s.
 public enum BarcodeScreens {

@@ -294,6 +294,31 @@ final class UseUpTests: ScreenshotTestCase {
         _ = sent(server)
     }
 
+    /// Another person's label fills the screen, and can be reported from it.
+    @MainActor
+    func testReportingAnotherPersonsLabel() throws {
+        let server = try startServer(answers, "barcode-answers")
+        try answerTheAccount(server, TodayTests.day(0))
+        server.answer("GET", "/api/foods/lookups", try .fixture("lookups-none.json", scenario: answers))
+        let app = launchApp(server, token: token)
+        openTheScreen(app)
+        openTheCamera(app)
+        lookUp("5901234123457", app)
+        let notes = app.staticTexts["use-up-notes"]
+        XCTAssertTrue(
+            waitFor(timeout: 15) { notes.exists && notes.label == "Numbers per 100 g from a label another person photographed." },
+            "the label did not fill the screen"
+        )
+        let report = app.buttons["Report these numbers"]
+        reach(report, app)
+        snap("use-up-others-label", after: 1)
+        tap(report, app)
+        XCTAssertTrue(app.staticTexts["You reported these numbers. We will look at them."].waitForExistence(timeout: 10), "the report was not said to be made")
+        XCTAssertFalse(report.exists, "a label reported is offered again")
+        let request = try XCTUnwrap(server.requests("POST", "/api/foods/barcode/5901234123457/report").first)
+        XCTAssertEqual(body(request) as NSDictionary, ["label_id": 7] as NSDictionary)
+    }
+
     // MARK: Helpers
 
     @MainActor

@@ -41,8 +41,7 @@ final class ForgotPasswordTests: ScreenshotTestCase {
 
         // Not an address: Safari's words, nothing sent.
         XCTAssertTrue(waitForFocus(email), "the cursor did not go to the address")
-        app.typeText("sam")
-        XCTAssertTrue(waitFor { email.value as? String == "sam" }, "the address holds \(String(describing: email.value))")
+        typeAndWait("sam", into: email)
         ask(app)
         XCTAssertTrue(app.staticTexts["Enter an email address"].waitForExistence(timeout: 10), "an address that is not one was not held back")
         XCTAssertTrue(server.requests("POST", "/api/password/forgot").isEmpty, "an address that is not one was sent")
@@ -110,11 +109,7 @@ final class ForgotPasswordTests: ScreenshotTestCase {
         reach(field, app)
         field.tap()
         let old = (field.value as? String) ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
-        // The keys reach the app late on a loaded runner, so the tap that follows waits for them. An email
-        // field may drop the spaces at either end.
-        let wanted = text.trimmingCharacters(in: .whitespaces)
-        XCTAssertTrue(waitFor { (field.value as? String)?.trimmingCharacters(in: .whitespaces) == wanted }, "the field holds \(String(describing: field.value))")
+        replaceText(in: field, deleting: old.count, with: text)
     }
 
     /// Waits for the `answer`th answer to POST /api/password/forgot, then for these words under the form.

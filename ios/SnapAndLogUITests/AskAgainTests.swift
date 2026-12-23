@@ -44,7 +44,7 @@ final class AskAgainTests: ScreenshotTestCase {
         let title = app.textFields["meal-title"]
         bring(title, app)
         title.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-        title.typeText(" x")
+        typeAndWait(" x", into: title, holding: "Salmon, rice and asparagus x")
         done(app)
         XCTAssertTrue(waitFor { title.value as? String == "Salmon, rice and asparagus x" }, "the name holds \(String(describing: title.value))")
 
@@ -53,7 +53,7 @@ final class AskAgainTests: ScreenshotTestCase {
         bring(note, app)
         XCTAssertEqual(note.value as? String, "Salmon with rice, roasted asparagus")
         note.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.9)).tap()
-        note.typeText(", but it is trout")
+        typeAndWait(", but it is trout", into: note, holding: "Salmon with rice, roasted asparagus, but it is trout")
         done(app)
         XCTAssertTrue(waitFor { note.value as? String == "Salmon with rice, roasted asparagus, but it is trout" }, "the words hold \(String(describing: note.value))")
         let weight = app.textFields["meal-weight"]
@@ -61,7 +61,7 @@ final class AskAgainTests: ScreenshotTestCase {
         XCTAssertEqual(weight.value as? String, "14.1", "the weight typed on the Log screen did not carry to the editor")
         weight.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         XCTAssertTrue(waitForFocus(weight, timeout: 30), "a tap did not give the weight the cursor")
-        weight.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "12")
+        replaceText(in: weight, deleting: 4, with: "12")
         done(app)
         XCTAssertTrue(app.staticTexts["= 340.19 g will be sent"].waitForExistence(timeout: 5), "the grams to be sent are not said")
 
@@ -159,7 +159,7 @@ final class AskAgainTests: ScreenshotTestCase {
         bring(weight, app)
         weight.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         XCTAssertTrue(waitForFocus(weight, timeout: 30), "a tap did not give the weight the cursor")
-        weight.typeText(XCUIKeyboardKey.delete.rawValue)
+        replaceText(in: weight, deleting: 1, with: "")
         done(app)
 
         for (name, words) in refusals {
@@ -261,7 +261,7 @@ final class AskAgainTests: ScreenshotTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no field \(field)")
         field.tap()
         XCTAssertTrue(waitForFocus(field, timeout: 30), "a tap did not give \(field) the cursor")
-        field.typeText(text)
+        typeAndWait(text, into: field)
         done(app)
         XCTAssertTrue(waitFor { field.value as? String == text }, "the field holds \(String(describing: field.value))")
     }

@@ -162,7 +162,7 @@ final class RenameTests: ScreenshotTestCase {
         // Typed and not sent, then Settings selected again: the card starts again, nothing said.
         reach(field, app)
         field.tap()
-        app.typeText("Sam")
+        typeAndWait("Sam", into: field, holding: (field.value as? String ?? "") + "Sam")
         // The keyboard put away by a drag down the page, so the tab bar is not under it.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))

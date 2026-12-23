@@ -61,9 +61,9 @@ final class ProductExtrasTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["In 100 g:"].exists)
 
         app.textFields["fix-serving"].tap()
-        app.textFields["fix-serving"].typeText("40")
+        typeAndWait("40", into: app.textFields["fix-serving"])
         app.textFields["fix-printed"].tap()
-        app.textFields["fix-printed"].typeText("1/2 cup (40g)")
+        typeAndWait("1/2 cup (40g)", into: app.textFields["fix-printed"])
         putTheKeyboardAway(app)
         tapInTheForm(app.buttons["Save my numbers"], app)
         let saving = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Saving")).firstMatch.waitForExistence(timeout: 3)
@@ -179,10 +179,10 @@ final class ProductExtrasTests: ScreenshotTestCase {
         XCTAssertTrue(server.requests("PUT", "/api/foods/barcode/0051500255162").isEmpty, "numbers the page refuses were sent")
 
         kcal.tap()
-        kcal.typeText("600")
+        typeAndWait("600", into: kcal)
         let serving = app.textFields["fix-serving"]
         serving.tap()
-        serving.typeText("30")
+        typeAndWait("30", into: serving)
         putTheKeyboardAway(app)
         tapInTheForm(save, app)
         let refused = text(app, "You have saved your own numbers for 2,000 products, the most an account can.").waitForExistence(timeout: 10)
@@ -248,7 +248,7 @@ final class ProductExtrasTests: ScreenshotTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let typed = (field.value as? String) ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count) + code)
+        replaceText(in: field, deleting: typed.count, with: code)
         putTheKeyboardAway(app)
         let button = app.buttons["Look it up"]
         reach(button, app)

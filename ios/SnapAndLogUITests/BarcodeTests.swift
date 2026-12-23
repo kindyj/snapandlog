@@ -208,7 +208,7 @@ final class BarcodeTests: ScreenshotTestCase {
             let field = app.textFields[id]
             reach(field, app)
             field.tap()
-            field.typeText(value)
+            typeAndWait(value, into: field)
             putTheKeyboardAway(app)
         }
         let save = app.buttons["Save this product"]
@@ -567,7 +567,7 @@ final class BarcodeTests: ScreenshotTestCase {
     private func retype(_ text: String, into field: XCUIElement, _ app: XCUIApplication) {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let typed = (field.value as? String) ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count) + text)
+        replaceText(in: field, deleting: typed.count, with: text)
     }
 
     /// "Look it up", with the keyboard put away first: under the camera's box the button can be under it.

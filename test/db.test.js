@@ -10,6 +10,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { deletionRecordName, makeDeletionRecords, readDeletionRecordName } from "../server/backup.js";
@@ -417,6 +418,26 @@ test("when the file cannot be written over, the emptied column waits for the nex
   assert.ok(!columnsOf(db).includes("birth_date"));
   assert.deepEqual(birthYears(db), YEARS);
   db.close();
+});
+
+test("a start waits for a lock another process holds, from its first statement on", async () => {
+  const file = newFile();
+  quietly(() => openDb(file, "DELETE").close());
+  // Held by another thread, as this one stands still while it waits: 700 ms, of the 5 seconds a start waits.
+  const holder = new Worker(`
+    const { DatabaseSync } = require("node:sqlite");
+    const { parentPort, workerData } = require("node:worker_threads");
+    const db = new DatabaseSync(workerData);
+    db.exec("BEGIN EXCLUSIVE");
+    parentPort.postMessage("held");
+    setTimeout(() => { db.exec("COMMIT"); db.close(); }, 700);
+  `, { eval: true, workerData: file });
+  const gone = new Promise((resolve) => holder.once("exit", resolve));
+  await new Promise((resolve, reject) => holder.once("message", resolve).once("error", reject));
+  const db = openDb(file, "DELETE");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users").get().n, 0);
+  db.close();
+  await gone;
 });
 
 test("ai_spend starts with the spend already in ai_calls, copied once and never again", () => {

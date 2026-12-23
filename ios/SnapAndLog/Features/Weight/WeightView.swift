@@ -134,7 +134,8 @@ struct WeightView: View {
         // for the weigh-ins twice (the simulator run of 2026-12-09), hence `started`.
         .onChange(of: tab, initial: true) { _, now in
             if now != .weight {
-                started = false
+                // From "Before you go on" to Settings and back, a weight typed before it is still there.
+                if !model.needsConsent { started = false }
             } else if !started {
                 started = true
                 startAgain()

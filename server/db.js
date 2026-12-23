@@ -7,8 +7,8 @@ export function openDb(path, journalMode = "WAL") {
   if (!/^(WAL|DELETE|TRUNCATE)$/.test(journalMode)) throw new Error(`Unknown journal mode: ${journalMode}`);
   const db = new DatabaseSync(path);
   db.exec(`
+    PRAGMA busy_timeout = 5000; -- first: setting the journal mode waits for a lock too
     PRAGMA journal_mode = ${journalMode};
-    PRAGMA busy_timeout = 5000;
     PRAGMA foreign_keys = ON;
     -- Added 2026-12-01 (issue #32 finding 12): what is deleted is overwritten with zeros, so a
     -- deleted account's meals, photos and weigh-ins are not left readable in the file's free space.

@@ -10,6 +10,11 @@
 import crypto from "node:crypto";
 import { z } from "zod";
 
+// How long a browser may keep a meal photo, in seconds: the photo route sends it as `max-age`, and
+// the marker of a browser that has been signed in (`server/auth.js`) lasts this long beyond the
+// session, so the two cannot drift apart.
+export const PHOTO_CACHE_SECONDS = 31536000;
+
 // A day is the phone's local date, YYYY-MM-DD. Until 2026-12-01 (issue #79) any eight digits
 // were taken, so a database can hold a row on a day such as 9999-99-99; DELETE of a weigh-in
 // still takes that shape (LooseDay), so such a row can be removed. The server never knows

@@ -49,6 +49,7 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       named: ${{ steps.plan.outputs.named }}
+      services_off: ${{ steps.services.outputs.labels }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -195,6 +196,17 @@ jobs:
           fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "named=$named" >> "$GITHUB_OUTPUT"
+      - name: Read the simulator services to switch off
+        # For "Start the simulator" in each shard, which has no checkout.
+        id: services
+        run: |
+          labels=$(sed -E 's/[[:space:]]+$//; /^(#|$)/d' ios/simulator-services-off.txt)
+          if [ -z "$labels" ] || printf '%s\n' "$labels" | grep -vE '^[A-Za-z0-9._-]+$'; then
+            echo "::error::ios/simulator-services-off.txt must hold one launchd label a line"
+            exit 1
+          fi
+          echo "$(printf '%s\n' "$labels" | wc -l) services"
+          echo "labels=$(printf '%s\n' "$labels" | paste -sd ' ' -)" >> "$GITHUB_OUTPUT"
 
   warm:
     # A simulator's first boot keeps the runner busy for minutes after it says it has booted: it migrates
@@ -408,7 +420,14 @@ jobs:
         # (actions/runner-images#12948). With the warmed data folder from the cache ("Warm the simulator"
         # above), its boot is not a first one. It boots in the background while the build products come
         # down.
+        #
+        # The background services the tests do without are switched off first. Every boot starts them, and
+        # for about six minutes their work (wallpapers, widgets, shortcuts, health) took the disk and the
+        # processor from the shard's first tests: docs/ios.md, "A shard's own boot". launchd_sim reads the
+        # list from this file when it starts. The file is not documented; "Check the services were off"
+        # says whether it was read, and if it was not, the tests run all the same, as slowly as before.
         env:
+          SERVICES_OFF: ${{ needs.plan.outputs.services_off }}
           RUNTIME: ${{ steps.simulator.outputs.runtime }}
           TYPE: ${{ steps.simulator.outputs.type }}
           WARM: ${{ needs.warm.result }}
@@ -422,6 +441,16 @@ jobs:
             echo "::warning::No warmed data folder in the cache (Warm the simulator: $WARM), so this simulator boots for the first time. Its first boot keeps the runner busy for 10 to 15 minutes, and early tests may fail on XCTest's own timeouts (\"Failed to get screenshot\", kAXErrorIPCTimeout): see \"What used the processor\" at the end of this job, and docs/ios.md."
           fi
           echo "SIMULATOR_ID=$udid" >> "$GITHUB_ENV"
+          overrides="/private/var/tmp/com.apple.CoreSimulator.SimDevice.$udid"
+          mkdir -p -m 700 "$overrides"
+          {
+            echo '<?xml version="1.0" encoding="UTF-8"?>'
+            echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+            echo '<plist version="1.0"><dict>'
+            for label in $SERVICES_OFF; do echo "<key>$label</key><true/>"; done
+            echo '</dict></plist>'
+          } > "$overrides/disabled.plist"
+          plutil -lint "$overrides/disabled.plist"
           date +%s > "$RUNNER_TEMP/boot-started"
           # "Wait for the simulator" waits for boot.status, which holds bootstatus's exit status.
           nohup bash -c 'xcrun simctl bootstatus "$1" -b > "$2/boot.log" 2>&1; echo $? > "$2/boot.status"' \
@@ -461,7 +490,39 @@ jobs:
           echo "Arguments: ${args[*]:-none, every test}"
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,arch=arm64,id=$SIMULATOR_ID" \
-            -resultBundlePath "$RUNNER_TEMP/SnapAndLog.xcresult" ${args[@]+"${args[@]}"}
+            -resultBundlePath "$RUNNER_TEMP/SnapAndLog.xcresult" ${args[@]+"${args[@]}"} 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      - name: How long the app took to launch
+        # The measure of what a shard's own boot costs its first tests (docs/ios.md, "A shard's own boot"):
+        # for each test, in the order they ran, the seconds since the boot was done, those the app's first
+        # launch took (from XCTest's "Launch" to its first step after the app went idle), and its longest
+        # step. The last job prints every shard's first tests together.
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/shard/$SHARD_NAME"
+          booted=$(stat -f %m "$RUNNER_TEMP/boot.status")
+          echo "Test, seconds from the boot to its start, launch, longest step, result:"
+          awk -v booted="$booted" '
+            /^Test Case .*SnapAndLogUITests\..* started/ {
+              name = $0; sub(/^.*SnapAndLogUITests\./, "", name); sub(/\].*/, "", name); sub(/ /, "/", name)
+              start = ""; from = ""; launch = ""; last = ""; longest = 0
+              next
+            }
+            name != "" && /^ +t = +[0-9.]+s Start Test at / { start = $(NF - 1) " " substr($NF, 1, 8) }
+            name != "" && /^ +t = +[0-9.]+s / {
+              t = $0; sub(/^ +t = +/, "", t); step = t; sub(/s .*/, "", t); sub(/^[0-9.]+s +/, "", step)
+              if (last != "" && t - last > longest) longest = t - last
+              last = t
+              if (from == "" && step ~ /^Launch com\.snapandlog\.app/) from = t
+              else if (from != "" && launch == "" && step !~ /^(Terminate|Setting up|Wait for com)/) launch = t - from
+              next
+            }
+            name != "" && /^Test Case .* (passed|failed) \(/ {
+              if (launch != "") {
+                "date -j -f \"%Y-%m-%d %H:%M:%S\" \"" start "\" +%s" | getline epoch
+                printf "%s\t%d\t%.1f\t%.1f\t%s\n", name, epoch - booted, launch, longest, ($0 ~ / passed \(/ ? "passed" : "failed")
+              }
+              name = ""
+            }' "$RUNNER_TEMP/tests.log" | tee "$RUNNER_TEMP/shard/$SHARD_NAME/launches.tsv"
       - name: List the tests that ran
         # The result bundle's test tree, read with `xcresulttool get test-results tests` (Xcode 16 and
         # later): each test is a node of nodeType "Test Case" under its class's "Test Suite", with
@@ -520,6 +581,21 @@ jobs:
               sim = ($0 ~ /RuntimeRoot/) ? "sim:" : ""; sub(/.*\//, "")
               printf "%8.0f s  %s%s\n", s, sim, $0
             }' | sort -rn | awk 'NR <= 15'
+      - name: Check the services were off
+        # Whether the simulator took "Start the simulator"'s list. After the tests, so it holds none up.
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        env:
+          SERVICES_OFF: ${{ needs.plan.outputs.services_off }}
+        run: |
+          xcrun simctl spawn "$SIMULATOR_ID" launchctl print-disabled system > "$RUNNER_TEMP/disabled.txt" || true
+          on=""
+          for label in $SERVICES_OFF; do
+            grep -Eq "\"$label\" => (disabled|true)" "$RUNNER_TEMP/disabled.txt" || on="$on $label"
+          done
+          echo "Asked to be off: $(printf '%s\n' $SERVICES_OFF | wc -l | tr -d ' '); not off:${on:- none}"
+          if [ -n "$on" ]; then
+            echo "::warning::The simulator did not keep all of ios/simulator-services-off.txt off, so the shard's first tests may have been slow: docs/ios.md, \"A shard's own boot\""
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # The shard's screenshots and its list of tests, for the last job, inside a folder named for the
         # shard. A shard of tests that launch no app (HarnessTests) has no screenshot.
@@ -591,6 +667,17 @@ jobs:
             shard=$(basename "$(dirname "$f")")
             jq -r --arg shard "$shard" '.. | objects | select(.nodeType == "Test Case")
               | [$shard, .nodeIdentifier, .result, (.duration // "")] | @tsv' "$f"
+          done
+      - name: How long the first launches took
+        # Each shard's first three tests against the rest of them: docs/ios.md, "A shard's own boot".
+        if: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}
+        run: |
+          for f in "$RUNNER_TEMP"/shards/ios-shard-*/launches.tsv; do
+            [ -s "$f" ] || continue
+            awk -F '\t' -v shard="$(basename "$(dirname "$f")")" '
+              NR <= 3 { printf "%s: test %d began %d s after the boot, launch %.1f s, longest step %.1f s, %s (%s)\n", shard, NR, $2, $3, $4, $5, $1; next }
+              { sum += $3; n++; if ($4 > longest) longest = $4 }
+              END { if (n) printf "%s: the %d after them, launch %.1f s on average, longest step %.1f s\n", shard, n, sum / n, longest }' "$f"
           done
       - name: Check each named test ran
         # xcodebuild runs nothing, and passes, for an -only-testing: name that matches no test, such as a

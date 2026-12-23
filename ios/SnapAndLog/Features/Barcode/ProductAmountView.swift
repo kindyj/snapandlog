@@ -150,6 +150,9 @@ struct ProductAmountView: View {
             }
         }
         .task { await askForGuess() }
+        .onChange(of: model.needsConsent) { _, asks in
+            if !asks { Task { await askForGuess() } }
+        }
         if product.barcode != nil {
             Button(ProductAmount.theseNumbersAreWrong) { openEdit() }
                 .foregroundStyle(Theme.brand)
@@ -296,9 +299,11 @@ struct ProductAmountView: View {
 
     /// The AI's guess at a serving (`askServingGuess`), asked once, as the screen opens, for a product
     /// `Serving.asksForGuess` names. Its answer is taken only while this screen is open; no guess, a
-    /// refusal or a failure leaves it as it was, saying nothing, as the page does.
+    /// refusal or a failure leaves it as it was, saying nothing, as the page does. Opened behind "Before you go
+    /// on" (the product was being looked up when it came up), the screen waits: it is an AI use, and asked for
+    /// once the person agrees.
     private func askForGuess() async {
-        guard !askedForGuess else { return }
+        guard !askedForGuess, !model.needsConsent else { return }
         askedForGuess = true
         guard asking, let barcode = product.barcode else { return }
         let answer = try? await model.api.askServingGuess(barcode)

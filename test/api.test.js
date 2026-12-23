@@ -1489,6 +1489,7 @@ const OWNED_BY = {
   health_consents: "user_id = ?", // each consent to the collection of health data (issue #260)
   ai_calls: "user_id = ?",
   products: "user_id = ?",
+  label_reports: "user_id = ?", // the labels of other people they reported
   serving_guesses: "user_id = ?",
   comparisons: "user_id = ?",
   comparison_results: "comparison_id IN (SELECT id FROM comparisons WHERE user_id = ?)",
@@ -1590,6 +1591,11 @@ test("deleting an account with its password takes every row the person had, and 
   const phone = holding((await sessionFor("/api/login", "Dell")).cookie); // a second browser
   // Someone else reads Dell's label for a barcode no database knows.
   assert.equal((await rae("GET", `/api/foods/barcode/${OWN_LABEL}`)).body.product.name, "Dell's label");
+
+  // And Dell reports someone else's.
+  assert.equal((await rae("PUT", "/api/foods/barcode/5901234123464", ownNumbers({ name: "Rae's label" }))).status, 200);
+  const raes = (await dell("GET", "/api/foods/barcode/5901234123464")).body.product;
+  assert.equal((await dell("POST", "/api/foods/barcode/5901234123464/report", { label_id: raes.label_id })).status, 201);
 
   const mine = rowsBy(id, true);
   for (const [table, rows] of Object.entries(mine)) {
@@ -2123,7 +2129,7 @@ test("every column of users is exported, or left out on purpose", async () => {
 test("an account with nothing in it exports valid JSON and an empty ZIP", async () => {
   const cat = await exportPerson("ExCat");
   const x = JSON.parse(await (await cat("GET", "/api/export")).text());
-  for (const key of ["sign_ins", "weigh_ins", "special_dates", "products", "serving_guesses", "ai_calls", "comparisons", "comparison_results", "feedback", "food_lookups", "meals"]) {
+  for (const key of ["sign_ins", "weigh_ins", "special_dates", "products", "label_reports", "serving_guesses", "ai_calls", "comparisons", "comparison_results", "feedback", "food_lookups", "meals"]) {
     assert.deepEqual(x[key], [], key);
   }
   assert.equal(x.account.name, "ExCat");

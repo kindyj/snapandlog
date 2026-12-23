@@ -163,6 +163,11 @@ export const LIMITS = {
   feedbackChars: 2000,
   feedbackPer24h: 5,
   feedback: 50,
+  // Reports of the numbers another person read from a label: how many one person may make in 24
+  // hours, and how many of theirs may be waiting for an admin in all.
+  labelReportsPer24h: 20,
+  labelReports: 200,
+  reportedLabelsShown: 100, // the most reported labels the admin screen lists at once (it says how many there are)
   // Photo ZIPs a person may start in one UTC day (issue #287); the data export is not counted.
   photoDownloadsPerDay: 3,
   // Tries at a new account name one account may make in one UTC day (#336; the manager's figure, Josh

@@ -219,6 +219,18 @@ export function openDb(path, journalMode = "WAL") {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS products_barcode_user ON products (barcode, COALESCE(user_id, 0));
 
+    -- Added 2026-12-23: who reported the numbers of a label another person saved, once for each
+    -- person and label. A report goes with the reporter's account, with the label's row (so with
+    -- its saver's account), and when an admin removes the label.
+    CREATE TABLE IF NOT EXISTS label_reports (
+      id         INTEGER PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      UNIQUE (user_id, product_id)
+    );
+    CREATE INDEX IF NOT EXISTS label_reports_product ON label_reports (product_id);
+
     -- Added 2026-12-02 (issue #120): the Open Food Facts products the app has cached, one per
     -- barcode, in a table of their own, apart from people's own entries in products. Open Food
     -- Facts' data is under a share-alike licence (the ODbL), so what came from it is kept where it
@@ -495,6 +507,10 @@ export function openDb(path, journalMode = "WAL") {
   // believed (not whole numbers from 0, or more than the call could cost at its most), so its
   // tokens stay NULL and a free one keeps its hold; NULL on every other call.
   addColumns(db, "ai_calls", [["usage_unreadable", "INTEGER"]]);
+  // Added 2026-12-23: when an admin removed a person's label from what others are shown (UTC, the app's
+  // clock); NULL on every other row. The row stays its person's own, and a later save of theirs over it
+  // leaves this as it is, so the label is not shown to others again.
+  addColumns(db, "products", [["unshared_at", "TEXT"]]);
   // After every column is added: the spend history is copied from them, and the rebuilt users
   // table has them all.
   let rebuilt;

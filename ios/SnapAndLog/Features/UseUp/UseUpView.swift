@@ -217,6 +217,10 @@ struct UseUpView: View {
             if let credit = found.credit {
                 FoodCredit(parts: credit)
             }
+            if let product = found.product {
+                LabelReportControl(product: product, busy: $busy)
+                    .id(product.labelID)
+            }
             SlotChooser(slot: $draft.slot)
             PrimaryButton(ProductAmount.addLabel(dayName: DayName.of(day, today: Days.localDay(Date())))) { add() }
         }

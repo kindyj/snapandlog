@@ -39,11 +39,16 @@ public struct Product: Codable, Equatable, Sendable {
     public var guessAsked: Bool
     /// The AI's guess at a serving, for this person only; nil when it was not asked or had no answer.
     public var servingGuess: ServingGuess?
+    /// On another person's label: the row, which a report of it names (`LabelReport`). Left out otherwise.
+    public var labelID: Int?
+    /// This person has reported that label. The server sends it beside `label_id`, and nothing otherwise.
+    public var reported: Bool
 
     public init(
         barcode: String?, name: String, brand: String = "", kcal100g: Double, protein100g: Double, carbs100g: Double,
         fat100g: Double, servingG: Double?, servingText: String, unit: String, source: String, origin: String? = nil,
-        mine: Bool = false, storeBarcode: String? = nil, guessAsked: Bool = false, servingGuess: ServingGuess? = nil
+        mine: Bool = false, storeBarcode: String? = nil, guessAsked: Bool = false, servingGuess: ServingGuess? = nil,
+        labelID: Int? = nil, reported: Bool = false
     ) {
         self.barcode = barcode
         self.name = name
@@ -61,6 +66,8 @@ public struct Product: Codable, Equatable, Sendable {
         self.storeBarcode = storeBarcode
         self.guessAsked = guessAsked
         self.servingGuess = servingGuess
+        self.labelID = labelID
+        self.reported = reported
     }
 
     enum CodingKeys: String, CodingKey {
@@ -75,10 +82,12 @@ public struct Product: Codable, Equatable, Sendable {
         case storeBarcode = "store_barcode"
         case guessAsked = "guess_asked"
         case servingGuess = "serving_guess"
+        case labelID = "label_id"
+        case reported
     }
 
     /// The fields `productFields` always sends are required. Those it leaves out when they have no
-    /// value are optional, and a missing `mine` or `guess_asked` is false, as the page reads them.
+    /// value are optional, and a missing `mine`, `guess_asked` or `reported` is false, as the page reads them.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         barcode = try c.decodeIfPresent(String.self, forKey: .barcode)
@@ -97,10 +106,13 @@ public struct Product: Codable, Equatable, Sendable {
         storeBarcode = try c.decodeIfPresent(String.self, forKey: .storeBarcode)
         guessAsked = try c.decodeIfPresent(Bool.self, forKey: .guessAsked) ?? false
         servingGuess = try c.decodeIfPresent(ServingGuess.self, forKey: .servingGuess)
+        labelID = try c.decodeIfPresent(Int.self, forKey: .labelID)
+        reported = try c.decodeIfPresent(Bool.self, forKey: .reported) ?? false
     }
 
     /// The server's shape: `serving_g` as null when there is none, `origin` and `store_barcode` left
-    /// out when there is none, and `serving_guess` (a guess, or null) only beside `guess_asked`.
+    /// out when there is none, and `serving_guess` (a guess, or null) only beside `guess_asked`, and
+    /// `reported` only beside `label_id`.
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(barcode, forKey: .barcode)
@@ -120,6 +132,10 @@ public struct Product: Codable, Equatable, Sendable {
         if guessAsked {
             try c.encode(true, forKey: .guessAsked)
             try c.encode(servingGuess, forKey: .servingGuess)
+        }
+        if let labelID {
+            try c.encode(labelID, forKey: .labelID)
+            try c.encode(reported, forKey: .reported)
         }
     }
 }

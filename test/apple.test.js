@@ -4,11 +4,14 @@
 
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import {
-  APPLE_ISSUER, AppleError, NONCE_SECONDS, appleFromEnv, fakeApple, fakeAppleToken, makeApple, makeAppleNonces, nonceClaim,
+  APPLE_ISSUER, AppleError, NONCE_SECONDS, appleFromEnv, appleSigninKey, appleTokensFromEnv, fakeApple, fakeAppleToken, makeApple,
+  makeAppleNonces, makeAppleTokens, nonceClaim,
 } from "../server/apple.js";
 import { HEALTH_CONSENT, accountName, createApp, madeUpName } from "../server/app.js";
 import { hashPassword, sha } from "../server/auth.js";
@@ -377,7 +380,7 @@ test("a new Apple account owes a name, both boxes and the invite code; then it i
     const pending = db.prepare("SELECT * FROM pending_signups").get();
     assert.deepEqual(
       { ...pending, expires_at: typeof pending.expires_at },
-      { token_hash: sha(first.body.signup_token), provider: "apple", subject: "fake-pat", email: "pat@privaterelay.example", name: "Pat", expires_at: "number" },
+      { token_hash: sha(first.body.signup_token), provider: "apple", subject: "fake-pat", email: "pat@privaterelay.example", name: "Pat", expires_at: "number", refresh_token: null },
     );
 
     const signUp = (more) =>
@@ -939,4 +942,271 @@ test("the website's Settings show a linked Apple account, and offer nothing that
   assert.match(words(password.signInCard()), /With your name and password\./);
   assert.deepEqual(forms(password.deleteAccountCard()), ["(the page's own)"]);
   assert.equal(cards({ ...base, has_password: true }, { google: false }).signInCard(), null, "nothing to show");
+});
+
+// ---------- telling Apple that an account was deleted (kindyj/snapandlog#93) ----------
+
+const signin = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+const P8 = signin.privateKey.export({ type: "pkcs8", format: "pem" });
+const KEY_ID = "ABC123DEFG";
+const TEAM_ID = "DEF123GHIJ";
+
+/**
+ * makeAppleTokens with Apple's two addresses answered here: a code `code:<subject>:<n>` becomes the
+ * refresh token `refresh:<subject>:<n>`, once. `asked` lists every request, and each one's client
+ * secret is checked as Apple's "Creating a client secret" page describes it. `mode` makes Apple fail
+ * at "token", at "revoke" or at both ("all"), in the way `how` names.
+ */
+function appleTokensWith({ timeoutMs } = {}) {
+  const env = { asked: [], mode: "", how: "down", used: new Set() };
+  const fail = (signal) => {
+    if (env.how === "unreachable") throw new TypeError("fetch failed");
+    if (env.how === "hangs") {
+      // AbortSignal.timeout's timer does not keep Node alive on its own; a real request's socket would.
+      const alive = setInterval(() => {}, 1000);
+      return new Promise((_, reject) => signal.addEventListener("abort", () => (clearInterval(alive), reject(signal.reason))));
+    }
+    if (env.how === "refuses") return Response.json({ error: "invalid_client" }, { status: 400 });
+    return new Response("<html>busy</html>", { status: 503 });
+  };
+  const fetchStub = async (url, { method, body, signal }) => {
+    assert.equal(method, "POST");
+    assert.ok(body instanceof URLSearchParams, "sent as application/x-www-form-urlencoded");
+    const { client_id, client_secret, ...fields } = Object.fromEntries(body);
+    assert.equal(client_id, CLIENT_ID);
+    const [head, claims, signature] = client_secret.split(".");
+    const read = (part) => JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+    assert.deepEqual(read(head), { alg: "ES256", kid: KEY_ID });
+    const { iat, exp, ...who } = read(claims);
+    assert.deepEqual(who, { iss: TEAM_ID, aud: "https://appleid.apple.com", sub: CLIENT_ID });
+    assert.ok(exp > iat && exp - iat <= 15777000, "lasts no longer than Apple allows");
+    assert.ok(crypto.verify("sha256", Buffer.from(`${head}.${claims}`), { key: signin.publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "base64url")));
+    if (url === "https://appleid.apple.com/auth/token") {
+      env.asked.push(["token", fields]);
+      if (env.mode === "token" || env.mode === "all") return fail(signal);
+      const m = /^code:(.+):(\w+)$/.exec(fields.code);
+      if (!m || env.used.has(fields.code)) return Response.json({ error: "invalid_grant", error_description: `no ${fields.code}` }, { status: 400 });
+      env.used.add(fields.code);
+      const id_token = `${b64({ alg: "RS256" })}.${b64({ sub: m[1] })}.x`;
+      return Response.json({ access_token: "a", token_type: "Bearer", expires_in: 3600, refresh_token: `refresh:${m[1]}:${m[2]}`, id_token });
+    }
+    assert.equal(url, "https://appleid.apple.com/auth/revoke");
+    env.asked.push(["revoke", fields]);
+    if (env.mode === "revoke" || env.mode === "all") return fail(signal);
+    return new Response(null, { status: 200 });
+  };
+  env.tokens = makeAppleTokens({ clientId: CLIENT_ID, teamId: TEAM_ID, keyId: KEY_ID, privateKey: signin.privateKey, fetch: fetchStub, timeoutMs });
+  env.revoked = () => env.asked.filter(([what]) => what === "revoke").map(([, fields]) => fields);
+  return env;
+}
+/** Waits for a line of the log, which says how telling Apple ended: the deletion's answer does not wait for it. */
+async function said(logged, pattern) {
+  for (let i = 0; i < 500; i++) {
+    if (logged.some((line) => pattern.test(line))) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail(`never logged ${pattern}:\n${logged.join("\n")}`);
+}
+/** The Apple account `who` signs in (or, with `bearer`, deletes the account it is signed in to), sending `code` if given. */
+async function withCode({ ask }, who, code, { bearer } = {}) {
+  const asked = await ask("POST", bearer ? "/api/me/delete/apple/nonce" : "/api/apple/nonce", { bearer });
+  const { nonce } = asked.body;
+  return ask("POST", bearer ? "/api/me/delete/apple" : "/api/apple/signin", {
+    bearer, body: { identity_token: fakeAppleToken(who, nonce), nonce, ...(code === undefined ? {} : { authorization_code: code }) },
+  });
+}
+async function signUpWithCode(env, who, name, code) {
+  const first = await withCode(env, who, code);
+  assert.equal(first.body?.needs_signup, true, JSON.stringify(first.body));
+  assert.ok(!first.text.includes("refresh:"), "the app is never given the refresh token");
+  const made = await env.ask("POST", "/api/apple/signup", { body: { signup_token: first.body.signup_token, name, familyCode: "pancakes", ...BOXES } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  return { id: made.body.user.id, token: made.body.token };
+}
+const keptToken = (db, id) => db.prepare("SELECT refresh_token FROM identities WHERE user_id = ? AND provider = 'apple'").get(id)?.refresh_token;
+
+test("a code becomes a refresh token and a token is revoked, as Apple's pages say; a failure names no code, token or secret", async () => {
+  const a = appleTokensWith({ timeoutMs: 50 });
+  assert.equal(await a.tokens.exchange("code:pat:1", "pat"), "refresh:pat:1");
+  await a.tokens.revoke("refresh:pat:1");
+  assert.deepEqual(a.asked, [
+    ["token", { grant_type: "authorization_code", code: "code:pat:1" }],
+    ["revoke", { token: "refresh:pat:1", token_type_hint: "refresh_token" }],
+  ]);
+  const fails = (run, why, outage = false) => assert.rejects(run, (err) => {
+    assert.ok(err instanceof AppleError, err.message);
+    assert.match(err.message, why);
+    assert.doesNotMatch(err.message, /code:|refresh:|eyJ/);
+    assert.equal(err.outage, outage);
+    return true;
+  });
+  await fails(a.tokens.exchange("code:pat:1", "pat"), /answered 400 invalid_grant\.$/); // used already
+  await fails(a.tokens.exchange("code:sam:1", "pat"), /another Apple account's/);
+  const before = a.asked.length;
+  for (const junk of ["", null, undefined, 42, {}, "x".repeat(3000)]) await fails(a.tokens.exchange(junk, "pat"), /no authorization code/);
+  assert.equal(a.asked.length, before, "nothing that cannot be a code is sent to Apple");
+  a.mode = "all";
+  for (const [how, why, outage] of [["down", /answered 503\.$/, true], ["unreachable", /could not be reached: TypeError/, true], ["hangs", /could not be reached: TimeoutError/, true], ["refuses", /answered 400 invalid_client\.$/, false]]) {
+    a.how = how;
+    await fails(a.tokens.exchange("code:pat:2", "pat"), why, outage);
+    await fails(a.tokens.revoke("refresh:pat:1"), why, outage);
+  }
+  for (const answer of ["not json", "null", "{}", JSON.stringify({ refresh_token: "" }), JSON.stringify({ refresh_token: "refresh:pat:1" }), JSON.stringify({ refresh_token: "refresh:pat:1", id_token: "x.y.z" })]) {
+    const odd = makeAppleTokens({ clientId: CLIENT_ID, teamId: TEAM_ID, keyId: KEY_ID, privateKey: signin.privateKey, fetch: async () => new Response(answer) });
+    await assert.rejects(odd.exchange("code:pat:1", "pat"), AppleError, answer);
+  }
+});
+
+test("telling Apple is on only with the team, the key's id and the key; what is wrong is said without any value", () => {
+  const apple = {};
+  const all = { APPLE_CLIENT_ID: CLIENT_ID, APPLE_TEAM_ID: TEAM_ID, APPLE_SIGNIN_KEY_ID: KEY_ID, APPLE_SIGNIN_KEY: P8.replace(/-----.*?-----|\s/g, "") };
+  const on = appleTokensFromEnv(all, { apple, fake: false });
+  assert.deepEqual([typeof on.appleTokens.exchange, typeof on.appleTokens.revoke, on.off], ["function", "function", ""]);
+  // The file as Apple gives it reads the same as the one line the script saves.
+  for (const text of [P8, all.APPLE_SIGNIN_KEY, P8.replaceAll("\n", "\r\n")]) {
+    assert.ok(appleSigninKey(text).equals(signin.privateKey));
+  }
+  const off = (env, given = { apple, fake: false }) => {
+    const answer = appleTokensFromEnv(env, given);
+    assert.equal(answer.appleTokens, null);
+    return answer.off;
+  };
+  assert.equal(off(all, { apple: null, fake: false }), "Sign in with Apple is off");
+  assert.equal(off(all, { apple: fakeApple, fake: true }), "FAKE_APPLE=1 has no Apple to tell");
+  assert.equal(off({ APPLE_CLIENT_ID: CLIENT_ID }), "APPLE_TEAM_ID, APPLE_SIGNIN_KEY_ID, APPLE_SIGNIN_KEY not set");
+  assert.equal(off({ ...all, APPLE_SIGNIN_KEY: " " }), "APPLE_SIGNIN_KEY not set");
+  assert.equal(off({ ...all, APPLE_TEAM_ID: "abc" }), "APPLE_TEAM_ID is not 10 capital letters and digits");
+  assert.equal(off({ ...all, APPLE_SIGNIN_KEY_ID: "ABC123DEFGH" }), "APPLE_SIGNIN_KEY_ID is not 10 capital letters and digits");
+  const rsa = privateKey.export({ type: "pkcs8", format: "pem" });
+  const p384 = crypto.generateKeyPairSync("ec", { namedCurve: "P-384" }).privateKey.export({ type: "pkcs8", format: "pem" });
+  for (const bad of ["hunter2", rsa, p384, signin.publicKey.export({ type: "spki", format: "pem" })]) {
+    assert.equal(off({ ...all, APPLE_SIGNIN_KEY: bad }), "APPLE_SIGNIN_KEY is not the private key of a .p8 file");
+  }
+});
+
+test("an account deleted with Apple has its token revoked: the deletion's own sign-in's, else the one kept, which the newest sign-in replaces", async () => {
+  const a = appleTokensWith();
+  await site(async (env) => {
+    const { db, ask, logged, count } = env;
+    // Kept from the sign-up; a later sign-in's takes its place, and one without a code leaves it.
+    const pat = await signUpWithCode(env, "pat", "Pat", "code:fake-pat:1");
+    assert.equal(keptToken(db, pat.id), "refresh:fake-pat:1");
+    assert.equal(count("pending_signups"), 0);
+    assert.equal((await withCode(env, "pat", "code:fake-pat:2")).status, 200);
+    assert.equal(keptToken(db, pat.id), "refresh:fake-pat:2");
+    assert.equal((await withCode(env, "pat")).status, 200);
+    assert.equal(keptToken(db, pat.id), "refresh:fake-pat:2");
+    // Never in the data download.
+    const file = await ask("GET", "/api/export", { bearer: pat.token });
+    assert.equal(file.status, 200);
+    assert.ok(!file.text.includes("refresh"), "the download holds no refresh token");
+    // Another Apple account's sign-in deletes nothing, and Apple is told nothing.
+    assert.equal((await withCode(env, "sam", "code:fake-sam:1", { bearer: pat.token })).status, 403);
+    assert.deepEqual(a.revoked(), []);
+
+    assert.deepEqual((await withCode(env, "pat", "code:fake-pat:3", { bearer: pat.token })).body, { ok: true });
+    await said(logged, new RegExp(`^Apple was told that account id ${pat.id} was deleted\\.$`));
+    assert.deepEqual(a.revoked(), [{ token: "refresh:fake-pat:3", token_type_hint: "refresh_token" }]);
+    assert.equal(count("identities"), 0);
+
+    // An app that sends no code at the deletion, or one Apple will not take: the token kept.
+    for (const [who, code] of [["kim", undefined], ["lee", "made-up"]]) {
+      const { id, token } = await signUpWithCode(env, who, who, `code:fake-${who}:1`);
+      assert.equal((await withCode(env, who, code, { bearer: token })).status, 200);
+      await said(logged, new RegExp(`^Apple was told that account id ${id} was deleted\\.$`));
+      assert.equal(a.revoked().at(-1).token, `refresh:fake-${who}:1`);
+    }
+    // The account's password confirms it as well as Apple does: the token kept is revoked.
+    const joe = await signUpWithCode(env, "joe", "Joe", "code:fake-joe:1");
+    db.prepare("UPDATE users SET pass_hash = ? WHERE id = ?").run(await hashPassword("correct horse"), joe.id);
+    assert.equal((await ask("DELETE", "/api/me", { bearer: joe.token, body: { password: "correct horse" } })).status, 200);
+    await said(logged, new RegExp(`^Apple was told that account id ${joe.id} was deleted\\.$`));
+    assert.equal(a.revoked().at(-1).token, "refresh:fake-joe:1");
+    assert.doesNotMatch(logged.join("\n"), /refresh:|code:/, "no code or token is logged");
+  }, { appleTokens: a.tokens });
+});
+
+test("an account is deleted whatever Apple does, and the deletion does not wait for it", async () => {
+  for (const how of ["down", "unreachable", "hangs", "refuses"]) {
+    const a = appleTokensWith({ timeoutMs: 1500 });
+    await site(async (env) => {
+      const { count, logged } = env;
+      const pat = await signUpWithCode(env, "pat", "Pat", "code:fake-pat:1");
+      a.mode = "all";
+      a.how = how;
+      const gone = await withCode(env, "pat", "code:fake-pat:2", { bearer: pat.token });
+      assert.deepEqual([gone.status, gone.body], [200, { ok: true }], how);
+      assert.equal(count("users WHERE id = ?", pat.id), 0, how);
+      const failure = new RegExp(`^Apple was not told that account id ${pat.id} was deleted: Apple `);
+      if (how === "hangs") assert.ok(!logged.some((line) => failure.test(line)), "answered while Apple was still being asked");
+      await said(logged, failure);
+      assert.deepEqual(a.revoked().map(({ token }) => token), ["refresh:fake-pat:1"], how);
+      assert.doesNotMatch(logged.join("\n"), /refresh:|code:/, how);
+    }, { appleTokens: a.tokens });
+  }
+});
+
+test("a sign-in works when Apple gives no refresh token, and when the app is an older one that sends no code", async () => {
+  const a = appleTokensWith({ timeoutMs: 50 });
+  await site(async (env) => {
+    const { db, logged } = env;
+    a.mode = "token";
+    for (const how of ["down", "unreachable", "hangs", "refuses"]) {
+      a.how = how;
+      const { id } = await signUpWithCode(env, `new-${how}`, how, `code:fake-new-${how}:1`);
+      assert.equal(keptToken(db, id), null, how);
+      const again = await withCode(env, `new-${how}`, `code:fake-new-${how}:2`);
+      assert.equal(typeof again.body.token, "string", how);
+    }
+    a.mode = "";
+    // Somebody else's code is not kept.
+    const { id: maxId } = await signUpWithCode(env, "max", "Max", "code:fake-sam:1");
+    assert.equal(keptToken(db, maxId), null);
+
+    // An older app: no code is sent, and Apple is asked nothing at the sign-up.
+    const before = a.asked.length;
+    const old = await signUpWithCode(env, "old", "Old", undefined);
+    for (const junk of [null, 42, "", { code: "x" }]) assert.equal((await withCode(env, "old", junk)).status, 200);
+    assert.equal(a.asked.length, before);
+    // Its deletion cannot be told to Apple, which the log says.
+    assert.equal((await withCode(env, "old", undefined, { bearer: old.token })).status, 200);
+    await said(logged, new RegExp(`^Apple was not told that account id ${old.id} was deleted: no refresh token was kept for it\\.$`));
+    assert.equal(a.asked.length, before);
+  }, { appleTokens: a.tokens });
+});
+
+test("with no Sign in with Apple key set, a code is not used, nothing is kept, and a deletion says nothing of Apple", () =>
+  site(async (env) => {
+    const { db, logged, count } = env;
+    const pat = await signUpWithCode(env, "pat", "Pat", "code:fake-pat:1");
+    assert.equal((await withCode(env, "pat", "code:fake-pat:2")).status, 200);
+    assert.equal(keptToken(db, pat.id), null);
+    assert.equal((await withCode(env, "pat", "code:fake-pat:3", { bearer: pat.token })).status, 200);
+    assert.equal(count("users WHERE id = ?", pat.id), 0);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.ok(!logged.some((line) => /Apple/.test(line)), logged.join("\n"));
+  }));
+
+test("every column of identities is exported, or left out on purpose", async () => {
+  // As for users in api.test.js: a new column is not in the data download until someone decides so.
+  const LEFT_OUT = ["user_id", "subject", "refresh_token"];
+  await site(async ({ db, ask, appleSignUp }) => {
+    const pat = await appleSignUp("pat", "Pat");
+    const [row] = (await ask("GET", "/api/export", { bearer: pat.token })).body.sign_ins;
+    const columns = db.prepare("PRAGMA table_info(identities)").all().map((c) => c.name);
+    assert.deepEqual(columns.filter((name) => !(name in row)).sort(), [...LEFT_OUT].sort());
+  });
+});
+
+test("a database from before has the refresh token's columns added at start, and its Apple account works on with none", () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "apple-upgrade-")), "calories.db");
+  const before = openDb(file);
+  for (const table of ["identities", "pending_signups"]) before.exec(`ALTER TABLE ${table} DROP COLUMN refresh_token`);
+  before.exec("INSERT INTO users (id, name, pass_hash) VALUES (7, 'Pat', ''); INSERT INTO identities (provider, subject, user_id, email) VALUES ('apple', 'fake-pat', 7, 'p@x.example')");
+  before.close();
+  const db = openDb(file);
+  assert.deepEqual({ ...db.prepare("SELECT subject, email, refresh_token FROM identities").get() }, { subject: "fake-pat", email: "p@x.example", refresh_token: null });
+  assert.equal(db.prepare("SELECT COUNT(refresh_token) AS n FROM pending_signups").get().n, 0);
+  db.close();
+  rmSync(path.dirname(file), { recursive: true, force: true });
 });

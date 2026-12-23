@@ -69,6 +69,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         for request in server.requests("POST", "/api/apple/signin") {
             let sent = body(request)
             XCTAssertEqual(sent["identity_token"] as? String, "fake:pat:\(claim)")
+            XCTAssertEqual(sent["authorization_code"] as? String, "fake-code:pat")
             XCTAssertEqual(sent["nonce"] as? String, nonce)
             XCTAssertNil(sent["name"], "a name was sent though Apple gave none")
             XCTAssertNil(request.header("Authorization"))

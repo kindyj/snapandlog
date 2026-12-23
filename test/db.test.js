@@ -101,7 +101,7 @@ function oldDatabase(file, journalMode, { lineEnd = "\n", orphan = false } = {})
     INSERT INTO comparisons (id, user_id, has_photo, meal_id) VALUES (20, 1, 1, 10);
     INSERT INTO comparison_results (comparison_id, model, ms) VALUES (20, 'claude-opus-5-5', 900);
     INSERT INTO identities (provider, subject, user_id, email) VALUES ('google', 'g-bo', 2, 'bo@example.com');
-    INSERT INTO pending_signups VALUES ('p1', 'google', 'g-new', 'new@example.com', 'New', 9999999999);
+    INSERT INTO pending_signups (token_hash, provider, subject, email, name, expires_at) VALUES ('p1', 'google', 'g-new', 'new@example.com', 'New', 9999999999);
   `);
   if (orphan) db.exec("PRAGMA foreign_keys = OFF; INSERT INTO weights VALUES (99, '2026-11-29', 1); PRAGMA foreign_keys = ON;");
   db.close();
@@ -111,7 +111,7 @@ function oldDatabase(file, journalMode, { lineEnd = "\n", orphan = false } = {})
 // them (the upgrade of a database that lacks them is what is under test), so a dump leaves them
 // out, and each is checked on its own by `addedColumnsAreNull`. Add a new column here, not to
 // OLD_USER_COLUMNS.
-const COLUMNS_ADDED_SINCE = { users: ["birth_year", "protein_goal_g", "signup_tag", "email", "email_verified_at", "open_signup", "last_saved_at"], meals: ["slot"], products: ["origin"], ai_calls: ["free", "reserve_microusd", "held_at", "usage_unreadable"] }; // birth_year: 2026-12-22, in place of birth_date (DROPPED_SINCE; its years carried over are tested on their own below); protein_goal_g: 2026-12-02, issue #85; signup_tag: 2026-12-02, issue #58; meals.slot: 2026-12-02, issue #204; products.origin: 2026-12-02, issue #120 (its carrying over is in off-products.test.js); users.email and email_verified_at: 2026-12-06, issue #5; users.open_signup: 2026-12-06, issue #65; users.last_saved_at and ai_calls.free: 2026-12-06, issue #65; ai_calls.reserve_microusd, held_at and usage_unreadable: 2026-12-07, issue #65
+const COLUMNS_ADDED_SINCE = { users: ["birth_year", "protein_goal_g", "signup_tag", "email", "email_verified_at", "open_signup", "last_saved_at"], meals: ["slot"], products: ["origin"], ai_calls: ["free", "reserve_microusd", "held_at", "usage_unreadable"], identities: ["refresh_token"], pending_signups: ["refresh_token"] }; // birth_year: 2026-12-22, in place of birth_date (DROPPED_SINCE; its years carried over are tested on their own below); protein_goal_g: 2026-12-02, issue #85; signup_tag: 2026-12-02, issue #58; meals.slot: 2026-12-02, issue #204; products.origin: 2026-12-02, issue #120 (its carrying over is in off-products.test.js); users.email and email_verified_at: 2026-12-06, issue #5; users.open_signup: 2026-12-06, issue #65; users.last_saved_at and ai_calls.free: 2026-12-06, issue #65; ai_calls.reserve_microusd, held_at and usage_unreadable: 2026-12-07, issue #65; identities.refresh_token and pending_signups.refresh_token: 2026-12-23, kindyj/snapandlog#93
 
 // Columns the fixture has that a start takes out: the fixture has nothing in them, so a dump leaves them out too.
 const DROPPED_SINCE = { users: ["birth_date"] };

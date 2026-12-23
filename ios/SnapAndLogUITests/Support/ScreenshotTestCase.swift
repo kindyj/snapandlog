@@ -125,11 +125,15 @@ class ScreenshotTestCase: XCTestCase {
     }
 
     /// The height `words` take in `width` points of a text style at a text size, and that of one line.
+    /// Bold words are wider, so they may need a line more.
     @MainActor
     func wordsHeight(
-        _ words: String, style: UIFont.TextStyle = .body, at size: UIContentSizeCategory, width: CGFloat
+        _ words: String, style: UIFont.TextStyle = .body, bold: Bool = false, at size: UIContentSizeCategory, width: CGFloat
     ) -> (height: CGFloat, line: CGFloat) {
-        let font = UIFont.preferredFont(forTextStyle: style, compatibleWith: UITraitCollection(preferredContentSizeCategory: size))
+        var font = UIFont.preferredFont(forTextStyle: style, compatibleWith: UITraitCollection(preferredContentSizeCategory: size))
+        if bold, let heavier = font.fontDescriptor.withSymbolicTraits(.traitBold) {
+            font = UIFont(descriptor: heavier, size: 0) // 0 keeps the descriptor's size
+        }
         let box = (words as NSString).boundingRect(
             // A point over: a text's frame is as wide as its longest line, to a fraction of a point.
             with: CGSize(width: width + 1, height: .greatestFiniteMagnitude),

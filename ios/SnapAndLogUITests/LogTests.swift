@@ -31,7 +31,7 @@ final class LogTests: ScreenshotTestCase {
         // The target's two lines, in a box that adds 32 points across; down it, those, the camera's 40 and
         // two gaps of 8.
         let target = app.buttons["photo-pick"].frame
-        let title = wordsHeight("Take or choose a photo", at: .accessibilityLarge, width: target.width - 32)
+        let title = wordsHeight("Take or choose a photo", bold: true, at: .accessibilityLarge, width: target.width - 32)
         let under = wordsHeight("The whole plate, from above if you can", style: .subheadline, at: .accessibilityLarge, width: target.width - 32)
         XCTAssertGreaterThan(target.height, title.height + under.height + 88 - under.line / 2, "the target's words are cut short: \(target)")
 

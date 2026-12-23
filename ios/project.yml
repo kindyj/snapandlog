@@ -44,6 +44,9 @@ targets:
         # Without a launch screen iOS runs the app letterboxed, at an old iPhone's screen size.
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        # Portrait only: no screen is laid out for a phone on its side. With no orientations named, iOS
+        # turns the app with the phone. Both workflows check the built app's.
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         # The app's only encryption is HTTPS through Apple's own APIs, which is exempt, so App Store
         # Connect asks no export questions for each build.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: "NO"

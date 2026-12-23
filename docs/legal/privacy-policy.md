@@ -121,7 +121,7 @@ The app sends its email through Resend, an email service run by Plus Five Five, 
 
 ### Email you send to support@ or privacy@
 
-If you write to support@snapandlog.com or privacy@snapandlog.com, Cloudflare forwards your message to my mailbox at Google (Gmail), so both handle what you write. I keep a message for up to a year after the last reply, then delete it. Only the problem itself may be copied anywhere else: a fault you report may become an issue in the app's issue tracker, which may be public, described in other words, with no name, address, account number or health detail from your message. Nothing else leaves my mailbox. Google's privacy policy: https://policies.google.com/privacy. Cloudflare's is under "Cloudflare" above.
+If you write to support@snapandlog.com or privacy@snapandlog.com, Cloudflare forwards your message to my mailbox at Google (Gmail), so both handle what you write. I keep a message for up to a year after the last message, then delete it. Only the problem itself may be copied anywhere else: a fault you report may become an issue in the app's issue tracker, which may be public, described in other words, with no name, address, account number or health detail from your message. Google's privacy policy: https://policies.google.com/privacy. Cloudflare's is under "Cloudflare" above.
 
 ### The domain name system, only if you give an email address
 
@@ -147,7 +147,7 @@ Never shown to anyone else: your corrections to the numbers a food database gave
 
 ### Me
 
-I run the app, so I can read its database and its backups, and can put back one of Azure's hourly copies (only as a last resort; see "Deleting your data"). I look at people's data only to run and improve the app, to find and fix faults, to answer a request, or to stop abuse. Only my own account has admin rights in the app. Its admin screens show me the feedback messages people send, with the sender's account name, and how many accounts came from each ad, as counts with no names. One more shows the account name and number of each person given AI uses a day for helping test the app, with when they were given, when they end without a meal or weight saved, and whether the message and the email about them were seen or sent; the account name and number of each account waiting for them, in order, with when it began waiting (an account waits once it has saved a meal or a weight in the last 30 days and may use the AI); and the cost of all free AI uses that month together. It shows no email address, meal, photo or weight.
+I run the app, so I can read its database and its backups, and can put back one of Azure's hourly copies (only as a last resort; see "Deleting your data"). I look at people's data only to run the app, to find and fix faults, to answer a request, or to stop abuse. I also use feedback and the records of AI use to improve the app. Only my own account has admin rights in the app. Its admin screens show me the feedback messages people send, with the sender's account name, and how many accounts came from each ad, as counts with no names. One more shows the account name and number of each person given AI uses a day for helping test the app, with when they were given, when they end without a meal or weight saved, and whether the message and the email about them were seen or sent; the account name and number of each account waiting for them, in order, with when it began waiting (an account waits once it has saved a meal or a weight in the last 30 days and may use the AI); and the cost of all free AI uses that month together. It shows no email address, meal, photo or weight.
 
 When I look at people's data for those reasons, I may use an AI coding tool, Claude Code, made by Anthropic, to read it from a copy of the database. What the tool reads can include anything in the database, and it goes to Anthropic as part of my conversation with the tool. That is under Anthropic's consumer terms for my own Claude account, not the business terms the app's own AI requests go under (see "Anthropic" above), and the account is set so that Anthropic does not use its conversations to train its models. Anthropic's page on Claude Code's use of data, read on 8 December 2026, says that for such an account it keeps that data for 30 days; its privacy center says it keeps what its safety systems flag for up to 2 years. The tool also keeps its record of each conversation on my computer.
 
@@ -207,7 +207,7 @@ Do not count on a browser being asked when your sign-in there simply ran out aft
 | Your email address, and when you confirmed it | Until you change or remove it in Settings, or delete your account |
 | A link the app emailed you (the app keeps only a one-way hash of it) | Until it is used, or runs out: 1 hour for a password reset, 24 hours to confirm an address. A change of address ends them all |
 | What Resend was sent | 30 days (Resend's pages, above) |
-| Email you send to support@ or privacy@ | Up to a year after the last reply |
+| Email you send to support@ or privacy@ | Up to a year after the last message |
 | Your linked Google account (Google's number for it, and its email address) | Until you unlink it in Settings, which the app allows when your account also has a password or a linked Apple account, or delete your account |
 | Your linked Apple account (Apple's number for it, and its email address) | Until you delete your account |
 | Feedback messages | Until you delete your account |
@@ -264,7 +264,7 @@ What else stays after you delete your account:
 - numbers another person took from a label you saved, by correcting them or logging a meal with them, which stay in their account;
 - what the app sent Anthropic, for up to 30 days (2 years if flagged). Anthropic does not delete single items the app sent on request;
 - the emails Resend sent you, for 30 days;
-- any email you sent to support@ or privacy@, until up to a year after the last reply.
+- any email you sent to support@ or privacy@, until up to a year after the last message.
 
 Account numbers are never given to anyone else. If I ever have to put back a copy of the database, from a daily backup or from one of Azure's hourly copies, I will first delete from it again every account deleted since that copy was made, before the app uses it. Each account deleted again this way goes on the list of deleted accounts again, with the time it was deleted again, and stays there for about 120 days from then.
 

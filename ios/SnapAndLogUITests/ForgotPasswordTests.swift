@@ -33,8 +33,9 @@ final class ForgotPasswordTests: ScreenshotTestCase {
         // With Apple on, the line under the form names where an account with no password signs in.
         XCTAssertTrue(starting("Only an account with a confirmed email address can be reset this way. An account made with Google or Apple has no password:", app).exists)
 
-        // Nothing typed: nothing sent, the cursor in the field.
+        // Nothing typed: nothing sent, it is said, the cursor in the field.
         ask(app)
+        XCTAssertTrue(app.staticTexts["Enter an email address"].waitForExistence(timeout: 10), "an empty address was not said")
         pause(1)
         XCTAssertTrue(server.requests("POST", "/api/password/forgot").isEmpty, "an empty address was sent")
 

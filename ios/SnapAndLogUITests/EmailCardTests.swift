@@ -32,8 +32,9 @@ final class EmailCardTests: ScreenshotTestCase {
         XCTAssertFalse(app.buttons["Send the link again"].exists)
         XCTAssertFalse(app.buttons["Remove the address"].exists)
 
-        // Nothing typed: nothing sent, the cursor in the address.
+        // Nothing typed: nothing sent, it is said, the cursor in the address.
         add.tap()
+        XCTAssertTrue(says("Enter an email address", app).waitForExistence(timeout: 10), "an empty address was not said")
         let address = app.textFields["email-address"]
         XCTAssertTrue(waitForFocus(address), "the cursor did not go to the address")
 

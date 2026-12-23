@@ -217,6 +217,21 @@ public struct GoalForm: Equatable, Sendable {
         case send(GoalBody)
     }
 
+    /// What is said when `check` answers `.missing(field)`.
+    public static func words(missing field: Field) -> String {
+        switch field {
+        case .calorieGoal: MissingField.calorieGoal
+        // Never missing: "Choose…" is refused in WebKit's words.
+        case .sex: SizeForm.selectMissing
+        case .birthYear: MissingField.birthYear
+        case .feet: MissingField.feet
+        case .inches: MissingField.inches
+        case .goalDay: MissingField.goalDay
+        case .goalWeight: MissingField.goalWeight
+        case .startDay: MissingField.startDay
+        }
+    }
+
     /// "Calories a day": `min="500" max="10000" step="1"`.
     static let calorieField = NumberField(minimum: 500, maximum: 10000, step: 1)
     /// "Birth year": `min="1900" step="1"`, and `max` the year of the phone's date. 1900 is the server's

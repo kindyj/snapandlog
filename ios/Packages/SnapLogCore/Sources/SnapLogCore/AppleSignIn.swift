@@ -79,6 +79,14 @@ public struct AppleSignUpForm: Equatable, Sendable {
         return nil
     }
 
+    /// What is said under an empty field `missing` names. Only the code is ever missing here.
+    public static func words(missing field: Field) -> String {
+        switch field {
+        case .name: MissingField.name
+        case .code: MissingField.inviteCode
+        }
+    }
+
     /// The body, as `viewSignup` sends it: the name and the code as typed (the server cleans the name, `accountName`, and may store it differently). A name left empty is sent as typed, and the server makes one up.
     public func body(signupToken: String, consentVersion: String, askingForTheCode: Bool) -> AppleSignUpBody {
         AppleSignUpBody(

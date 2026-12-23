@@ -208,6 +208,12 @@ final class WeightTests: ScreenshotTestCase {
 
         let weight = app.textFields["weigh-in-weight"]
         XCTAssertTrue(app.buttons["weigh-in-log"].waitForExistence(timeout: 10), "the weigh-ins did not load")
+
+        // Nothing typed: nothing sent (the requests are checked at the end), and it is said.
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Type your weight."].waitForExistence(timeout: 10), "an empty weight was not said")
+        XCTAssertTrue(waitForFocus(weight), "the cursor did not go to the weight")
+
         weight.tap()
         weight.typeText("181.6")
         let typed = waitFor { weight.value as? String == "181.6" }

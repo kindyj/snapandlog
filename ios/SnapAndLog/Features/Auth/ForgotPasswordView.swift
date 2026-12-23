@@ -82,18 +82,13 @@ struct ForgotPasswordView: View {
 
     private func ask() {
         guard !busy else { return }
-        // As Safari holds the page's form back: nothing typed puts the cursor in the field, and what is
-        // not an address says so in Safari's words.
-        switch ForgotPassword.hold(email) {
-        case .empty?:
+        // As Safari holds the page's form back: nothing typed, or what is not an address, is said, and
+        // the cursor goes to the field.
+        if let hold = ForgotPassword.hold(email) {
+            error = hold.words
+            sayToVoiceOver(hold.words)
             focused = true
             return
-        case .say(let words, _)?:
-            error = words
-            focused = true
-            return
-        case nil:
-            break
         }
         busy = true
         error = nil

@@ -18,6 +18,10 @@ struct GoogleSignUpView: View {
     @State private var config: Config
     @State private var form: GoogleSignUpForm
     @State private var error: String?
+    /// The empty field that holds the form back, its sentence said under it until the next "Create
+    /// account" or anything typed.
+    @State private var held: GoogleSignUpForm.Field?
+    @State private var scrollTarget: GoogleSignUpForm.Field?
     @State private var busy = false
     @FocusState private var focus: GoogleSignUpForm.Field?
 
@@ -48,6 +52,8 @@ struct GoogleSignUpView: View {
                         .focused($focus, equals: .name)
                         .onSubmit { focus = askCode ? .code : nil }
                 }
+                .id(GoogleSignUpForm.Field.name)
+                heldWords(.name)
                 if askCode {
                     LabelledField(label: "Invite code") {
                         TextField("Invite code", text: $form.code, prompt: Text(""))
@@ -58,6 +64,8 @@ struct GoogleSignUpView: View {
                             .submitLabel(.done)
                             .focused($focus, equals: .code)
                     }
+                    .id(GoogleSignUpForm.Field.code)
+                    heldWords(.code)
                 }
                 CheckBox("I am 18 or older.", isOn: $form.adult, id: "signup-adult")
                 CheckBox(config.consent.text, isOn: $form.consent, id: "signup-consent")
@@ -77,10 +85,18 @@ struct GoogleSignUpView: View {
                 .foregroundStyle(Theme.brand)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
+        .modifier(ScrollsToHeld(target: $scrollTarget))
+        .onChange(of: form) { held = nil }
         .overlay {
             if busy {
                 BusyOverlay("Creating your account…")
             }
+        }
+    }
+
+    @ViewBuilder private func heldWords(_ field: GoogleSignUpForm.Field) -> some View {
+        if held == field {
+            ErrorLine(GoogleSignUpForm.words(missing: field))
         }
     }
 
@@ -91,9 +107,13 @@ struct GoogleSignUpView: View {
 
     private func create() {
         guard !busy else { return }
-        // Empty `required` fields: nothing is sent, and the cursor goes to the first, as in a browser.
-        if let missing = form.missing(askingForTheCode: askCode) {
-            focus = missing
+        // Empty `required` fields: nothing is sent, and the first says so, the cursor in it, as in a
+        // browser.
+        held = form.missing(askingForTheCode: askCode)
+        if let held {
+            sayToVoiceOver(GoogleSignUpForm.words(missing: held))
+            focus = held
+            scrollTarget = held
             return
         }
         busy = true

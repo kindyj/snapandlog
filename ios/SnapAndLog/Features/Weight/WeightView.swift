@@ -258,12 +258,14 @@ struct WeightView: View {
 
     /// `save`: what Safari checks of the weight field first (`WeighInRow.check`), then the day, then
     /// PUT /api/weights/<day> under "Saving…"; saved, the row starts again on today and the log loads.
-    /// Nothing typed sends nothing and puts the cursor in the field.
+    /// Nothing typed sends nothing, says so under the row and puts the cursor in the field.
     private func save() {
         guard !sending else { return }
         let value: Double
         switch WeighInRow.check(weight) {
         case .empty:
+            error = MissingField.weight
+            sayToVoiceOver(MissingField.weight)
             focus = .weight
             return
         case .refused(let message):

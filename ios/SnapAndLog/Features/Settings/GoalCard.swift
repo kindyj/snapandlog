@@ -281,7 +281,9 @@ struct GoalCard: View {
         let body: GoalBody
         switch form.check(today: Days.localDay(Date())) {
         case .missing(let field):
-            error = nil
+            let words = GoalForm.words(missing: field)
+            error = words
+            sayToVoiceOver(words)
             take(field)
             return
         case .refused(let words, let field):

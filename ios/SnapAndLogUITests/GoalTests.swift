@@ -129,6 +129,9 @@ final class GoalTests: ScreenshotTestCase {
         pause(1)
         snap("settings-goal-birth-year")
         XCTAssertTrue(asked, "an empty birth year did not take the cursor")
+        let noYear = app.staticTexts["Type your birth year."]
+        XCTAssertTrue(noYear.exists, "an empty birth year was not said")
+        XCTAssertLessThan(noYear.frame.maxY, app.toolbars.buttons["Done"].frame.minY, "what is missing is under the keyboard's Done")
         // Its label, above it, is in view too: what scrolls past the page's top, about 62 points down, is covered.
         XCTAssertGreaterThan(birthYear.frame.minY, 90, "the birth year's label is off the top of the page")
 
@@ -149,6 +152,7 @@ final class GoalTests: ScreenshotTestCase {
         // No height: the cursor in it. Typed, the goal weights for it are offered.
         save(app)
         XCTAssertTrue(waitFor(timeout: 5) { feet.holdsTheCursor }, "an empty height did not take the cursor")
+        XCTAssertTrue(app.staticTexts["Type your height in feet."].exists, "an empty height was not said")
         XCTAssertTrue(server.requests("PUT", "/api/plan").isEmpty, "a plan with no height was sent")
         typeAndWait("5", into: feet)
         let inches = app.textFields["goal-inches"]

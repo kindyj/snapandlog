@@ -276,7 +276,13 @@ export function createExporter({
       )],
       ["products", paged(
         `SELECT id AS _k, barcode, name, brand, kcal_100g, protein_100g, carbs_100g, fat_100g, serving_g, serving_text,
-                unit, source, origin, created_at FROM products WHERE user_id = ? AND id > ? ORDER BY id LIMIT ?`,
+                unit, source, origin, created_at, unshared_at FROM products WHERE user_id = ? AND id > ? ORDER BY id LIMIT ?`,
+        userId, 0,
+      )],
+      // The labels of other people this person has reported. Only the barcode names one: the rest is the other person's.
+      ["label_reports", paged(
+        `SELECT r.id AS _k, p.barcode, r.created_at FROM label_reports r JOIN products p ON p.id = r.product_id
+          WHERE r.user_id = ? AND r.id > ? ORDER BY r.id LIMIT ?`,
         userId, 0,
       )],
       // The AI's guesses at serving sizes (issue #213); a row with no serving_g is a question it could not answer.

@@ -2856,6 +2856,7 @@ function viewFinish() {
             ],
         found.notes && h("div", { class: "muted small" }, found.notes),
         found.credit && h("div", { class: "muted small" }, found.credit),
+        labelReport(found.product),
         slotChooser(state),
         add,
       ),
@@ -3743,6 +3744,7 @@ function showProduct(product, from) {
         servingSv?.guess && "The serving size is the AI's guess, not what is printed.",
       ].filter(Boolean).join(" "),
       credit: foodCredit(product),
+      product, // for "Report these numbers" on another person's label
     };
     f.lookupId = null; // a barcode or a label is not a saved lookup
     f.reused = null;
@@ -3817,6 +3819,21 @@ function creditSource(p) {
 function foodCredit(p) {
   const parts = creditParts(creditSource(p), p.barcode);
   return parts && parts.map((x) => (typeof x === "string" ? x : h("a", { href: x.href, target: "_blank", rel: "noopener" }, x.text)));
+}
+
+/**
+ * On another person's label (the server sends its `label_id`), "Report these numbers", or that it has been
+ * reported; null on anything else. `p` is kept as the screen's own, so a drawing after the report says so.
+ */
+function labelReport(p) {
+  if (!p?.label_id) return null;
+  if (p.reported) return h("div", { class: "muted small", role: "status" }, "You reported these numbers. We will look at them.");
+  const report = () =>
+    run("Sending…", async () => {
+      await api("POST", `/api/foods/barcode/${p.barcode}/report`, { label_id: p.label_id });
+      p.reported = true;
+    });
+  return h("div", {}, h("button", { class: "link tap", type: "button", onclick: report }, "Report these numbers"));
 }
 
 function sourceText(p) {
@@ -4057,6 +4074,7 @@ function viewProduct() {
       h("div", { class: "small" }, `Numbers from ${sourceText(p)}.`),
       p.source === "label" && !p.mine &&
         h("div", { class: "small checkline" }, "Nobody has checked these. Compare them with your package before you trust them."),
+      labelReport(p),
       h(
         "div",
         { class: "muted small" },
@@ -5542,7 +5560,7 @@ function adminModuleCard() {
   }
   if (adminModule === "loading") return h("div", { class: "card muted" }, "Loading…");
   if (adminModule instanceof Error) return h("div", { class: "card error" }, "The admin screen could not be loaded. Reload the page to try again.");
-  return adminModule.card({ h, api, render });
+  return [adminModule.labelsCard({ h, api, render }), adminModule.card({ h, api, render })];
 }
 
 /**

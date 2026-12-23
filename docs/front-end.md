@@ -201,7 +201,7 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 - The server refuses whatever the page shows.
 - After every call that may use one (`AI_USE` in `public/app.js`: the estimate, the lookup, "Ask again" and the label read), answered or refused, `api()` asks `/api/me` again before it returns, so the count on screen is the server's. A failure of that ask is ignored; a session found over by it makes the answer stale.
 - The admin screen is not in `public/`. `admin/admin.js` is an ES module that `GET /admin.js` sends only to an admin's session (read at start like the page's files, or from disk under `npm run dev`; `no-store`); anyone else gets Express's own 404 for a missing file.
-  - `adminModuleCard` in `public/app.js` loads it with `import("/admin.js")` when an admin opens Settings, and draws its `card({ h, api, render })`; `forgetAccountData` calls its `forget()`.
+  - `adminModuleCard` in `public/app.js` loads it with `import("/admin.js")` when an admin opens Settings, and draws its `labelsCard({ h, api, render })` (the reported labels, "Reporting another person's label" in `docs/barcodes-and-food-data.md`) and `card({ h, api, render })` (the free AI program); `forgetAccountData` calls its `forget()`.
   - So the page everyone loads holds none of the program's words, and the word "seat" is in none of the page's files (a test reads them).
   - `script-src 'self'` covers the import. It uses the page's classes only, and sets no style.
 - `Dockerfile` copies `admin/` beside `public/`; a deploy is a `git archive`, which carries it.

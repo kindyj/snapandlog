@@ -672,6 +672,15 @@ kind("a scanned barcode, and the person's own numbers for it", async (t, same) =
   same(await save("0044000001247", "label"), "label-answers/save-oats.json");
   same(await save("212345019955", "label"), "label-answers/save-weighed.json");
 
+  // Kim's label, which Sam is shown and reports.
+  ok(await kim("PUT", url("5901234123457"), { ...numbers, source: "label" }));
+  const others = await scan("5901234123457");
+  same(others, "barcode-answers/GET api_foods_barcode_5901234123457.json");
+  const report = (label_id) => sam("POST", `${url("5901234123457")}/report`, { label_id });
+  same(await report(others.body.product.label_id), "barcode-answers/POST api_foods_barcode_5901234123457_report.json");
+  same(await scan("5901234123457"), "barcode-answers/label-reported.json");
+  same(await report(others.body.product.label_id + 1), "barcode-answers/report-gone.json");
+
   const full = await start(t, { limits: { outsidePerMinute: 0, products: 0 } });
   const lee = await full.signUp("Lee");
   same(await lee("GET", url("5901234130097")), "barcode-answers/GET api_foods_barcode_5901234130097.json");

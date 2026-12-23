@@ -90,6 +90,22 @@ The routes are in `server/barcode-routes.js` (`registerBarcodes`): the barcode r
   - "Check the numbers again" (and Back) return to the filled form. From "Use up the N left" it fills that screen as a scanned product does.
   - Remembering such a food under a name instead is not built (#207's second option; the `products` table is keyed by barcode).
 
+### Reporting another person's label, and removing one (2026-12-23)
+
+App Review guideline 1.2 asks for a way to report what other people wrote and a way to act on it. The owner's decision (2026-12-23): the name and brand stay shown, there is no word filter, and a reported label stays visible to others until an admin removes it.
+
+- **What can be reported:** the row another person read from a label (step 4 of "Scanning a barcode"). Only on one, the product carries `label_id` (the row's id) and `reported` (whether this person has reported it).
+- **"Report these numbers"** is on the product's screen, under "Nobody has checked these", and on "Use up the N left", which shows the same name and numbers: `labelReport` in `public/app.js`, `LabelReportControl` in the iPhone app. Once made, "You reported these numbers. We will look at them." stands in its place, now and at each later scan.
+- **`POST /api/foods/barcode/:code/report`** with `{label_id}` writes one row of `label_reports` (person, label, time). A second report answers the same and changes nothing. `label_id` says which label was on the screen, as a newer one may have come since; it must be a shared label of that barcode, not one's own and not removed, or the answer is a 404. The limits are in `docs/limits-and-storage.md`.
+- **The admin's list** is on the website's Settings (`labelsCard` in `admin/admin.js`): `GET /api/admin/labels`, the last reported first, 100 at most with the total, each with its count. It names neither the saver nor the reporters. A label its saver has since turned into a correction is shown to nobody, so it is not listed.
+- **Removing one** (`DELETE /api/admin/labels/:id`) sets `products.unshared_at` and deletes the label's reports.
+  - The saver keeps the row as it was: their scans still show it, and they can still change it. Only the sharing stops. They are not told; the time is in their data export.
+  - It stays stopped when they save over the row, so a removed name cannot be put back by saving it again.
+  - The next person to scan the barcode gets the newest label of anyone else, or the label screen.
+  - Only a label with a report can be removed. A row's id is given out again after its account is deleted, and a new row has no reports, so an old list cannot remove the wrong label.
+- **Not built:** dismissing a report whose label is fine (it stays in the list), undoing a removal, and telling the saver or the reporter what came of it.
+- `test/label-report.test.js` covers the routes, the page's control and the admin's card.
+
 ## The amount screen and serving sizes (issue #212)
 
 - The "How much you ate" screen starts at one serving when a serving can be known, and otherwise with the amount empty.

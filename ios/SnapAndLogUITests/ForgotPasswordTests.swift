@@ -37,7 +37,7 @@ final class ForgotPasswordTests: ScreenshotTestCase {
         ask(app)
         let noAddress = app.staticTexts["Type your email address."]
         XCTAssertTrue(noAddress.waitForExistence(timeout: 10), "an empty address was not said")
-        snap("forgot-password-empty")
+        snap("forgot-password-empty", after: 1)
         pause(1)
         XCTAssertTrue(server.requests("POST", "/api/password/forgot").isEmpty, "an empty address was sent")
 

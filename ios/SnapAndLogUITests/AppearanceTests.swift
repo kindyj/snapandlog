@@ -32,6 +32,7 @@ final class AppearanceTests: ScreenshotTestCase {
 
         app.buttons["appearance-light"].tap()
         XCTAssertTrue(waitFor { self.pageIs(.light) }, "Settings did not turn light")
+        pause(1) // the tab bar fades to its light look
         snap("settings-appearance-light")
         XCTAssertTrue(app.buttons["appearance-light"].isSelected)
         XCTAssertFalse(app.buttons["appearance-dark"].isSelected)

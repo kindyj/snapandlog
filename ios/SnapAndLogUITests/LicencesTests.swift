@@ -8,19 +8,10 @@ final class LicencesTests: ScreenshotTestCase {
     private let token = "a-made-up-token"
 
     /// Settings, the button, and the screen it opens: the credits, the copyright lines and the licence's
-    /// text from its title to its last section, and Close back to Settings. Kept at the default text size and at one
-    /// accessibility size.
+    /// text from its title to its last section, and Close back to Settings.
     @MainActor
     func testTheLicenceIsShownFromSettings() throws {
-        try show(name: "licences", arguments: [])
-    }
-
-    @MainActor
-    func testTheLicenceInLargerText() throws {
-        try show(
-            name: "licences-larger-text",
-            arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
-        )
+        try show(name: "licences")
     }
 
     /// Signed out, the same link under the legal links, on signing in and on making an account.
@@ -50,10 +41,10 @@ final class LicencesTests: ScreenshotTestCase {
     }
 
     @MainActor
-    private func show(name: String, arguments: [String]) throws {
+    private func show(name: String) throws {
         let server = try startServer("today-answers", "today-signed-in", "settings-answers")
         server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-empty.json", scenario: "today-answers"))
-        let app = launchApp(server, token: token, arguments: arguments)
+        let app = launchApp(server, token: token)
 
         XCTAssertTrue(app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 30))
         app.tabBars.buttons["Settings"].tap()

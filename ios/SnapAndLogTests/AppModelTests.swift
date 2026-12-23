@@ -98,7 +98,7 @@ final class AppModelTests: XCTestCase {
 
         let model = AppModel(api: client(server, KeptToken(outlivesTheLaunch: true)), photoFolder: place)
         await model.start()
-        try await model.deleteAccount(.post("/api/me/delete/apple", json: AppleDeleteBody(identityToken: "fake:pat:x", nonce: "n")))
+        try await model.deleteAccount(.post("/api/me/delete/apple", json: AppleDeleteBody(identityToken: "fake:pat:x", nonce: "n", authorizationCode: nil)))
         XCTAssertEqual(model.phase, .signedOut)
         XCTAssertNil(model.user)
         XCTAssertEqual(model.goodbye, "Your account was deleted, with everything in it.")

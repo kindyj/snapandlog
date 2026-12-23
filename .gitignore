@@ -8,6 +8,7 @@ data/
 *.db-wal
 *.pem
 *.pfx
+*.p8
 
 # scripts/device-farm: a test package may carry the invite code and a password, and a run's logs
 # are the phone's. pack.mjs and df.mjs refuse a folder inside the repo; these catch a copy made by hand.

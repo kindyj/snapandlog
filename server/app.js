@@ -295,6 +295,9 @@ export function createApp({
   // Sign in with Apple, for the iPhone app only (issue #51): what checks Apple's identity tokens
   // (see apple.js), or null for none, when its routes do not exist.
   apple = null,
+  // Gets and revokes Apple's refresh tokens (makeAppleTokens in apple.js), or null when the host has
+  // set no Sign in with Apple key: then none is asked for or kept, and Apple is told nothing.
+  appleTokens = null,
   // Sign in with Google in the iPhone app (issue #351): what checks the ID tokens the app gets from
   // Google for its iOS client (makeGoogleApp in google.js), or null for none, when its routes do not
   // exist. Apart from `google`, the website's, which may be on or off beside it.
@@ -486,7 +489,7 @@ export function createApp({
   // the first layer through that reader, and in the last two layers, the order is pinned exactly, so
   // each place there keeps a register call of its own.
   const ctx = strictContext({
-    aiCall, aiModel, allWeights, analyze, appOnly, apple, appleIdentity, askMail, backupWarning, budgetWarning, checkInviteCode, checkMailAsk,
+    aiCall, aiModel, allWeights, analyze, appOnly, apple, appleIdentity, appleRefreshToken, askMail, backupWarning, budgetWarning, checkInviteCode, checkMailAsk,
     checkNameFree, checkPassword, checkSignupBoxes, checkSignupRoom, checkThrottle, clearBrowserCache, clearSignupCookie, compareAnalyzers,
     confirmWithPassword, countSignup, csp, current, db, deleteAccount, ended, extraAiCall, findMailToken, findPending, finish, finishSignup,
     freeSpend, frontEndFromDisk, fromThisSite, giveBack, giveSeat, google, googleApp, googleAppIdentity, googleAppOnly, guessServing, heldSeat,
@@ -1187,10 +1190,16 @@ export function createApp({
   /**
    * Deletes the account and everything in it (deleteAccountRows in db.js), and logs it by id
    * and time alone. After a backup is put back, the deletion is repeated from the record stored
-   * beside the backups (issue #258), or from that log line, which is kept 3 days.
+   * beside the backups (issue #258), or from that log line, which is kept 3 days. `appleCode` is
+   * the authorization code of the Apple sign-in that confirmed it, when there was one.
    */
-  function deleteAccount(userId) {
+  function deleteAccount(userId, appleCode) {
+    // Read before the rows go. Apple is told after, so nothing Apple does can hold up the deletion.
+    const appleLink = appleTokens
+      ? db.prepare("SELECT subject, refresh_token FROM identities WHERE user_id = ? AND provider = 'apple'").get(userId)
+      : undefined;
     if (!deleteAccountRows(db, userId)) return; // deleted already
+    if (appleLink) revokeAtApple(userId, appleLink, appleCode); // not awaited; it never rejects
     // Its photos in Blob Storage were queued in the same transaction (photo_blobs_gone); they go
     // now, a run at a time (issue #138).
     photoCleaner?.kick();
@@ -1200,6 +1209,42 @@ export function createApp({
     // So was its record (users_deleted), which is stored beside the backups now. A failure leaves
     // it queued, and never undoes the deletion.
     deletionRecords?.kick();
+  }
+
+  /**
+   * The refresh token Apple gives for a sign-in's authorization code, or null: when the host has set
+   * no key, when the app sent no code (one from before 2026-12-23), or when Apple gave none, which is
+   * logged and stops nothing.
+   */
+  async function appleRefreshToken(code, subject) {
+    if (!appleTokens || typeof code !== "string" || !code) return null;
+    try {
+      return await appleTokens.exchange(code, subject);
+    } catch (err) {
+      console.error(`No refresh token from Apple: ${err.message}`);
+      return null;
+    }
+  }
+
+  /**
+   * Tells Apple that a deleted account no longer uses Sign in with Apple, by revoking its token
+   * (kindyj/snapandlog#93). The sign-in that confirmed the deletion is the person's latest
+   * authorization, so its code is tried first, and the token kept from an earlier sign-in serves
+   * when it gives none. Tried once: a second try later would mean keeping the token of an account
+   * that is gone.
+   */
+  async function revokeAtApple(userId, { subject, refresh_token: kept }, code) {
+    const token = (await appleRefreshToken(code, subject)) ?? kept;
+    if (!token) {
+      console.error(`Apple was not told that account id ${userId} was deleted: no refresh token was kept for it.`);
+      return;
+    }
+    try {
+      await appleTokens.revoke(token);
+      console.log(`Apple was told that account id ${userId} was deleted.`);
+    } catch (err) {
+      console.error(`Apple was not told that account id ${userId} was deleted: ${err.message}`);
+    }
   }
   const ADMIN_STAYS = "An admin account cannot be deleted here. The host has to take it off ADMIN_USER_IDS first.";
 
@@ -1297,8 +1342,8 @@ export function createApp({
     // Nothing is awaited in this function, so no other request runs between the check and the insert.
     const made = makeName ? madeUpName((n) => Boolean(db.prepare("SELECT 1 FROM users WHERE name = ?").get(n)), randomInt) : name;
     const id = makeAccount(made, "", signupTag(req.body?.tag), consentVersion, (newId) => {
-      db.prepare("INSERT INTO identities (provider, subject, user_id, email) VALUES (?, ?, ?, ?)").run(
-        pending.provider, pending.subject, newId, pending.email,
+      db.prepare("INSERT INTO identities (provider, subject, user_id, email, refresh_token) VALUES (?, ?, ?, ?, ?)").run(
+        pending.provider, pending.subject, newId, pending.email, pending.refresh_token,
       );
       db.prepare("DELETE FROM pending_signups WHERE provider = ? AND subject = ?").run(pending.provider, pending.subject);
     });

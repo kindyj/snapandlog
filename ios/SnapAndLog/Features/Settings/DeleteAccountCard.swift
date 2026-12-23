@@ -7,8 +7,8 @@ import SwiftUI
 /// 5.1.1(v)). The account confirms it is its owner the way the server takes for it (`AccountDeletion.way`):
 ///
 /// - With Apple and no password: "Delete my account…" asks first, in an alert that says everything goes
-///   and cannot be undone; then Apple's sheet, and POST /api/me/delete/apple with its identity token
-///   and a nonce asked for just before (issue #51).
+///   and cannot be undone; then Apple's sheet, and POST /api/me/delete/apple with its identity token,
+///   its authorization code (with which the server tells Apple) and a nonce asked for just before (issue #51).
 /// - With Google and no password (and no Apple): the same question, then Google's page, and POST
 ///   /api/me/delete/google with its ID token and a nonce asked for just before (#351).
 /// - With a password: "Delete my account…" opens the website's second step in the card, the password
@@ -142,7 +142,9 @@ struct DeleteAccountCard: View {
                 )
                 busy = "Deleting your account…"
                 let request = try APIRequest.post(
-                    "/api/me/delete/apple", json: AppleDeleteBody(identityToken: credential.identityToken, nonce: nonce.nonce)
+                    "/api/me/delete/apple", json: AppleDeleteBody(
+                        identityToken: credential.identityToken, nonce: nonce.nonce, authorizationCode: credential.authorizationCode
+                    )
                 )
                 try await withTimeInTheBackground("Delete the account") {
                     try await model.deleteAccount(request)

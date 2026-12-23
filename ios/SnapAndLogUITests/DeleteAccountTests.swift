@@ -79,6 +79,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         for request in server.requests("POST", "/api/me/delete/apple") {
             let sent = body(request)
             XCTAssertEqual(sent["identity_token"] as? String, "fake:pat:\(claim)")
+            XCTAssertEqual(sent["authorization_code"] as? String, "fake-code:pat")
             XCTAssertEqual(sent["nonce"] as? String, nonce)
             XCTAssertEqual(request.header("Authorization"), "Bearer \(token)")
         }

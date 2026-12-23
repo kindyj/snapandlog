@@ -36,16 +36,21 @@ public struct AppleSignInBody: Encodable, Equatable, Sendable {
     /// The given name Apple hands the app at the first authorization only (`AppleName.suggestion`); the
     /// server uses it only as the sign-up's suggested name. Left out when there is none.
     public let name: String?
+    /// The credential's `authorizationCode`, as UTF-8 text, which the server trades with Apple for the
+    /// token it revokes when the account is deleted. Left out when Apple gave none.
+    public let authorizationCode: String?
 
-    public init(identityToken: String, nonce: String, name: String?) {
+    public init(identityToken: String, nonce: String, name: String?, authorizationCode: String?) {
         self.identityToken = identityToken
         self.nonce = nonce
         self.name = name
+        self.authorizationCode = authorizationCode
     }
 
     enum CodingKeys: String, CodingKey {
         case nonce, name
         case identityToken = "identity_token"
+        case authorizationCode = "authorization_code"
     }
 }
 
@@ -128,15 +133,20 @@ public struct AppleDeleteBody: Encodable, Equatable, Sendable {
     public let identityToken: String
     /// The nonce from POST /api/me/delete/apple/nonce, as it came.
     public let nonce: String
+    /// This sign-in's `authorizationCode`, with which the server tells Apple the account is gone. Left
+    /// out when Apple gave none.
+    public let authorizationCode: String?
 
-    public init(identityToken: String, nonce: String) {
+    public init(identityToken: String, nonce: String, authorizationCode: String?) {
         self.identityToken = identityToken
         self.nonce = nonce
+        self.authorizationCode = authorizationCode
     }
 
     enum CodingKeys: String, CodingKey {
         case nonce
         case identityToken = "identity_token"
+        case authorizationCode = "authorization_code"
     }
 }
 

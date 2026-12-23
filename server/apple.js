@@ -3,7 +3,9 @@ import crypto from "node:crypto";
 // Sign in with Apple, for the iPhone app (issue #51). This is the only file that talks to Apple:
 // it fetches Apple's public keys and checks an identity token against them. The app gets the token
 // from Apple's own sheet on the phone and sends it to the server, which never sees the person's
-// Apple password and holds no Apple secret for this.
+// Apple password and holds no Apple secret for this. With a Sign in with Apple key set as well, it
+// also gets a refresh token for each sign-in and revokes it when the account is deleted
+// (makeAppleTokens, below).
 //
 // What an identity token is, and how to check one, is from Apple's pages read on 2026-12-08:
 // "id_token" (Sign in with Apple JS) for the claims, and "Verifying a user" for the checks: the
@@ -174,6 +176,143 @@ export function makeApple({ clientId, fetch = globalThis.fetch, now = Date.now }
         privateEmail: flag(claims.is_private_email),
       };
     },
+  };
+}
+
+// ---------- telling Apple that an account was deleted ----------
+//
+// From Apple's pages read on 2026-12-23: "Offering account deletion in your app" (apps with Sign in
+// with Apple "should use the Sign in with Apple REST API to revoke user tokens"), "Generate and
+// validate tokens" (the code from the app's sheet, single use and good for five minutes, becomes a
+// refresh token at TOKEN_URL), "Revoke tokens" (REVOKE_URL takes that refresh token, and answers 200
+// for one that was already invalid too), "ErrorResponse" and "Creating a client secret".
+const TOKEN_URL = "https://appleid.apple.com/auth/token";
+const REVOKE_URL = "https://appleid.apple.com/auth/revoke";
+// A sign-in waits for the exchange at most this long, and then goes on without it.
+const TOKENS_TIMEOUT_MS = 5000;
+// Each request signs a client secret of its own, so it need not last (Apple allows six months).
+const CLIENT_SECRET_SECONDS = 5 * 60;
+// Longer than any code or token is expected to be; Apple gives no length for either.
+const CODE_MAX = 2048;
+const REFRESH_TOKEN_MAX = 4096;
+// The only words of an answer that are ever logged: ErrorResponse's list.
+const TOKEN_ERRORS = ["invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope"];
+
+/**
+ * Trades the authorization code of a sign-in for a refresh token, and revokes one. `clientId` is the
+ * app's bundle id, `privateKey` the Sign in with Apple key (appleSigninKey), `keyId` its Key ID and
+ * `teamId` the developer team's. `fetch`, `now` and `timeoutMs` are for the tests. Both throw an
+ * AppleError whose message never holds a code, a token or the client secret.
+ */
+export function makeAppleTokens({ clientId, teamId, keyId, privateKey, fetch = globalThis.fetch, now = Date.now, timeoutMs = TOKENS_TIMEOUT_MS }) {
+  function clientSecret() {
+    const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const iat = Math.floor(now() / 1000);
+    const body = `${part({ alg: "ES256", kid: keyId })}.${part({ iss: teamId, iat, exp: iat + CLIENT_SECRET_SECONDS, aud: APPLE_ISSUER, sub: clientId })}`;
+    // A JWT carries the signature's two numbers side by side, not in the DER that is Node's default.
+    return `${body}.${crypto.sign("sha256", Buffer.from(body), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
+  }
+
+  /** Posts to Apple; the text of a 200. */
+  async function post(url, fields) {
+    let status;
+    let answer;
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret(), ...fields }),
+        redirect: "error",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      status = res.status;
+      answer = await res.text();
+    } catch (err) {
+      throw new AppleError(`Apple could not be reached: ${err?.name ?? "error"}`, { outage: true });
+    }
+    if (status === 200) return answer;
+    let said = "";
+    try {
+      said = JSON.parse(answer).error;
+    } catch {
+      // not JSON: the status says enough
+    }
+    throw new AppleError(`Apple answered ${status}${TOKEN_ERRORS.includes(said) ? ` ${said}` : ""}.`, { outage: status >= 500 });
+  }
+
+  return {
+    /**
+     * The refresh token for the authorization `code` the app was given beside the identity token
+     * that named `subject`. A code that turns out to be another person's is refused, so an account
+     * never holds a token that would revoke somebody else's sign-in.
+     */
+    async exchange(code, subject) {
+      if (typeof code !== "string" || !code || code.length > CODE_MAX) throw new AppleError("There is no authorization code.");
+      const answer = await post(TOKEN_URL, { grant_type: "authorization_code", code });
+      let tokens;
+      try {
+        tokens = JSON.parse(answer);
+      } catch {
+        throw new AppleError("Apple's answer was not readable.", { outage: true });
+      }
+      const token = tokens?.refresh_token;
+      if (typeof token !== "string" || !token || token.length > REFRESH_TOKEN_MAX) throw new AppleError("Apple's answer held no refresh token.");
+      // Straight from Apple over https, so its signature need not be checked again.
+      if (jsonPart(String(tokens.id_token).split(".")[1] ?? "").sub !== subject) {
+        throw new AppleError("The authorization code is another Apple account's.");
+      }
+      return token;
+    },
+    /** Revokes a refresh token, and with it the person's authorization of the app. */
+    async revoke(refreshToken) {
+      await post(REVOKE_URL, { token: refreshToken, token_type_hint: "refresh_token" });
+    },
+    /**
+     * Throws unless Apple takes the key; for scripts/check-apple-signin-key.mjs, never the server. It
+     * asks for the app's own token, as Apple's "Transferring your apps and users to another team"
+     * page does, and drops it. A made-up code or token cannot tell: tried on 2026-12-23 with a key
+     * Apple had never seen, one that is not shaped like Apple's got `invalid_grant` at TOKEN_URL and
+     * a 200 at REVOKE_URL, while this got `invalid_client`.
+     */
+    async checkKey() {
+      await post(TOKEN_URL, { grant_type: "client_credentials", scope: "user.migration" });
+    },
+  };
+}
+
+/**
+ * The private key in a Sign in with Apple key file (.p8), given as its text, or as the app setting
+ * keeps it: the base64 between its BEGIN and END lines, on one line. Null when it is not a P-256
+ * private key.
+ */
+export function appleSigninKey(text) {
+  const base64 = String(text ?? "").replace(/-----(BEGIN|END) PRIVATE KEY-----/g, "").replace(/\s+/g, "");
+  try {
+    const key = crypto.createPrivateKey({ key: Buffer.from(base64, "base64"), format: "der", type: "pkcs8" });
+    return key.asymmetricKeyType === "ec" && key.asymmetricKeyDetails?.namedCurve === "prime256v1" ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Revoking at deletion as the environment sets it up: { appleTokens, off }. On with APPLE_CLIENT_ID,
+ * APPLE_TEAM_ID, APPLE_SIGNIN_KEY_ID and APPLE_SIGNIN_KEY; `off` says why not, for the log, and never
+ * holds a value.
+ */
+export function appleTokensFromEnv(env, { apple, fake }) {
+  if (!apple) return { appleTokens: null, off: "Sign in with Apple is off" };
+  if (fake) return { appleTokens: null, off: "FAKE_APPLE=1 has no Apple to tell" };
+  const value = (name) => String(env[name] ?? "").trim();
+  const missing = ["APPLE_TEAM_ID", "APPLE_SIGNIN_KEY_ID", "APPLE_SIGNIN_KEY"].filter((name) => !value(name));
+  if (missing.length) return { appleTokens: null, off: `${missing.join(", ")} not set` };
+  for (const name of ["APPLE_TEAM_ID", "APPLE_SIGNIN_KEY_ID"]) {
+    if (!/^[A-Z0-9]{10}$/.test(value(name))) return { appleTokens: null, off: `${name} is not 10 capital letters and digits` };
+  }
+  const privateKey = appleSigninKey(value("APPLE_SIGNIN_KEY"));
+  if (!privateKey) return { appleTokens: null, off: "APPLE_SIGNIN_KEY is not the private key of a .p8 file" };
+  return {
+    appleTokens: makeAppleTokens({ clientId: value("APPLE_CLIENT_ID"), teamId: value("APPLE_TEAM_ID"), keyId: value("APPLE_SIGNIN_KEY_ID"), privateKey }),
+    off: "",
   };
 }
 

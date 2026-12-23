@@ -486,6 +486,12 @@ export function openDb(path, journalMode = "WAL") {
   // UTC in the database's own format, from the server's clock; NULL until it does. A seat lapses
   // after 30 days with none, and only an account that has saved one in 30 days joins the line.
   addColumns(db, "users", [["last_saved_at", "TEXT"]]);
+  // Added 2026-12-23 (kindyj/snapandlog#93): Apple's refresh token for an Apple account, kept only to
+  // revoke it when the account is deleted; it waits with a sign-up not finished yet. A credential: it
+  // is never exported or logged, and it works only with the key in the app's settings
+  // (makeAppleTokens in apple.js). NULL for Google, and for an Apple sign-in that brought no code.
+  addColumns(db, "identities", [["refresh_token", "TEXT"]]);
+  addColumns(db, "pending_signups", [["refresh_token", "TEXT"]]);
   // Added 2026-12-06 (issue #65): 1 on a call that is one of the free uses of an account without a
   // seat, once the program has started, and so draws on the monthly budget; NULL on every other.
   addColumns(db, "ai_calls", [["free", "INTEGER"]]);

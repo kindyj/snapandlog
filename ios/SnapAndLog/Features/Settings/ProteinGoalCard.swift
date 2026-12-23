@@ -26,7 +26,7 @@ struct ProteinGoalCard: View {
     var body: some View {
         Card {
             LabelledField(label: ProteinGoalForm.label) {
-                TextField(ProteinGoalForm.label, text: $form.value, prompt: Text(verbatim: ProteinGoalForm.placeholder(user)))
+                TextField(ProteinGoalForm.label, text: $form.value, prompt: Theme.placeholder(ProteinGoalForm.placeholder(user)))
                     // `inputmode="numeric"`: digits only.
                     .keyboardType(.numberPad)
                     .focused(focus, equals: .protein)

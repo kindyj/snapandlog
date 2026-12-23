@@ -48,6 +48,11 @@ class ScreenshotTestCase: XCTestCase {
     /// pull request's description, or its "screenshots" input (docs/ios.md, "Asking for screenshots").
     static let picturesAsked = ProcessInfo.processInfo.environment["SNAPLOG_TEST_SCREENSHOTS"] == "1"
 
+    /// The launch arguments of the look this run asked for: none for the app's own choice, dark, or Light as if
+    /// chosen in Settings, saved nowhere. The workflow sets it from "ios-look: light" in a pull request's
+    /// description, or its "look" input (docs/ios.md, "The whole suite in light").
+    static let lookArguments = ProcessInfo.processInfo.environment["SNAPLOG_TEST_LOOK"] == "light" ? ["-appearance", "light"] : []
+
     /// Whether this test has kept the picture of its first failure.
     private var failurePictured = false
 
@@ -103,7 +108,8 @@ class ScreenshotTestCase: XCTestCase {
         settings[LaunchSetting.token] = token ?? ""
         settings[LaunchSetting.noStrongPassword] = "1"
         app.launchEnvironment = settings
-        app.launchArguments = arguments
+        // The test's own come last, so a look it gives itself is the one read.
+        app.launchArguments = Self.lookArguments + arguments
         app.launch()
         return app
     }

@@ -113,14 +113,14 @@ struct MealEditorView: View {
             SlotChooser(slot: $draft.slot)
             Card {
                 LabelledField(label: "Meal name") {
-                    TextField("Meal name", text: $draft.title, prompt: Text("e.g. Lunch"))
+                    TextField("Meal name", text: $draft.title, prompt: Theme.placeholder("e.g. Lunch"))
                         .accessibilityLabel("Meal name")
                         .accessibilityIdentifier("meal-title")
                         .submitLabel(.done)
                         .focused($focus, equals: .title)
                 }
                 LabelledField(label: draft.noteLabel) {
-                    TextField(draft.noteLabel, text: $draft.note, prompt: Text("e.g. large portion, cooked in butter"), axis: .vertical)
+                    TextField(draft.noteLabel, text: $draft.note, prompt: Theme.placeholder("e.g. large portion, cooked in butter"), axis: .vertical)
                         .lineLimit(3, reservesSpace: true)
                         .accessibilityLabel(draft.noteLabel)
                         .accessibilityIdentifier("meal-note")
@@ -229,7 +229,7 @@ struct MealEditorView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .bottom, spacing: 8) {
                 LabelledField(label: "Food") {
-                    TextField("Food", text: item.name)
+                    TextField("Food", text: item.name, prompt: Theme.placeholder("Food"))
                         .accessibilityLabel("Food")
                         .accessibilityIdentifier("food-\(index)-name")
                         .focused($focus, equals: .food(id, .name))
@@ -241,7 +241,7 @@ struct MealEditorView: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 LabelledField(label: "Portion") {
-                    TextField("Portion", text: item.portion, prompt: Text("e.g. 1 cup"))
+                    TextField("Portion", text: item.portion, prompt: Theme.placeholder("e.g. 1 cup"))
                         .accessibilityLabel("Portion")
                         .focused($focus, equals: .food(id, .portion))
                 }

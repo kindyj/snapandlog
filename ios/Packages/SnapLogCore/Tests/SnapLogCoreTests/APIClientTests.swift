@@ -864,6 +864,16 @@ private func sentBody(_ request: URLRequest) -> String? {
     #expect(sentBody(sent[0]) == #"{"identity_token":"t","nonce":"n"}"#)
 }
 
+@Test func aDeletionSaysWhetherThePersonMustTakeTheAppOffTheirAppleAccount() async throws {
+    for (body, byHand) in [(ServerAnswers.deletedByHand, true), (ServerAnswers.deleted, false), ("not JSON", false)] {
+        let store = MemoryTokenStore(ServerAnswers.token)
+        let api = await client(FakeServer([.status(200, body)]), store, events: Events())
+        let deleted = try await api.deleteAccount(.delete("/api/me", json: PasswordBody(password: "longenough")))
+        #expect(deleted.appleByHand == byHand)
+        #expect(store.token == nil)
+    }
+}
+
 @Test func aRefusedDeletionEndsNothingUnlessTheSessionIsOver() async throws {
     let server = FakeServer([
         .status(401, ServerAnswers.appleFailed),

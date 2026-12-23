@@ -5,9 +5,12 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import v8 from "node:v8";
+import vm from "node:vm";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import {
   APPLE_ISSUER, AppleError, NONCE_SECONDS, appleFromEnv, appleSigninKey, appleTokensFromEnv, fakeApple, fakeAppleToken, makeApple,
@@ -19,6 +22,8 @@ import { openDb, setAdmins } from "../server/db.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 const VERSION = "1.0";
+// A deletion's answer when the account had an Apple account and there was nothing to tell Apple with.
+const BY_HAND = { ok: true, apple_by_hand: true };
 const CLIENT_ID = "com.snapandlog.app";
 const MINUTE = 60 * 1000;
 const LUNCH = { day: "2026-12-08", title: "Lunch", source: "manual", items: [{ name: "Rice", calories: 205, protein_g: 4, carbs_g: 45, fat_g: 0.5 }] };
@@ -742,7 +747,7 @@ test("an account with only Apple is deleted from the app by signing in with that
     assert.deepEqual(kept(), [1, 1, 1], "Pat, the Apple link and the meal are all still there");
 
     const gone = await del(pat.token, "pat", await delNonce(pat.token));
-    assert.deepEqual([gone.status, gone.body], [200, { ok: true }]);
+    assert.deepEqual([gone.status, gone.body], [200, BY_HAND]);
     assert.deepEqual(gone.set, []);
     assert.equal(gone.csd, null, "an app has no browser cache to clear");
     assert.deepEqual(kept(), [0, 0, 0]);
@@ -801,7 +806,7 @@ test("an account asked for the consent in force reads it, agrees and deletes its
     // Not agreeing, each deletes the account from the app instead: Sam with Apple, Pam with the password.
     const n = (await ask("POST", "/api/me/delete/apple/nonce", { bearer: sam.token })).body.nonce;
     const samGone = await ask("POST", "/api/me/delete/apple", { bearer: sam.token, body: { identity_token: fakeAppleToken("sam", n), nonce: n } });
-    assert.deepEqual([samGone.status, samGone.body], [200, { ok: true }]);
+    assert.deepEqual([samGone.status, samGone.body], [200, BY_HAND]);
     const pamGone = await ask("DELETE", "/api/me", { bearer: pam.token, body: { password: "longenough" } });
     assert.deepEqual([pamGone.status, pamGone.body], [200, { ok: true }]);
     assert.equal(count("users WHERE id IN (?, ?)", sam.id, pam.id), 0);
@@ -907,6 +912,21 @@ const forms = (tree) => {
   walk(tree);
   return found;
 };
+
+test("deleting with the password on the website says how to take the app off an Apple Account when Apple was not told", async () => {
+  for (const [answer, goodbye] of [[BY_HAND, "by hand"], [{ ok: true }, "gone"]]) {
+    const state = { user: { role: "user", name: "Pat", has_password: true }, config: {}, notice: null, deleting: { password: "longenough", error: "" } };
+    let done;
+    const make = new Function(
+      "state", "h", "api", "run", "render", "googleButton", "forgetAccountData", "AUTH_WORDS",
+      `${cut("function deleteAccountCard() {", "\n}\n")}\n}\nreturn deleteAccountCard;`,
+    );
+    const card = make(state, el, async () => answer, (_, work) => (done = work()), () => {}, null, () => {}, { deleted: "gone", deletedapple: "by hand" })();
+    card.attrs.onsubmit({ preventDefault() {} });
+    await done;
+    assert.equal(state.goodbye, goodbye);
+  }
+});
 
 test("the website's Settings show a linked Apple account, and offer nothing that needs Apple on the website", () => {
   const base = { role: "user", has_password: false, google: null, apple: null, name: "Pat" };
@@ -1057,6 +1077,67 @@ test("a code becomes a refresh token and a token is revoked, as Apple's pages sa
   }
 });
 
+/** Collects garbage now, as Node may at any moment while a request waits. */
+const collectGarbage = (() => {
+  v8.setFlagsFromString("--expose-gc");
+  return vm.runInNewContext("gc");
+})();
+
+/**
+ * An Apple on this machine that stops in the middle: `how` is "silent" (no answer at all), "stalls" (the
+ * headers and the start of the body, then nothing) or "drips" (a byte now and then, for ever). `fetch` is
+ * the real one, sent here instead. `closed` resolves once the caller has let go of the connection.
+ */
+async function stuckApple(t, how) {
+  let closed;
+  const env = { closed: new Promise((resolve) => (closed = resolve)) };
+  const server = http.createServer((req, res) => {
+    res.once("close", closed);
+    if (how === "silent") return;
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.write("{");
+    if (how === "drips") {
+      const drip = setInterval(() => res.write(" "), 20);
+      res.once("close", () => clearInterval(drip));
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  env.fetch = (url, init) => fetch(`http://127.0.0.1:${server.address().port}${new URL(url).pathname}`, init);
+  return env;
+}
+
+const LIMIT = 400;
+const ASKS = [
+  ["Apple's token calls", /could not be reached: TimeoutError$/, (fetch) =>
+    makeAppleTokens({ clientId: CLIENT_ID, teamId: TEAM_ID, keyId: KEY_ID, privateKey: signin.privateKey, fetch, timeoutMs: LIMIT }).revoke("refresh:pat:1")],
+  ["Apple's key list", /keys could not be read: TimeoutError$/, (fetch) =>
+    makeApple({ clientId: CLIENT_ID, fetch, timeoutMs: LIMIT }).verifyIdentityToken(identityToken(), nonceClaim(RAW))],
+];
+for (const [what, why, ask] of ASKS) {
+  for (const [how, does] of [["silent", "never answers"], ["stalls", "sends its headers and then stalls"], ["drips", "sends its headers and then drips"]]) {
+    test(`${what} end at their limit when Apple ${does}, whatever is garbage collected meanwhile`, async (t) => {
+      const apple = await stuckApple(t, how);
+      const collecting = setInterval(collectGarbage, 50);
+      let giveUp;
+      try {
+        const ended = ask(apple.fetch).then(() => assert.fail("it cannot succeed"), (err) => err);
+        const err = await Promise.race([ended, new Promise((resolve) => (giveUp = setTimeout(resolve, LIMIT * 10, null)))]);
+        assert.ok(err, "still waiting at ten times the limit");
+        assert.ok(err instanceof AppleError && err.outage, String(err));
+        assert.match(err.message, why);
+        await apple.closed; // the connection is let go of too, not left open behind the error
+      } finally {
+        clearInterval(collecting);
+        clearTimeout(giveUp);
+      }
+    });
+  }
+}
+
 test("telling Apple is on only with the team, the key's id and the key; what is wrong is said without any value", () => {
   const apple = {};
   const all = { APPLE_CLIENT_ID: CLIENT_ID, APPLE_TEAM_ID: TEAM_ID, APPLE_SIGNIN_KEY_ID: KEY_ID, APPLE_SIGNIN_KEY: P8.replace(/-----.*?-----|\s/g, "") };
@@ -1112,14 +1193,14 @@ test("an account deleted with Apple has its token revoked: the deletion's own si
     // An app that sends no code at the deletion, or one Apple will not take: the token kept.
     for (const [who, code] of [["kim", undefined], ["lee", "made-up"]]) {
       const { id, token } = await signUpWithCode(env, who, who, `code:fake-${who}:1`);
-      assert.equal((await withCode(env, who, code, { bearer: token })).status, 200);
+      assert.deepEqual((await withCode(env, who, code, { bearer: token })).body, { ok: true });
       await said(logged, new RegExp(`^Apple was told that account id ${id} was deleted\\.$`));
       assert.equal(a.revoked().at(-1).token, `refresh:fake-${who}:1`);
     }
     // The account's password confirms it as well as Apple does: the token kept is revoked.
     const joe = await signUpWithCode(env, "joe", "Joe", "code:fake-joe:1");
     db.prepare("UPDATE users SET pass_hash = ? WHERE id = ?").run(await hashPassword("correct horse"), joe.id);
-    assert.equal((await ask("DELETE", "/api/me", { bearer: joe.token, body: { password: "correct horse" } })).status, 200);
+    assert.deepEqual((await ask("DELETE", "/api/me", { bearer: joe.token, body: { password: "correct horse" } })).body, { ok: true });
     await said(logged, new RegExp(`^Apple was told that account id ${joe.id} was deleted\\.$`));
     assert.equal(a.revoked().at(-1).token, "refresh:fake-joe:1");
     assert.doesNotMatch(logged.join("\n"), /refresh:|code:/, "no code or token is logged");
@@ -1168,10 +1249,17 @@ test("a sign-in works when Apple gives no refresh token, and when the app is an 
     const old = await signUpWithCode(env, "old", "Old", undefined);
     for (const junk of [null, 42, "", { code: "x" }]) assert.equal((await withCode(env, "old", junk)).status, 200);
     assert.equal(a.asked.length, before);
-    // Its deletion cannot be told to Apple, which the log says.
-    assert.equal((await withCode(env, "old", undefined, { bearer: old.token })).status, 200);
+    // Its deletion cannot be told to Apple, which the log says, and the answer has the person told.
+    assert.deepEqual((await withCode(env, "old", undefined, { bearer: old.token })).body, BY_HAND);
     await said(logged, new RegExp(`^Apple was not told that account id ${old.id} was deleted: no refresh token was kept for it\\.$`));
     assert.equal(a.asked.length, before);
+    // The same with the password; with no Apple account there is nothing to take off one.
+    const ann = await signUpWithCode(env, "ann", "Ann", undefined);
+    db.prepare("UPDATE users SET pass_hash = ? WHERE id = ?").run(await hashPassword("correct horse"), ann.id);
+    const pam = await env.ask("POST", "/api/register", { body: { name: "Pam", password: "correct horse", familyCode: "pancakes", ...BOXES } });
+    for (const [bearer, answer] of [[ann.token, BY_HAND], [pam.body.token, { ok: true }]]) {
+      assert.deepEqual((await env.ask("DELETE", "/api/me", { bearer, body: { password: "correct horse" } })).body, answer);
+    }
   }, { appleTokens: a.tokens });
 });
 
@@ -1181,7 +1269,7 @@ test("with no Sign in with Apple key set, a code is not used, nothing is kept, a
     const pat = await signUpWithCode(env, "pat", "Pat", "code:fake-pat:1");
     assert.equal((await withCode(env, "pat", "code:fake-pat:2")).status, 200);
     assert.equal(keptToken(db, pat.id), null);
-    assert.equal((await withCode(env, "pat", "code:fake-pat:3", { bearer: pat.token })).status, 200);
+    assert.deepEqual((await withCode(env, "pat", "code:fake-pat:3", { bearer: pat.token })).body, BY_HAND);
     assert.equal(count("users WHERE id = ?", pat.id), 0);
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert.ok(!logged.some((line) => /Apple/.test(line)), logged.join("\n"));

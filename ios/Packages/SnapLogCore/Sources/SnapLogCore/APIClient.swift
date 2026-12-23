@@ -250,11 +250,14 @@ public actor APIClient {
     ///
     /// Once the server says it is done, the account and every session of it are gone there, so the
     /// client lets go of the token and the store forgets it, in the same turn of the actor as the answer
-    /// is read, and tells the server nothing more: a logout would only be refused.
-    public func deleteAccount(_ request: APIRequest) async throws {
-        _ = try await exchange(request)
+    /// is read, and tells the server nothing more: a logout would only be refused. A success that cannot be
+    /// read is a deletion all the same, with nothing more to tell the person.
+    @discardableResult
+    public func deleteAccount(_ request: APIRequest) async throws -> AccountDeleted {
+        let (data, _) = try await exchange(request)
         letGoOfToken()
         try? tokens.save(nil)
+        return (try? JSONDecoder().decode(AccountDeleted.self, from: data)) ?? AccountDeleted(appleByHand: false)
     }
 
     /// Ends every session of the account, this one too: POST /api/logout/all (`SignOutEverywhere`).

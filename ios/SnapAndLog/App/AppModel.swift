@@ -50,6 +50,9 @@ final class AppModel {
     /// Today takes it once (`takeStartNotice`).
     private(set) var startNotice: String?
     @ObservationIgnored private var started = false
+    /// `refreshUser`'s requests, while any is out, and whether another must follow the one out.
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
+    @ObservationIgnored private var refreshAgain = false
 
     /// `photoFolder` is where the photos are kept on disk; a test gives a folder of its own.
     init(api: APIClient, photoFolder: URL? = PhotoLoader.defaultFolder) {
@@ -184,11 +187,44 @@ final class AppModel {
         phase = .signedOut
     }
 
-    /// Asks the server for the person again (GET /api/me), as after a refusal that says the account is not
-    /// as the app last saw it.
-    func refreshUser() async throws {
-        let fresh = try await api.me()
-        if phase == .signedIn { user = fresh }
+    /// Asks the server for the person again (GET /api/me), since the website or another phone can change
+    /// the account while the app stays open: each time the app comes back to the front (`SignedInView`),
+    /// when Today is loaded again by hand, after an AI use, and after a refusal that says the account is
+    /// not as the app last saw it. A failure leaves the account as it was; an ended session and an app too
+    /// old are the client's events, as for any request.
+    ///
+    /// Returns once an answer asked for after the call has come. One request is out at a time: a call made
+    /// meanwhile has another follow it, since the one out may have been answered before what the caller
+    /// wants to know of.
+    func refreshUser() async {
+        guard phase == .signedIn else { return }
+        if let refreshing {
+            refreshAgain = true
+            await refreshing.value
+            return
+        }
+        let task = Task {
+            repeat {
+                refreshAgain = false
+                await askForUser()
+            } while refreshAgain
+            refreshing = nil
+        }
+        refreshing = task
+        await task.value
+    }
+
+    /// One GET /api/me. When a save's answer changed the account while it was out, it may be from before
+    /// that save, so it is dropped and the account is asked for once more.
+    private func askForUser() async {
+        guard phase == .signedIn else { return }
+        let asked = user
+        guard let fresh = try? await api.me(), phase == .signedIn else { return }
+        if user != asked {
+            refreshAgain = true
+        } else if fresh != asked {
+            user = fresh
+        }
     }
 
     /// Keeps the account as a route that changed it answered (`{ user }`), as `state.user = (await
@@ -262,8 +298,8 @@ final class AppModel {
         case .aiUseAnswered:
             // As `api()` in public/app.js (issue #65): the account is asked for again, so what it says
             // is left is the server's. A failure leaves the account as it was.
-            guard user?.ai != nil, let fresh = try? await api.me(), phase == .signedIn else { return }
-            user = fresh
+            guard user?.ai != nil else { return }
+            await refreshUser()
         }
     }
 }

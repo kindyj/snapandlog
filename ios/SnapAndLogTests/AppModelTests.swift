@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SnapLogCore
 import XCTest
 
@@ -150,6 +151,86 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.takeStartNotice())
     }
 
+    // MARK: - The account asked for again (`refreshUser`)
+
+    /// One request at a time; a call made while one is out has one more follow it, however many call,
+    /// since the one out may be from before what they want to know of.
+    @MainActor
+    func testCallsWhileTheAccountIsAskedForAreAnsweredByOneMoreRequest() async throws {
+        let server = ChangingAccount()
+        let model = AppModel(api: client(server, KeptToken(outlivesTheLaunch: true)), photoFolder: newFolder())
+        await model.start()
+        XCTAssertEqual(model.user?.calorieGoal, 2000)
+
+        await server.hold()
+        let first = Task { await model.refreshUser() }
+        try await server.waitForAsks(2)
+        // Changed elsewhere after the request out was answered, then asked for twice more.
+        await server.change(goal: 1800)
+        let second = Task { await model.refreshUser() }
+        let third = Task { await model.refreshUser() }
+        try await Task.sleep(for: .milliseconds(200))
+        var asks = await server.asks
+        XCTAssertEqual(asks, 2, "a second request went out beside the first")
+        await server.release()
+        await first.value
+        await second.value
+        await third.value
+        asks = await server.asks
+        XCTAssertEqual(asks, 3)
+        XCTAssertEqual(model.user?.calorieGoal, 1800)
+
+        // Over: the next call asks again.
+        await model.refreshUser()
+        asks = await server.asks
+        XCTAssertEqual(asks, 4)
+    }
+
+    /// An answer from before a save, coming after the save's own, does not put the old account back.
+    @MainActor
+    func testAnAnswerFromBeforeASaveIsDropped() async throws {
+        let server = ChangingAccount()
+        let model = AppModel(api: client(server, KeptToken(outlivesTheLaunch: true)), photoFolder: newFolder())
+        await model.start()
+
+        await server.hold()
+        let asking = Task { await model.refreshUser() }
+        try await server.waitForAsks(2)
+        await server.change(goal: 1800)
+        model.update(try JSONDecoder().decode(User.self, from: Data(ChangingAccount.account(goal: 1800).utf8)))
+        let watch = AccountWatch(model)
+        await server.release()
+        await asking.value
+        XCTAssertEqual(model.user?.calorieGoal, 1800)
+        XCTAssertFalse(watch.changed, "the account from before the save was shown")
+        let asks = await server.asks
+        XCTAssertEqual(asks, 3, "the account was not asked for once more")
+    }
+
+    /// No answer leaves the account as it was; a session that ended signs out, as for any request; signed
+    /// out, nothing is asked.
+    @MainActor
+    func testAFailureKeepsTheAccountAndAnEndedSessionSignsOut() async throws {
+        let server = ChangingAccount()
+        let model = AppModel(api: client(server, KeptToken(outlivesTheLaunch: true)), photoFolder: newFolder())
+        await model.start()
+
+        await server.fail(status: 503)
+        await model.refreshUser()
+        XCTAssertEqual(model.phase, .signedIn)
+        XCTAssertEqual(model.user?.calorieGoal, 2000)
+
+        await server.fail(status: 401)
+        await model.refreshUser()
+        XCTAssertEqual(model.phase, .signedOut)
+        XCTAssertNil(model.user)
+        XCTAssertEqual(model.signInNote, "Please sign in.")
+
+        await model.refreshUser()
+        let asks = await server.asks
+        XCTAssertEqual(asks, 3, "the account was asked for with no one signed in")
+    }
+
     // MARK: - Helpers
 
     /// On the main actor, as the tests are: a nonisolated async method would take the test case off it.
@@ -162,7 +243,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(((try? FileManager.default.contentsOfDirectory(atPath: place.path)) ?? []).count, 1, "kept on disk")
     }
 
-    private func client(_ server: AccountStandIn, _ tokens: KeptToken) -> APIClient {
+    private func client(_ server: any HTTPTransport, _ tokens: KeptToken) -> APIClient {
         APIClient(baseURL: URL(string: "http://127.0.0.1:9")!, appVersion: "1.0", transport: server, tokens: tokens)
     }
 
@@ -204,6 +285,65 @@ private actor AccountStandIn: HTTPTransport {
         default:
             photos += 1
             return answer(Data([0xFF, 0xD8, 0xFF, 0xE0, 0x80, 0xFE, 0xFF, 0xD9]), type: "image/jpeg")
+        }
+    }
+}
+
+/// Answers GET /api/me with an account whose goal the test changes, or a failure; an answer is made when
+/// its request comes, and while held it is sent only once the test lets it go.
+private actor ChangingAccount: HTTPTransport {
+    private(set) var asks = 0
+    private var goal = 2000
+    private var status = 200
+    private var holding = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    static func account(goal: Int) -> String {
+        #"{"id":2,"name":"Sam","role":"user","calorie_goal":\#(goal),"has_password":true,"needs_consent":false,"ai_needs_email":false}"#
+    }
+
+    func change(goal: Int) { self.goal = goal }
+    func fail(status: Int) { self.status = status }
+    func hold() { holding = true }
+
+    func release() {
+        holding = false
+        for one in waiting { one.resume() }
+        waiting = []
+    }
+
+    /// Until that many requests have come, or 10 seconds.
+    func waitForAsks(_ count: Int) async throws {
+        for _ in 0..<1000 where asks < count {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(asks, count)
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard let url = request.url, url.path == "/api/me" else { throw URLError(.badURL) }
+        asks += 1
+        let body = status == 200 ? #"{"user":\#(Self.account(goal: goal))}"# : #"{"error":"Please sign in."}"#
+        let answer = HTTPURLResponse(
+            url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]
+        )!
+        if holding {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        return (Data(body.utf8), answer)
+    }
+}
+
+/// Whether the model's account was ever set after this was made.
+@MainActor
+private final class AccountWatch {
+    private(set) var changed = false
+
+    init(_ model: AppModel) {
+        withObservationTracking {
+            _ = model.user
+        } onChange: { [weak self] in
+            MainActor.assumeIsolated { self?.changed = true }
         }
     }
 }

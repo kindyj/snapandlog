@@ -47,6 +47,36 @@ private let lines: [(answer: String, pace: Double, line: String)] = [
     #expect(line(nil) == nil)
 }
 
+// The day and the account it is drawn beside (`DayHeld`), as the page forgets its day on a save.
+
+private func user(_ text: String) throws -> User {
+    try JSONDecoder().decode(UserAnswer.self, from: Data(text.utf8)).user
+}
+
+@Test func aDayIsShownOnlyWithTheGoalsItWasAskedWith() throws {
+    let plan = try user(ServerAnswers.goalKimPlan)
+    let held = DayHeld(try day(ServerAnswers.planNeedsWeight), askedWith: DayGoals(plan))
+    #expect(held.answer(for: DayGoals(plan))?.calorieGoal == 2000)
+    // Another pace, another fixed goal, the plan ended, the plan put on: each is worked into the day.
+    #expect(held.answer(for: DayGoals(try user(ServerAnswers.goalKimByDate))) == nil)
+    #expect(held.answer(for: DayGoals(try user(ServerAnswers.goalKimPlanEnded))) == nil)
+    #expect(DayGoals(try user(ServerAnswers.goalKimFixed1900)) != DayGoals(try user(ServerAnswers.goalKimPlanEnded)))
+    #expect(DayGoals(try user(ServerAnswers.goalPat)) != DayGoals(try user(ServerAnswers.goalPatPlan)))
+    #expect(DayGoals(try user(ServerAnswers.goalSam)) != DayGoals(try user(ServerAnswers.goalSamFixed1800)))
+    #expect(DayGoals(try user(ServerAnswers.settingsProteinNone)) != DayGoals(try user(ServerAnswers.settingsProtein120)))
+    // The birth year is in the arithmetic of a calculated goal.
+    let older = ServerAnswers.goalKimPlan.replacingOccurrences(of: #""birth_year":1985"#, with: #""birth_year":1975"#)
+    #expect(older != ServerAnswers.goalKimPlan)
+    #expect(held.answer(for: DayGoals(try user(older))) == nil)
+    #expect(held.answer(for: nil) == nil)
+}
+
+@Test func aChangeThatIsNotToTheGoalsKeepsTheDay() throws {
+    // An AI use, the message closed: the day is as it was, and stays shown.
+    #expect(DayGoals(try user(ServerAnswers.meMonthly)) == DayGoals(try user(ServerAnswers.meMonthlyAfter)))
+    #expect(DayGoals(try user(ServerAnswers.noticeShown)) == DayGoals(try user(ServerAnswers.noticeClosed)))
+}
+
 @Test func theMessageToASeatHolderIsGoneOnceItIsClosed() throws {
     let shown = try JSONDecoder().decode(UserAnswer.self, from: Data(ServerAnswers.noticeShown.utf8)).user
     #expect(shown.ai?.notice?.text == "Thank you for helping us test Snap and Log. You hold an early-adopter seat. It gives you 10 AI uses a day, free. You keep it for as long as you save a meal or a weight at least once every 30 days. After 30 days with neither, the seat ends and you have 3 free AI uses a month. You keep everything you have logged. Settings shows the date.")

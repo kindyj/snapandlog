@@ -521,9 +521,10 @@ final class BarcodeTests: ScreenshotTestCase {
         XCTAssertTrue(text(app, "Photograph the Nutrition Facts label and the AI will read the numbers. You check them, then say how much you ate. This food has no barcode, so the numbers are not kept for next time.").exists)
         backToTheLogScreen(from: "Nutrition label", app)
 
-        // The scan screen asked for nothing. Whether Today, under it, asks for its day again on the return
-        // is Today's business, so its requests are left out.
-        XCTAssertEqual(sent(server).filter { !$0.hasPrefix("GET /api/days/") }, ["GET /api/me 200"])
+        // The scan screen asked for nothing: the account was asked for at launch and on the return, as on
+        // any screen. Whether Today, under it, asks for its day again then is Today's business, so its
+        // requests are left out.
+        XCTAssertEqual(sent(server).filter { !$0.hasPrefix("GET /api/days/") }, ["GET /api/me 200", "GET /api/me 200"])
     }
 
     // MARK: Helpers

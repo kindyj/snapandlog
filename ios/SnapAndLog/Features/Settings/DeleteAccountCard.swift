@@ -206,7 +206,7 @@ struct DeleteAccountCard: View {
             error = message
             askingPassword = false
             password = ""
-            if !model.updateNeeded { try? await model.refreshUser() }
+            if !model.updateNeeded { await model.refreshUser() }
             if model.updateNeeded { outOfDate = true }
         case .nothing:
             break

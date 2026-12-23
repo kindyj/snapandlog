@@ -47,6 +47,8 @@ struct LogFoodView: View {
     @State private var weight = ""
     @State private var unit = FoodWeight.savedUnit(UserDefaults.standard.string(forKey: FoodWeight.unitKey))
     @State private var error: String?
+    /// Why a photo could not be had, at the accessibility text sizes only (`picked`): said under the photo.
+    @State private var photoFailure: Held<PhotoLine>?
     /// What the overlay says while a request is out; nil when none is.
     @State private var busy: String?
     @FocusState private var focus: Field?
@@ -54,6 +56,11 @@ struct LogFoodView: View {
 
     nonisolated enum Field: Hashable {
         case words, weight
+    }
+
+    /// The one place `photoFailure` is said.
+    nonisolated enum PhotoLine: Hashable {
+        case photo
     }
 
     /// `slot` is the part of the day pressed on the way in ("+ Add" on a part), or nil for the one the
@@ -97,6 +104,7 @@ struct LogFoodView: View {
                 AINotice(offer: offer)
             case .estimate:
                 photoSection
+                HeldLine(photoFailure, at: .photo)
                 wordsCard
             }
             Text("Or without the AI")
@@ -115,8 +123,15 @@ struct LogFoodView: View {
                 }
                 VStack(spacing: 12) { barcodeRoute; labelRoute; againRoute; numbersRoute }
             }
+            if barInPage {
+                composeBar
+            }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { composeBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !barInPage {
+                composeBar
+            }
+        }
         .navigationTitle("Log a food")
         .navigationBarTitleDisplayMode(.inline)
         // While the estimate is out, nothing leaves the screen: not Back, not a swipe.
@@ -242,8 +257,17 @@ struct LogFoodView: View {
 
     // MARK: The foot of the screen
 
+    /// At the accessibility text sizes the bar is not pinned at the foot but comes at the end of the page,
+    /// after the ways in, where the page's sticky `.composebar` comes when its page is scrolled to the end.
+    /// Pinned at AccessibilityXXXL, it took about two fifths of the screen, leaving the page a short window.
+    /// A photo's failure is then not said in the bar, which is out of sight from the photo (`picked`).
+    private var barInPage: Bool {
+        typeSize.isAccessibilitySize
+    }
+
     /// `.composebar`: a refusal, "Estimate with AI" and what is left, at the foot of the screen on the
-    /// page's own colour. With the AI locked only a refusal is shown there, if any.
+    /// page's own colour, or at the end of the page (`barInPage`), where the page's column gives it its
+    /// margins. With the AI locked only a refusal is shown there, if any.
     @ViewBuilder private var composeBar: some View {
         if aiOffered || error != nil {
             VStack(spacing: 8) {
@@ -259,7 +283,7 @@ struct LogFoodView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, barInPage ? 0 : 16)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .background(Theme.background, ignoresSafeAreaEdges: .bottom)
@@ -270,14 +294,23 @@ struct LogFoodView: View {
 
     // MARK: Actions
 
+    /// The photo, or why there is none, seen at once at every text size: in the bar while it is pinned at the
+    /// foot; else under the photo, where the page scrolls to it (`HeldLine`). Either takes the place of what
+    /// was said before.
     private func picked(_ outcome: Result<ShrunkPhoto, PhotoProblem>) {
+        photoFailure = nil
         switch outcome {
         case .success(let shrunk):
             photo = shrunk
             preview = UIImage(data: shrunk.forAI.data)
             error = nil
         case .failure(let problem):
-            error = problem.message
+            if barInPage {
+                error = nil
+                photoFailure = Held(.photo, problem.message)
+            } else {
+                error = problem.message
+            }
         }
     }
 
@@ -291,6 +324,7 @@ struct LogFoodView: View {
     private func estimate() {
         guard busy == nil else { return }
         error = nil
+        photoFailure = nil
         guard LogFood.canEstimate(hasPhoto: photo != nil, words: words) else {
             focus = .words
             return

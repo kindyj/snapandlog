@@ -48,9 +48,11 @@ struct StoreQuestionView: View {
 }
 
 /// The top card of `viewProduct`: the product's name and brand, whose numbers they are, a warning on
-/// numbers nobody has checked, the numbers per 100 g, the credit, and the barcode.
+/// numbers nobody has checked with the way to report them, the numbers per 100 g, the credit, and the barcode.
 struct ProductCard: View {
     let product: Product
+    /// What the screen's overlay says while a report is sent.
+    @Binding var busy: String?
 
     var body: some View {
         Card {
@@ -65,6 +67,8 @@ struct ProductCard: View {
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            LabelReportControl(product: product, busy: $busy)
+                .id(product.labelID)
             Text(ProductInfo.per100Line(product))
                 .font(.subheadline)
                 .foregroundStyle(Theme.muted)
@@ -75,6 +79,48 @@ struct ProductCard: View {
             Text(BarcodeScreens.barcodeLine(product))
                 .font(.subheadline)
                 .foregroundStyle(Theme.muted)
+        }
+    }
+}
+
+/// On another person's label, "Report these numbers" (`labelReport` in public/app.js), and once this person has
+/// reported it, that they have; nothing for any other product. A refusal is said under the button. Give it the
+/// label's id as its identity, so that what it says goes with that label.
+struct LabelReportControl: View {
+    let product: Product
+    @Binding var busy: String?
+    @Environment(AppModel.self) private var model
+    @State private var sent = false
+    @State private var error: String?
+
+    var body: some View {
+        if let report = LabelReport(product) {
+            if sent || product.reported {
+                Text(LabelReport.done)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                LinkButton(LabelReport.button) { send(report) }
+                if let error {
+                    ErrorLine(error)
+                }
+            }
+        }
+    }
+
+    private func send(_ report: LabelReport) {
+        guard busy == nil else { return }
+        error = nil
+        busy = "Sending…"
+        Task {
+            do {
+                try await withTimeInTheBackground("Report a label") { try await model.api.reportLabel(report) }
+                sent = true
+            } catch {
+                self.error = APIError.message(for: error)
+            }
+            busy = nil
         }
     }
 }

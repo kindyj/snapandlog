@@ -10,10 +10,6 @@ struct SnapAndLogApp: App {
     /// Dark, whatever the phone is set to, until Light is chosen in Settings (`AppearanceCard`).
     @AppStorage(Appearance.key) private var appearance = Appearance.standard
 
-    // Temporary: a flash made on purpose, to show the recording catches one.
-    private static let flashMs = Int(ProcessInfo.processInfo.environment["SNAPLOG_TEST_FLASH_MS"] ?? "") ?? 0
-    @State private var flash = Self.flashMs > 0
-
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -21,12 +17,7 @@ struct SnapAndLogApp: App {
                 .environment(\.photoLoader, model.photos)
                 .tint(Theme.brand)
                 // On the root, so it holds for the whole window: sheets, alerts and the system's own screens.
-                .preferredColorScheme(appearance == .light || flash ? .light : .dark)
-                .task {
-                    guard flash else { return }
-                    try? await Task.sleep(for: .milliseconds(Self.flashMs))
-                    flash = false
-                }
+                .preferredColorScheme(appearance == .light ? .light : .dark)
         }
     }
 }

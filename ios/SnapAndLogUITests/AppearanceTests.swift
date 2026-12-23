@@ -105,6 +105,23 @@ final class AppearanceTests: ScreenshotTestCase {
         XCTAssertLessThan(brightness(at: edge), 0.2, "Apple's button is not black on the light page")
     }
 
+    /// A disabled button is faded once, as the page's is, in both looks: "Next day" on today, 3.3 to 1 in light
+    /// and 4.5 in dark. Faded twice it was under 2.
+    @MainActor
+    func testADisabledButtonCanBeRead() throws {
+        let server = try signedInServer()
+        for look in [["-appearance", "dark"], light] {
+            let app = launchApp(server, token: "a-made-up-token", arguments: look)
+            XCTAssertTrue(app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 30), "Today did not load")
+            let next = app.buttons["Next day"]
+            XCTAssertTrue(next.exists)
+            XCTAssertFalse(next.isEnabled, "there is a day after today")
+            // Inside the button's edge: its arrow on the card's colour.
+            let ratio = contrast(in: next.frame.insetBy(dx: 6, dy: 6), app)
+            XCTAssertGreaterThan(ratio, 3, "a disabled button in \(look[1]) is \(ratio) to 1")
+        }
+    }
+
     // MARK: Helpers
 
     private enum Look { case dark, light }
@@ -130,6 +147,45 @@ final class AppearanceTests: ScreenshotTestCase {
     private func pageIs(_ look: Look) -> Bool {
         let page = brightness(at: CGPoint(x: 0.01, y: 0.5))
         return look == .dark ? page < 0.12 : page > 0.92
+    }
+
+    /// The contrast, as WCAG 2 has it, between the brightest and the darkest pixel in a part of the screen, given
+    /// in points.
+    @MainActor
+    private func contrast(in part: CGRect, _ app: XCUIApplication) -> CGFloat {
+        let screen = app.windows.firstMatch.frame
+        guard let image = XCUIScreen.main.screenshot().image.cgImage else {
+            XCTFail("the screen could not be read")
+            return 0
+        }
+        let scale = CGFloat(image.width) / screen.width
+        let pixels = CGRect(x: part.minX * scale, y: part.minY * scale, width: part.width * scale, height: part.height * scale).integral
+        let width = Int(pixels.width), height = Int(pixels.height)
+        guard let crop = image.cropping(to: pixels), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+              )
+        else {
+            XCTFail("that part of the screen could not be read")
+            return 0
+        }
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let data = context.data else { return 0 }
+        let bytes = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+        func linear(_ byte: UInt8) -> CGFloat {
+            let v = CGFloat(byte) / 255
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        var darkest: CGFloat = 1
+        var brightest: CGFloat = 0
+        for pixel in 0..<(width * height) {
+            let at = pixel * 4
+            let light = 0.2126 * linear(bytes[at]) + 0.7152 * linear(bytes[at + 1]) + 0.0722 * linear(bytes[at + 2])
+            darkest = min(darkest, light)
+            brightest = max(brightest, light)
+        }
+        return (brightest + 0.05) / (darkest + 0.05)
     }
 
     /// The brightness, 0 to 1, of the screen at a point given as fractions of its width and height.

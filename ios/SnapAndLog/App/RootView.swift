@@ -99,7 +99,8 @@ private struct SignedInView: View {
     }
 }
 
-/// `go("settings")`: selects the Settings tab, for a screen under another tab (`AINotice`).
+/// `go("settings")`: selects the Settings tab, for a screen under another tab (`AINotice`). It closes no
+/// sheet: one that offers it closes itself first (`ProductAmountView`).
 nonisolated private struct GoToSettingsKey: EnvironmentKey {
     static let defaultValue: @MainActor () -> Void = {}
 }

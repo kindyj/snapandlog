@@ -40,7 +40,7 @@ import Testing
     let fields: [GoalForm.Field] = [.calorieGoal, .birthYear, .feet, .inches, .goalDay, .goalWeight, .startDay]
     #expect(fields.map { GoalForm.words(missing: $0) } == [
         "Type the calories a day.", "Type your birth year.", "Type your height in feet.",
-        "Type the inches of your height, 0 if none.", "Type your goal weight.",
-        "Choose the day to reach your goal weight by.", "Choose the day the plan starts.",
+        "Type the inches of your height, 0 if none.", "Choose the day to reach your goal weight by.",
+        "Type your goal weight.", "Choose the day the plan starts.",
     ])
 }

@@ -5415,6 +5415,17 @@ function viewSettings() {
           "The goal is what you burn in a day, less what it takes to lose weight at the pace you pick. " +
             "It follows your 7-day average weight, so log your weight on the Weight tab. For adults only.",
         ),
+        // `tdee` in server/plan.js.
+        h(
+          "p",
+          { class: "muted small" },
+          "What you burn is estimated with the Mifflin-St Jeor equation, from your weight, height, age and sex, times a factor for your activity. ",
+          h(
+            "a",
+            { href: "https://pubmed.ncbi.nlm.nih.gov/2305711/", target: "_blank", rel: "noopener" },
+            "Source: Mifflin and others, American Journal of Clinical Nutrition, 1990",
+          ),
+        ),
         // From "The app is not medical advice" in the terms (docs/legal/terms-of-use.md).
         h(
           "p",

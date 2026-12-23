@@ -9,7 +9,7 @@ The routes are in `server/plan-weight-routes.js` (`registerPlanWeight`), apart f
 - Weight is stored and shown in pounds.
 - The calorie goal is either a fixed number or a calculated plan (issue #14; the logic was ported from a spreadsheet, the source of "the sheet" below).
   - A plan is on when `users.plan_start_day` is set.
-  - The goal is then TDEE (Mifflin-St Jeor times an activity factor) minus the deficit that loses `pace_pct` percent of body weight a week, rounded to the nearest 100.
+  - The goal is then TDEE (Mifflin-St Jeor times an activity factor; the plan form names the equation and links its paper, so a change to it changes those words) minus the deficit that loses `pace_pct` percent of body weight a week, rounded to the nearest 100.
   - The fixed goal is used until the person has logged a weight.
 - **Age comes from the year of birth alone** (`users.birth_year`, since 2026-12-22; before, the whole date).
   - `ageOn` in `server/plan.js` takes the birthday as 2 July, the middle of the year, so the age is at most 183 days (0.501 years) from the real one and still goes up day by day. At 5 kcal a year of age at rest and the highest activity (1.9), that is at most 4.8 kcal a day. The goal is rounded to 100, so it is the same as from the exact date, or one step of 100 away when the unrounded figure is within 4.8 of a rounding edge.

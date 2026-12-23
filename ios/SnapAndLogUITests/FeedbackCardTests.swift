@@ -7,7 +7,8 @@ final class FeedbackCardTests: ScreenshotTestCase {
     private let token = "a-made-up-token-for-the-ui-tests"
 
     /// The card under it: where to write for help, since feedback gets no reply. The link's address is
-    /// checked in the core's SupportContactTests; the simulator has no Mail to open.
+    /// checked in the core's SupportContactTests; the simulator has no Mail to open. The button under it
+    /// says the address was copied; what the clipboard holds is not read, as iOS asks the person first.
     @MainActor
     func testTheSupportAddressIsUnderTheFeedback() throws {
         let server = try startServer(answers)
@@ -24,6 +25,14 @@ final class FeedbackCardTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["Contact support"].exists)
         XCTAssertTrue(app.staticTexts["For help with the app, send an email to this address:"].exists)
         XCTAssertLessThan(app.buttons["Send"].frame.minY, address.frame.minY, "the card is not under the feedback")
+
+        let copy = app.buttons["support-copy"]
+        reach(copy, app)
+        XCTAssertEqual(copy.label, "Copy address")
+        copy.tap()
+        let said = waitFor { copy.label == "Address copied" }
+        snap("settings-support-copied", after: 1)
+        XCTAssertTrue(said, "the button does not say the address was copied: \(copy.label)")
     }
 
     /// Empty, nothing is sent; a message sent as typed, then the field empty and the thanks; another

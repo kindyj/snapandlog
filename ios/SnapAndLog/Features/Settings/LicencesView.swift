@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The website's page of credits, public/licenses.html, for what the app has too: the food databases'
-/// credits and the list derived from GS1's Barcode Syntax Dictionary, in the page's words and order
+/// The website's page of credits, public/licenses.html, for what the app has too: the app's own licence
+/// and the link to its source code, the food databases' credits and the list derived from GS1's Barcode Syntax Dictionary, in the page's words and order
 /// (test/ios-licence-resource.test.js compares them). The page's "Barcode reading software" is not here:
 /// it names the files under public/vendor/ that the website loads into a browser, and the app reads
 /// barcodes with Apple's own frameworks.
@@ -28,6 +28,10 @@ struct LicencesView: View {
             ScreenTitle("Acknowledgements and licences")
             // Above the text, which is long: the end of it is a long way down at a larger text size.
             WideButton("Close") { dismiss() }
+            heading("The app's code")
+            Card {
+                paragraph("The code of the Snap and Log website and iPhone app is open source, under the GNU Affero General Public License, version 3 only (AGPL-3.0-only): [Source code](https://github.com/kindyj/snapandlog).")
+            }
             heading("Food data")
             Card {
                 paragraph("Packaged-food numbers found by barcode may come from [Open Food Facts](https://openfoodfacts.org/), a database made by its contributors. The Open Food Facts database is made available under the [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/), and its individual contents under the [Database Contents License 1.0](https://opendatacommons.org/licenses/dbcl/1-0/). This app shows no Open Food Facts photos. Each product screen links to its product page there.")

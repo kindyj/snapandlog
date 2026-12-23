@@ -764,7 +764,6 @@ function viewAuth() {
     "data-form-type": register ? "password,new" : "password",
     autocomplete: register ? "new-password" : "current-password",
     required: true,
-    minlength: register ? 8 : null,
     value: state.authPassword ?? "",
     oninput: (e) => (state.authPassword = e.target.value),
   });
@@ -789,6 +788,11 @@ function viewAuth() {
   const submit = (e) => {
     e.preventDefault();
     state.goodbye = "";
+    const short = register ? shortPasswordError(password.value) : "";
+    if (short) {
+      state.error = short;
+      return render();
+    }
     run("Signing in…", async () => {
       await startCheck; // a late 401 to the start-up's check would clear this sign-in's cookie
       const body = { name: name.value, password: password.value };
@@ -871,6 +875,16 @@ function viewAuth() {
     !register && legalLinks(),
     h("p", { class: "muted small center" }, h("a", { href: "/licenses.html", target: "_blank", rel: "noopener" }, "Acknowledgements and licences")),
   );
+}
+
+/**
+ * What the page says of a new password that is too short, or "" when it is long enough. The length is
+ * counted in Unicode code points, as the server counts it (`Credentials` in server/app-helpers.js). A
+ * field's `minlength` counts UTF-16 units, so the two new-password fields carry none
+ * (kindyj/snapandlog#55).
+ */
+function shortPasswordError(password) {
+  return [...password].length < 8 ? "Use at least 8 characters." : "";
 }
 
 /** Google's own mark and wording, as its sign-in branding rules ask. `tag` is "a" or "button". */
@@ -1195,11 +1209,16 @@ function viewMailLink() {
   }
   const password = h("input", {
     id: "new-password", name: "new-password", type: "password", "data-form-type": "password,new",
-    autocomplete: "new-password", required: true, minlength: 8, value: m.password ?? "",
+    autocomplete: "new-password", required: true, value: m.password ?? "",
     oninput: (e) => (m.password = e.target.value),
   });
   const submit = (e) => {
     e.preventDefault();
+    const short = shortPasswordError(password.value);
+    if (short) {
+      state.error = short;
+      return render();
+    }
     run("Saving…", async () => {
       const { name } = await api("POST", "/api/password/reset", { token: m.token, password: password.value }, { anyAccount: true });
       // The server has ended every session of the account, and this browser's.

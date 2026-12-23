@@ -389,7 +389,9 @@ export function createApp({
   // sign-in check (below). There is no reader for every request.
   const smallBody = express.json({ limit: "16kb" });
   // The routes that open an emailed link, or ask for one, take an address, a token or a new
-  // password: a 200-character password written all in \uXXXX escapes is 1,200 bytes.
+  // password. A browser's JSON.stringify writes a 200-character password in 1,200 bytes at most. A
+  // client that writes every character as \uXXXX sends 12 bytes for one outside the basic plane, so
+  // 200 emoji written that way make a body over the limit, answered 413.
   const tinyBody = express.json({ limit: "2kb" });
   const photoRoutes = ["/api/analyze", "/api/foods/label"];
   const photoBody = express.json({ limit: "8mb" }); // one photo of up to 5 MiB of base64, or two

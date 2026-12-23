@@ -8,6 +8,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze
 import { HEALTH_CONSENT, LIMITS, cleanDateName, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
 import { goalWeightOn, nextYearly, paceToReach, roadToGoal, tenPoundMarks, weightOn } from "../server/plan.js";
+import { listen } from "./listen.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 
@@ -370,7 +371,7 @@ before(async () => {
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000,
   });
-  await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
+  server = await listen(app);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());

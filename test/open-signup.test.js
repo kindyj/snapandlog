@@ -13,6 +13,7 @@ import { hashPassword } from "../server/auth.js";
 import { openDb, setAdmins } from "../server/db.js";
 import { fakeGoogle } from "../server/google.js";
 import { MAIL_REPLY_TO } from "../server/mail.js";
+import { listen } from "./listen.js";
 
 const PUBLIC_URL = "https://app.example";
 const PASSWORD = "longenough";
@@ -57,9 +58,7 @@ async function start(t, { openSignup = true, familyCode = "", mailOn = true, goo
   // Open sign-up starts the free AI program (issue #65), whose 3 free uses a month these tests of
   // the email rule would run out of; test/free-ai.test.js is where the uses are tested.
   db.prepare("UPDATE ai_program SET free_monthly = 100").run();
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listen(app);
   t.after(() => {
     app.locals.stopMail();
     app.locals.stopSeats();

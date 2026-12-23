@@ -10,6 +10,7 @@ import {
 } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb, setAdmins } from "../server/db.js";
+import { listen } from "./listen.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -68,7 +69,7 @@ before(async () => {
     readLabel: makeLabelReader({ client: claude }),
     lookupBarcode: async () => null,
   });
-  await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
+  server = await listen(app);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());

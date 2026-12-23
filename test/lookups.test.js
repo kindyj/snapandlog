@@ -10,6 +10,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader, fitLookup } from "../ser
 import { HEALTH_CONSENT, LIMITS, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
 import { FILLER_WORDS, JOINING_WORDS, LOOKUP_SHAPE, lookupKey } from "../server/lookups.js";
+import { listen } from "./listen.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -246,9 +247,7 @@ async function site({ cap = 100, limits = {}, db = openDb(":memory:") } = {}) {
     db, analyze: fakeAnalyzer, lookupFood, readLabel: fakeLabelReader, lookupBarcode: async () => null,
     familyCode: "pancakes", dailyAiLimit: cap, signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => clock.ms, limits,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listen(app);
   servers.push(server);
   const base = `http://127.0.0.1:${server.address().port}`;
   /** One person's phone. `p.id` is their user id; `p.on(other)` is the same phone talking to another server. */

@@ -7,6 +7,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { FAKE_MISS_BARCODE, fakeBarcodeLookup, normalizeBarcode, storeBarcode, upcEToUpcA } from "../server/barcode.js";
 import { openDb } from "../server/db.js";
+import { listen } from "./listen.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -101,7 +102,7 @@ before(async () => {
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => clock, limits: NO_LOOKUP_LIMITS,
   });
-  await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
+  server = await listen(app);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());
@@ -113,9 +114,7 @@ async function siteWith(limits) {
     readLabel: fakeLabelReader, familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => clock,
     limits: { ...NO_LOOKUP_LIMITS, ...limits },
   });
-  const listening = await new Promise((resolve) => {
-    const s = own.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const listening = await listen(own);
   return { app: own, root: `http://127.0.0.1:${listening.address().port}`, close: () => listening.close() };
 }
 

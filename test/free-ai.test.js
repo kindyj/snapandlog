@@ -21,6 +21,7 @@ import { hashPassword } from "../server/auth.js";
 import { openDb, setAdmins } from "../server/db.js";
 import { fakeGoogle } from "../server/google.js";
 import { makeShutdown, stopWaitMs } from "../server/shutdown.js";
+import { listen } from "./listen.js";
 
 const PASSWORD = "longenough";
 const HASH = await hashPassword(PASSWORD); // one hash for every account here: signing in still checks it
@@ -86,9 +87,7 @@ async function start(
     seatTickMs: DAY,
     limits: { mailVisitorPerHour: 1000, mailNetworkPerHour: 1000, ...limits },
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listen(app);
   t.after(() => {
     app.locals.stopMail();
     app.locals.stopSeats();
@@ -262,13 +261,12 @@ const lostConnection = () => Promise.reject(new TypeError("fetch failed"));
 const failedWith = (code, syscall) =>
   new TypeError("fetch failed", { cause: Object.assign(new Error(`${syscall ?? "undici"} ${code}`), { code, ...(syscall ? { syscall } : {}) }) });
 /** A port on 127.0.0.1 that nothing listens on: a connection to it is refused. */
-const closedPort = () =>
-  new Promise((resolve) => {
-    const s = net.createServer().listen(0, "127.0.0.1", () => {
-      const { port } = s.address();
-      s.close(() => resolve(port));
-    });
-  });
+const closedPort = async () => {
+  const s = await listen(net.createServer());
+  const { port } = s.address();
+  await new Promise((resolve) => s.close(resolve));
+  return port;
+};
 /** The lines console.error is given while `fn` runs, which are not printed. */
 async function errorsOf(fn) {
   const said = [];
@@ -1518,7 +1516,7 @@ test("before the program starts, a set model with no price is logged as what wil
 const APP_THREAD = `
 const { parentPort, workerData } = require("node:worker_threads");
 (async () => {
-  const [{ createApp }, { openDb }, ai] = await Promise.all(workerData.modules.map((m) => import(m)));
+  const [{ createApp }, { openDb }, ai, { listen }] = await Promise.all(workerData.modules.map((m) => import(m)));
   const db = openDb(workerData.file);
   const app = createApp({
     db, openSignup: true, familyCode: "pancakes", publicUrl: "https://app.example", signupsPerDay: 1000, signupsPerVisitor: 1000,
@@ -1526,7 +1524,8 @@ const { parentPort, workerData } = require("node:worker_threads");
     lookupBarcode: async () => null, mail: { send: async () => ({ id: "m" }) }, mailTickMs: 86400000, seatTickMs: 86400000,
   });
   console.log = () => {};
-  const server = app.listen(0, "127.0.0.1", () => parentPort.postMessage(server.address().port));
+  const server = await listen(app);
+  parentPort.postMessage(server.address().port);
   parentPort.once("message", () => {
     app.locals.stopMail();
     app.locals.stopSeats();
@@ -1544,7 +1543,7 @@ function onFirst() {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 }
 async function appThread(file) {
-  const modules = ["../server/app.js", "../server/db.js", "../server/analyze.js"].map((m) => new URL(m, import.meta.url).href);
+  const modules = ["../server/app.js", "../server/db.js", "../server/analyze.js", "./listen.js"].map((m) => new URL(m, import.meta.url).href);
   const worker = new Worker(APP_THREAD, { eval: true, workerData: { file, modules } });
   const port = await new Promise((resolve, reject) => {
     worker.once("message", resolve);

@@ -9,6 +9,7 @@ import { fakeApple, fakeAppleToken } from "../server/apple.js";
 import { hashPassword } from "../server/auth.js";
 import { openDb } from "../server/db.js";
 import { fakeGoogle } from "../server/google.js";
+import { listen } from "./listen.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 const PASSWORD = "longenough";
@@ -31,9 +32,7 @@ async function site(run, options = {}) {
     familyCode: "pancakes", google: fakeGoogle, apple: fakeApple, publicUrl: "https://app.example",
     signupsPerDay: 1000, signupsPerVisitor: 1000, ...options,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listen(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   const jar = new Map();
   const ask = async (method, url, body, headers = {}) => {

@@ -31,6 +31,7 @@ import { fakeApple, fakeAppleToken } from "../server/apple.js";
 import { openDb, setAdmins } from "../server/db.js";
 import { fakeGoogleApp, fakeGoogleAppToken } from "../server/google.js";
 import { PhotoStoreError } from "../server/photos.js";
+import { listen } from "./listen.js";
 
 // ---------- the files ----------
 
@@ -213,9 +214,7 @@ async function start(t, { db = openDb(":memory:"), ...options } = {}) {
     mailTickMs: 24 * HOUR, seatTickMs: 24 * HOUR, now: () => env.clock,
     ...options,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listen(app);
   t.after(() => {
     app.locals.stopMail();
     app.locals.stopSeats();

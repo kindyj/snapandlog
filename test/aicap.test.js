@@ -4,6 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { makeAnalyzer, makeFoodLookup, makeLabelReader } from "../server/analyze.js";
 import { AI_COUNTS_SQL, HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb, setAdmins } from "../server/db.js";
+import { listen } from "./listen.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -118,9 +119,7 @@ async function site({ cap, max = 10, minutes = 15, compare = false, afterAnswer 
     readLabel: makeLabelReader({ client: claude }),
     lookupBarcode: async () => null,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listen(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   let n = 0;
   async function person() {

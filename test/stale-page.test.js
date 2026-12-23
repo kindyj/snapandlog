@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
+import { listen } from "./listen.js";
 
 const APP_JS = readFileSync(new URL("../public/app.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const START = "const VERSION_ASK_MS";
@@ -200,7 +201,7 @@ let server;
 let base;
 before(async () => {
   const app = createApp({ db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, readLabel: fakeLabelReader, lookupBarcode: async () => null });
-  await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
+  server = await listen(app);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());

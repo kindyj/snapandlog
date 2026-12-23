@@ -13,6 +13,7 @@ import { HEALTH_CONSENT, LIMITS, createApp } from "../server/app.js";
 import { openDb, setAdmins } from "../server/db.js";
 import { dbSize, makeSizeGuard } from "../server/dbsize.js";
 import { fakeGoogle } from "../server/google.js";
+import { listen } from "./listen.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -78,9 +79,7 @@ async function serve(db, limits = {}, more = {}) {
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000,
     google: fakeGoogle, publicUrl: "https://app.example", limits, ...more,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listen(app);
   return { base: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }
 

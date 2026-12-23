@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, LIMITS, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
+import { listen } from "./listen.js";
 
 test("both downloads answer the iPhone app with the name and the end it checks", async () => {
   const db = openDb(":memory:");
@@ -14,9 +15,7 @@ test("both downloads answer the iPhone app with the name and the end it checks",
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes",
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listen(app);
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
     const version = { "Snaplog-App-Version": "1.0.0" };

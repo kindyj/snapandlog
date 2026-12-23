@@ -12,6 +12,7 @@ import { HEALTH_CONSENT, createApp, frontEndFromDiskOn } from "../server/app.js"
 import { openDb, photoTag, setAdmins } from "../server/db.js";
 import { Sink } from "../server/export.js";
 import { ageOn, dayNumber, planForDay, weightOn, weightReport } from "../server/plan.js";
+import { listen } from "./listen.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -49,7 +50,7 @@ before(async () => {
       },
     ],
   });
-  await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
+  server = await listen(app);
   // The server and the tests' fetch share this process's one event loop. A test that holds it past
   // the server's idle limit (6 s on Node 22.23: keepAliveTimeout plus keepAliveTimeoutBuffer), as
   // the export test's VACUUM INTO of this database can on a busy machine, sent its next request on
@@ -149,7 +150,7 @@ test("what is marked immutable is always the bytes its tag names, whatever the d
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "public-"));
   fs.cpSync(new URL("../public", import.meta.url), dir, { recursive: true });
   const app = createApp({ db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode, readLabel: fakeLabelReader, publicRoot: dir });
-  const srv = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  const srv = await listen(app);
   const root = `http://127.0.0.1:${srv.address().port}`;
   try {
     const files = ["app.js", "style.css", "vendor/barcode-detector.js", "vendor/zxing_reader.wasm"];
@@ -228,7 +229,7 @@ test("with the development switch on, nothing is immutable and the version heade
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "public-dev-"));
   fs.cpSync(new URL("../public", import.meta.url), dir, { recursive: true });
   const app = createApp({ db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode, readLabel: fakeLabelReader, publicRoot: dir, frontEndFromDisk: true });
-  const srv = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  const srv = await listen(app);
   const root = `http://127.0.0.1:${srv.address().port}`;
   const loadedBy = async () => (await (await fetch(root + "/")).text()).match(/<meta name="front-end-version" content="([^"]+)"/)[1];
   try {
@@ -376,9 +377,7 @@ test("the real site, and only it, tells browsers to use https for a year", async
     db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode, readLabel: fakeLabelReader,
     secureCookies: true,
   });
-  const secure = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const secure = await listen(app);
   try {
     for (const path of ["/", "/api/me", "/app.js"]) {
       const res = await fetch(`http://127.0.0.1:${secure.address().port}${path}`);
@@ -1305,9 +1304,7 @@ before(async () => {
     db: tinyDb, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, limits: TINY,
   });
-  const listening = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const listening = await listen(app);
   tiny = { db: tinyDb, server: listening, base: `http://127.0.0.1:${listening.address().port}` };
   tiny.bea = await tinyPerson("Bea");
 });
@@ -1689,9 +1686,7 @@ async function ownServer(options = {}) {
     db: own, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, ...options,
   });
-  const listening = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const listening = await listen(app);
   return { db: own, at: `http://127.0.0.1:${listening.address().port}`, close: () => listening.close() };
 }
 /** Runs `fn` with console.log and console.error kept, not printed. */
@@ -2203,9 +2198,7 @@ test("photos too many for a plain ZIP are refused before anything is sent", asyn
     db: small, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode, readLabel: fakeLabelReader,
     familyCode: "pancakes", limits: { zip: { files: 1 } },
   });
-  const s = await new Promise((resolve) => {
-    const l = app.listen(0, "127.0.0.1", () => resolve(l));
-  });
+  const s = await listen(app);
   try {
     const gus = client(`http://127.0.0.1:${s.address().port}`);
     await gus("POST", "/api/register", { name: "Gus", password: "longenough", familyCode: "pancakes", ...BOXES });
@@ -2239,9 +2232,7 @@ async function exportServer(limits) {
     db: own, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, limits,
   });
-  const listening = await new Promise((resolve) => {
-    const l = app.listen(0, "127.0.0.1", () => resolve(l));
-  });
+  const listening = await listen(app);
   const root = `http://127.0.0.1:${listening.address().port}`;
   /** Signs a person up there. Returns a fetch with their session, and their id on it. */
   const person = async (name) => {

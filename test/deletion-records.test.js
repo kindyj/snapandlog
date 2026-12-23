@@ -5,6 +5,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { DELETION_RECORD_DAYS, deletionRecordName, makeDeletionRecords, makeRecordWriter, readDeletionRecordName } from "../server/backup.js";
 import { deleteAccountRows, openDb } from "../server/db.js";
+import { listen } from "./listen.js";
 
 // The list of deleted accounts kept beside the backups (issue #258): each deletion queued in the
 // database by the trigger users_deleted, in the deletion's own transaction, and stored from there
@@ -53,7 +54,7 @@ async function blobServer() {
     res.writeHead(201);
     res.end();
   });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await listen(server);
   stand.base = `http://127.0.0.1:${server.address().port}`;
   stand.close = () => {
     server.closeAllConnections();
@@ -327,9 +328,7 @@ async function site(write) {
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, deletionRecords,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listen(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   async function person(name) {
     const reg = await fetch(`${base}/api/register`, {

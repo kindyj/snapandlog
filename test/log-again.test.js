@@ -7,6 +7,7 @@ import { after, before, test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
+import { listen } from "./listen.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -19,7 +20,7 @@ before(async () => {
     db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000,
   });
-  await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
+  server = await listen(app);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());
@@ -165,7 +166,7 @@ test("a search that matches nothing examines a bounded number of meals, however 
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, limits: { recentExamined: 1000 },
   });
-  const srv = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  const srv = await listen(app);
   const url = `http://127.0.0.1:${srv.address().port}`;
   try {
     const reg = await fetch(`${url}/api/register`, {
@@ -206,7 +207,7 @@ test("a search that matches nothing examines a bounded number of meals, however 
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000,
   });
-  const srv2 = await new Promise((resolve) => { const s = real.listen(0, "127.0.0.1", () => resolve(s)); });
+  const srv2 = await listen(real);
   try {
     const login = await fetch(`http://127.0.0.1:${srv2.address().port}/api/login`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Heavy", password: "longenough" }),
@@ -234,7 +235,7 @@ test("more is exact at the bound: a person with one less, exactly, and one more 
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, limits: { recentExamined: 400 },
   });
-  const srv = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  const srv = await listen(app);
   const url = `http://127.0.0.1:${srv.address().port}`;
   try {
     for (const [count, more] of [[399, false], [400, false], [401, true]]) {

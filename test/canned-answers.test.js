@@ -30,15 +30,25 @@ import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { fakeApple, fakeAppleToken } from "../server/apple.js";
 import { openDb, setAdmins } from "../server/db.js";
 import { fakeGoogleApp, fakeGoogleAppToken } from "../server/google.js";
+import { PhotoStoreError } from "../server/photos.js";
 
 // ---------- the files ----------
 
 const FIXTURES = new URL("../ios/SnapAndLogUITests/Fixtures/", import.meta.url);
-const files = readdirSync(FIXTURES, { withFileTypes: true })
+const jsonFiles = readdirSync(FIXTURES, { withFileTypes: true })
   .filter((d) => d.isDirectory())
   .flatMap((d) => readdirSync(new URL(`${d.name}/`, FIXTURES)).filter((f) => f.endsWith(".json")).map((f) => `${d.name}/${f}`));
 const urlOf = (file) => new URL(file.split("/").map(encodeURIComponent).join("/"), FIXTURES);
-const read = (file) => JSON.parse(readFileSync(urlOf(file), "utf8"));
+const parsed = (file) => JSON.parse(readFileSync(urlOf(file), "utf8"));
+const bodyFileOf = (file, { bodyFile }) => bodyFile && `${file.split("/")[0]}/${bodyFile}`;
+// A JSON file another names as its `bodyFile` is that answer's body, and no answer of its own.
+const bodies = new Set(jsonFiles.map((file) => bodyFileOf(file, parsed(file))));
+const files = jsonFiles.filter((file) => !bodies.has(file));
+const read = (file) => {
+  const canned = parsed(file);
+  const from = bodyFileOf(file, canned);
+  return from?.endsWith(".json") ? { ...canned, body: parsed(from) } : canned;
+};
 
 // ---------- comparing ----------
 
@@ -98,8 +108,12 @@ function differences(canned, answer) {
   const status = canned.status ?? 200;
   if (status !== answer.status) out.add(`has status ${status}, and the route answers ${answer.status}`);
   for (const [name, value] of Object.entries(canned.headers ?? {})) {
-    // A photo's tag is the photo's own.
-    const plain = (v) => (name.toLowerCase() === "etag" ? v?.replace(/^"[\w-]{16}"$/, '"<tag>"') : v);
+    // A photo's tag is the photo's own, and a download's day and a wait turn on the clock.
+    const plain = {
+      etag: (v) => v?.replace(/^"[\w-]{16}"$/, '"<tag>"'),
+      "content-disposition": (v) => v?.replace(/\d{4}-\d\d-\d\d/, "<day>"),
+      "retry-after": (v) => v?.replace(/^\d+$/, "<seconds>"),
+    }[name.toLowerCase()] ?? ((v) => v);
     const sent = answer.headers.get(name) ?? undefined;
     if (plain(value) !== plain(sent)) out.add(`has the header ${name}: ${value}, and the route sends ${sent ?? "none"}`);
   }
@@ -449,6 +463,40 @@ kind("the message to the people who run the app", async (t, same) => {
   same(await send(), "settings-answers/feedback-sent.json");
   for (let i = 0; i < 4; i++) ok(await send());
   same(await send(), "settings-answers/feedback-too-many.json");
+});
+
+kind("the downloads of the data and the photos", async (t, same) => {
+  let during = async () => {}; // run while a download is being prepared
+  const limits = { exportHook: () => during(), photoDownloadsPerDay: 2 };
+  const db = openDb(":memory:");
+  const sam = await (await start(t, { db, limits })).signUp("Sam");
+  ok(await sam("POST", "/api/meals", meal({ source: "photo", thumb: PHOTO, slot: undefined, items: [BARE] })));
+  /** `url`'s answer, and what the same request gets while that one is being prepared. */
+  const twice = async (url) => {
+    let busy;
+    during = async () => {
+      busy ??= await sam("GET", url);
+    };
+    const whole = await sam("GET", url);
+    during = async () => {};
+    return { whole, busy };
+  };
+  const data = await twice("/api/export");
+  same(data.whole, "download-answers/GET api_export.json");
+  same(data.busy, "download-answers/data-busy.json");
+  const photos = await twice("/api/export/photos");
+  same(photos.whole, "download-answers/GET api_export_photos.json");
+  same(photos.busy, "download-answers/photos-busy.json");
+  during = async () => {
+    throw new PhotoStoreError("The test's photo store is down.");
+  };
+  same(await sam("GET", "/api/export/photos"), "download-answers/photos-unreachable.json");
+  during = async () => {};
+  ok(await sam("GET", "/api/export/photos"));
+  same(await sam("GET", "/api/export/photos"), "download-answers/photos-used-up.json");
+
+  const small = await start(t, { db, limits: { zip: { files: 0 } } });
+  same(await small.phone(sam.made.body.token)("GET", "/api/export/photos"), "download-answers/photos-too-many.json");
 });
 
 // ---------- the goal ----------

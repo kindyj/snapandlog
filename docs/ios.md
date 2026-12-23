@@ -1265,7 +1265,7 @@ Prices, read 2026-12-07 from each vendor's own page:
 
 - **Required reason API:** `UserDefaults` only, reason `CA92.1` (information only the app itself can reach): the unit last chosen for weighing food, dark or light, and the sign-out mark. The app and SnapLogCore call nothing in Apple's other four categories (file timestamps, system boot time, disk space, active keyboards), and there is no third-party package. **A new call to one adds its category and reason here** ("Describing use of required reason API").
 - **Tracking:** no, and no tracking domains. The app has no ads, no analytics SDK and no third-party code.
-- **Collected data,** each linked to the person, not used for tracking, for app functionality only. It must agree with the App Privacy answers in App Store Connect and with `docs/legal/privacy-policy.md`: a change to what the app sends changes all three.
+- **Collected data,** each linked to the person, not used for tracking, for app functionality. `OtherUserContent` and `OtherUsageData` are for analytics too (Josh, 2026-12-23): the sign-up consent says data is used "to fix and improve the app", and Apple's Analytics purpose covers understanding and planning features. Both purposes' values were checked on Apple's pages on 2026-12-23. It must agree with the App Privacy answers in App Store Connect and with `docs/legal/privacy-policy.md`: a change to what the app sends changes all three.
 
   | Type (`NSPrivacyCollectedDataType...`) | What it stands for |
   | --- | --- |

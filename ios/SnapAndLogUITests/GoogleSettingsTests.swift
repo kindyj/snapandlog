@@ -86,8 +86,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
         XCTAssertTrue(linked.waitForExistence(timeout: 10), "the card does not show the Google account linked")
         let unlink = app.buttons["Unlink"]
         reach(unlink, app)
-        pause(1)
-        snap("settings-google-linked")
+        snap("settings-google-linked", after: 1)
         XCTAssertEqual(linked.label, "Google account linked: sam@example.com")
         XCTAssertTrue(app.staticTexts["Your Google account is linked. You can sign in with it from now on."].exists)
         XCTAssertFalse(app.buttons["google-link"].exists, "Link still shows with a Google account linked")
@@ -135,8 +134,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
         app.tabBars.buttons["Settings"].tap()
         let link = app.buttons["google-link"]
         reach(link, app)
-        pause(1)
-        snap("settings-signing-in-apple")
+        snap("settings-signing-in-apple", after: 1)
         XCTAssertTrue(app.staticTexts["With Apple only. This account has no password."].exists)
         XCTAssertTrue(app.staticTexts["Apple account linked: ann@privaterelay.example"].exists)
 
@@ -144,8 +142,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
         let note = app.staticTexts["Once Google is unlinked, this account signs in only with Apple."]
         XCTAssertTrue(note.waitForExistence(timeout: 10), "the card does not say what unlinking leaves")
         reach(note, app)
-        pause(1)
-        snap("settings-google-linked-apple")
+        snap("settings-google-linked-apple", after: 1)
         XCTAssertTrue(app.staticTexts["With Google or Apple. This account has no password."].exists)
         XCTAssertEqual(app.staticTexts["google-linked"].label, "Google account linked: ann@example.com")
         XCTAssertTrue(app.buttons["Unlink"].exists, "Unlink does not show though the server says it can")
@@ -180,8 +177,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
         app.tabBars.buttons["Settings"].tap()
         let linked = app.staticTexts["google-linked"]
         reach(linked, app)
-        pause(1)
-        snap("settings-signing-in-google")
+        snap("settings-signing-in-google", after: 1)
         XCTAssertEqual(linked.label, "Google account linked: pat@example.com")
         XCTAssertTrue(app.staticTexts["With Google only. This account has no password."].exists)
         XCTAssertFalse(app.buttons["Unlink"].exists, "Unlink shows though Google is the only way in")
@@ -224,8 +220,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
         app.alerts["Delete your account?"].buttons["Delete"].tap()
         let goodbye = app.staticTexts["Your account was deleted, with everything in it."].waitForExistence(timeout: 10)
         XCTAssertTrue(waitFor { server.requests("GET", "/api/config").count == 1 }, "the sign-in screen did not ask for the config")
-        pause(1)
-        snap("deleted-goodbye-google")
+        snap("deleted-goodbye-google", after: 1)
         XCTAssertTrue(goodbye, "sign-in does not say the account was deleted")
 
         XCTAssertEqual(sent(server), [
@@ -262,8 +257,7 @@ final class GoogleSettingsTests: ScreenshotTestCase {
         reach(link, app)
         link.tap()
         let said = app.staticTexts["Sign in with Google is not on for this server, so a Google account cannot be linked from the app."].waitForExistence(timeout: 10)
-        pause(1)
-        snap("settings-google-off")
+        snap("settings-google-off", after: 1)
         XCTAssertTrue(said, "the 404 was not said in the app's words")
         XCTAssertTrue(app.tabBars.buttons["Settings"].exists, "a 404 signed out")
         XCTAssertEqual(sent(server), [

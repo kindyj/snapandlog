@@ -1,7 +1,8 @@
 name: iOS
 # The iPhone app (issue #280): generate the Xcode project from ios/project.yml, build it once, run its
-# tests in the iPhone simulator split across parallel jobs, and keep the screenshots the UI tests take as
-# one artifact, each named as the test named it. A pull request can run only its own test classes. On a
+# tests in the iPhone simulator split across parallel jobs. A pull request can run only its own test
+# classes. The UI tests keep no screenshots unless a run asks for them (then they are one artifact, each
+# named as the test named it), apart from one of what was on screen when a test failed. On a
 # public repository the standard macOS runner costs nothing, but each job waits minutes for its
 # simulator, and an account runs at most five macOS jobs at once, so this runs only when ios/ or this
 # file changes, or by hand. docs/ios.md has the commands, how to fetch the screenshots, and the timings.
@@ -10,7 +11,7 @@ name: iOS
 #   warm (macOS): keeps a simulator's data folder, booted and settled, in the cache, when it is not there
 #   build (macOS): builds the app and its tests once, and hands the build products on
 #   test (macOS, one job per shard): runs its shard's tests in a simulator of its own
-#   simulator (Linux): one result for the whole run, the named-test check, and the screenshots
+#   simulator (Linux): one result for the whole run, the named-test check, and any screenshots
 on:
   push:
     branches: [main]
@@ -28,6 +29,17 @@ on:
         required: false
         default: ''
         type: string
+      screenshots:
+        description: 'Keep the screenshots the UI tests can take, as the artifact ios-screenshot. The run then takes longer.'
+        required: false
+        default: false
+        type: boolean
+      look:
+        description: 'The look the UI tests run in: dark, as the app is by default, or light, as if Light were chosen in Settings.'
+        required: false
+        default: dark
+        type: choice
+        options: [dark, light]
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -49,6 +61,9 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       named: ${{ steps.plan.outputs.named }}
+      screenshots: ${{ steps.screenshots.outputs.asked }}
+      look: ${{ steps.look.outputs.look }}
+      services_off: ${{ steps.services.outputs.labels }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,10 +75,18 @@ jobs:
         # script.
         #
         # The UI test methods are found by reading ios/SnapAndLogUITests: each "func test...()" belongs to
-        # the class or extension declared above it in its file. They are dealt out in turn to the shards,
-        # one shard for every TESTS_PER_SHARD tests or part of that, and at most SHARDS_MAX shards, so a
-        # class's slow tests are spread out. When every test runs, the last shard runs everything the others do not
-        # (-skip-testing), so a test this reading misses still runs there, with the unit tests
+        # the class or extension declared above it in its file. There is one shard for every
+        # TESTS_PER_SHARD tests or part of that, and at most SHARDS_MAX shards. The tests are dealt out by
+        # the seconds each took in past runs (ios/ui-test-seconds.txt): the longest first, each to the
+        # shard with the least so far, so the shards end together. A test not in that file counts as the
+        # average of those that are; a line for a test that is gone is ignored. docs/ios.md has the command
+        # that writes the file again.
+        #
+        # SHARDS_MAX is 5 because an account runs at most five macOS jobs at once: a sixth shard would
+        # wait for one of the five to end, and the run would take nearly twice as long.
+        #
+        # When every test runs, the last shard runs everything the others do not (-skip-testing), so a
+        # test this reading misses still runs there, with the unit tests
         # (SnapAndLogTests). When tests are named, each shard runs only its own (-only-testing), and the
         # first shard runs the unit tests too, since a filter leaves out every target it does not name.
         # xcodebuild cannot run "a class except some of its methods": -only-testing takes precedence over
@@ -72,8 +95,12 @@ jobs:
         env:
           DISPATCH_TESTS: ${{ inputs.tests }}
           PR_BODY: ${{ github.event.pull_request.body }}
-          SHARDS_MAX: 4
+          SHARDS_MAX: 5
           TESTS_PER_SHARD: 3
+          # A shard planned to have more minutes of tests than this gets a warning: docs/ios.md, "When the
+          # shards fill up". Its tests can take a fifth longer than planned, and "Run the tests in the
+          # simulator" stops at 35 minutes.
+          PLANNED_MAX_MIN: 22
         run: |
           case "$GITHUB_EVENT_NAME" in
             workflow_dispatch) wanted="$DISPATCH_TESTS" ;;
@@ -147,11 +174,23 @@ jobs:
           shards=$(( (count + TESTS_PER_SHARD - 1) / TESTS_PER_SHARD ))
           [ "$shards" -gt "$SHARDS_MAX" ] && shards=$SHARDS_MAX
           [ "$shards" -lt 1 ] && shards=1
+          # Each line of units.dealt: shard, test, seconds.
+          awk 'FILENAME == ARGV[1] { if (NF == 2) { s = $2 < 1 ? 1 : $2 + 0; seconds[$1] = s; sum += s; n++ }; next }
+            { print ($1 in seconds) ? seconds[$1] : (n ? int(sum / n) : 60), $1, ($1 in seconds) ? "" : "new" }' \
+            ios/ui-test-seconds.txt "$RUNNER_TEMP/units.kept" > "$RUNNER_TEMP/units.timed"
+          echo "Tests not in ios/ui-test-seconds.txt, counted as the average: $(awk '$3 == "new" { printf "%s ", $2 }' "$RUNNER_TEMP/units.timed")"
+          LC_ALL=C sort -k1,1nr -k2,2 "$RUNNER_TEMP/units.timed" | awk -v shards="$shards" '{
+              least = 1
+              for (i = 2; i <= shards; i++) if (load[i] + 0 < load[least] + 0) least = i
+              load[least] += $1
+              print least "\t" $2 "\t" $1
+            }' | LC_ALL=C sort > "$RUNNER_TEMP/units.dealt"
           matrix=$(jq -cRn --argjson shards "$shards" --arg mode "$mode" '
-            [inputs | select(length > 0)] as $units
-            | [range(0; $shards) | . as $s
-                | {shard: ($s + 1), of: $shards,
-                   tests: [$units | to_entries[] | select(.key % $shards == $s) | .value]}]
+            [inputs | split("\t") | {shard: (.[0] | tonumber), test: .[1], seconds: (.[2] | tonumber)}] as $dealt
+            | [range(1; $shards + 1) as $s
+                | [$dealt[] | select(.shard == $s)] as $own
+                | {shard: $s, of: $shards, tests: ($own | map(.test)),
+                   minutes: ((($own | map(.seconds) | add) // 0) / 60 | round)}]
             | ([.[0:-1][].tests[]]) as $elsewhere
             | map(
                 if $mode == "all" and .shard == $shards then
@@ -161,12 +200,67 @@ jobs:
                     + (if $mode == "named" and .shard == 1 then ["SnapAndLogTests"] else [] end))
                   | .skip = []
                 end)
-            | {include: map({shard, of, tests: (.tests | join(" ")), only: (.only | join(" ")), skip: (.skip | join(" "))})}
-          ' "$RUNNER_TEMP/units.kept")
+            | {include: map({shard, of, minutes, tests: (.tests | join(" ")), only: (.only | join(" ")), skip: (.skip | join(" "))})}
+          ' "$RUNNER_TEMP/units.dealt")
           echo "Running: ${wanted:-every test}, in $shards shard(s)"
-          printf '%s\n' "$matrix" | jq -r '.include[] | "Shard \(.shard) of \(.of): \(.tests)\(if .skip != "" then " (and every test the other shards do not run, with the unit tests)" else "" end)"'
+          printf '%s\n' "$matrix" | jq -r '.include[] | "Shard \(.shard) of \(.of), about \(.minutes) min of tests: \(.tests)\(if .skip != "" then " (and every test the other shards do not run, with the unit tests)" else "" end)"'
+          longest=$(printf '%s\n' "$matrix" | jq '[.include[].minutes] | max')
+          if [ "$longest" -gt "$PLANNED_MAX_MIN" ]; then
+            echo "::warning::A shard has about $longest minutes of tests, over $PLANNED_MAX_MIN: the shards are filling up (docs/ios.md, \"When the shards fill up\")"
+          fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "named=$named" >> "$GITHUB_OUTPUT"
+      - name: Read whether to keep screenshots
+        # A pull request asks with a line of its description, "ios-screenshots: yes"; by hand, the
+        # "screenshots" input. Otherwise, and on main, the UI tests take none and do not pause for one.
+        id: screenshots
+        env:
+          DISPATCH_SCREENSHOTS: ${{ inputs.screenshots }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) wanted="$DISPATCH_SCREENSHOTS" ;;
+            pull_request) wanted=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -n 's/^ios-screenshots:[[:space:]]*//p' | head -n 1 | sed 's/[[:space:]]*$//') ;;
+            *) wanted="" ;;
+          esac
+          case "$wanted" in
+            yes|true) asked=true ;;
+            ''|no|false) asked=false ;;
+            *) echo "::error::ios-screenshots: say yes or no"; exit 1 ;;
+          esac
+          echo "Keep screenshots: $asked"
+          echo "asked=$asked" >> "$GITHUB_OUTPUT"
+      - name: Read which look to run in
+        # A pull request asks with a line of its description, "ios-look: light"; by hand, the "look" input.
+        # Otherwise, and on main, the tests launch the app as it is by default, dark.
+        id: look
+        env:
+          DISPATCH_LOOK: ${{ inputs.look }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) wanted="$DISPATCH_LOOK" ;;
+            pull_request) wanted=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -n 's/^ios-look:[[:space:]]*//p' | head -n 1 | sed 's/[[:space:]]*$//') ;;
+            *) wanted="" ;;
+          esac
+          case "$wanted" in
+            light) look=light ;;
+            ''|dark) look=dark ;;
+            *) echo "::error::ios-look: say light or dark"; exit 1 ;;
+          esac
+          echo "Look: $look"
+          echo "look=$look" >> "$GITHUB_OUTPUT"
+      - name: Read the simulator services to switch off
+        # For "Start the simulator" in each shard, which has no checkout.
+        id: services
+        run: |
+          labels=$(sed -E 's/[[:space:]]+$//; /^(#|$)/d' ios/simulator-services-off.txt)
+          if [ -z "$labels" ] || printf '%s\n' "$labels" | grep -vE '^[A-Za-z0-9._-]+$'; then
+            echo "::error::ios/simulator-services-off.txt must hold one launchd label a line"
+            exit 1
+          fi
+          echo "$(printf '%s\n' "$labels" | wc -l) services"
+          echo "labels=$(printf '%s\n' "$labels" | paste -sd ' ' -)" >> "$GITHUB_OUTPUT"
 
   warm:
     # A simulator's first boot keeps the runner busy for minutes after it says it has booted: it migrates
@@ -319,6 +413,37 @@ jobs:
           got=$(read_scheme "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SnapAndLog.app/Info.plist")
           echo "URL scheme in the built app: '$got'"
           [ -n "$want" ] && [ "$got" = "$want" ] || { echo "::error::The built app's URL scheme is '$got', not '$want'."; exit 1; }
+      - name: Check the app holds its privacy manifest
+        # App Store Connect refuses an app that uses a required reason API without one, and no test sees
+        # it. It belongs at the root of the bundle (docs/ios.md, "The privacy manifest"). The version is
+        # printed for the record.
+        working-directory: ios
+        run: |
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SnapAndLog.app"
+          plutil -lint "$app/PrivacyInfo.xcprivacy"
+          cmp <(plutil -convert xml1 -o - "$app/PrivacyInfo.xcprivacy") <(plutil -convert xml1 -o - SnapAndLog/PrivacyInfo.xcprivacy)
+          echo "version: $(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Info.plist")"
+      - name: Check the app is portrait only
+        # testflight.yml checks the archived app the same way.
+        run: |
+          info="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SnapAndLog.app/Info.plist"
+          read_key() { /usr/libexec/PlistBuddy -c "Print :$1" "$info" 2>/dev/null | tr -d '[:space:]' || true; }
+          all=$(read_key UISupportedInterfaceOrientations)
+          iphone=$(read_key UISupportedInterfaceOrientations~iphone)
+          echo "orientations=$all, for iPhone alone=$iphone"
+          # The key for iPhone alone would be read instead of the general one.
+          [ "${iphone:-$all}" = "Array{UIInterfaceOrientationPortrait}" ] || { echo "::error::The built app's orientations are '${iphone:-$all}', not portrait only."; exit 1; }
+      - name: Check the launch screen is dark
+        # With no colour it follows the phone, and flashes white on one set to light. testflight.yml checks
+        # the archived app the same way. LaunchBackground is the colour in Assets.xcassets.
+        run: |
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SnapAndLog.app"
+          colour=$(/usr/libexec/PlistBuddy -c "Print :UILaunchScreen:UIColorName" "$app/Info.plist" 2>/dev/null || true)
+          echo "launch screen colour=$colour"
+          [ "$colour" = LaunchBackground ] || { echo "::error::The built app's launch screen colour is '$colour', not LaunchBackground."; exit 1; }
+          names=$(xcrun assetutil --info "$app/Assets.car" | grep '"Name"' | sort -u)
+          echo "$names"
+          case "$names" in *'"LaunchBackground"'*) ;; *) echo "::error::The built app has no colour named LaunchBackground."; exit 1 ;; esac
       - name: Pack the build products
         # Build/Products holds the app, the test runner, both test bundles and the .xctestrun file that
         # test-without-building reads. The .xctestrun names each bundle by a path relative to its own
@@ -345,9 +470,9 @@ jobs:
     needs: [plan, build, warm]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result == 'success' }}
     runs-on: macos-26
-    # A shard took 12 to 21 minutes on 2026-12-18 (docs/ios.md, "Time limits"), and the same shard's time
-    # varied by half from run to run; the steps' own limits below stop a hung boot or test sooner.
-    timeout-minutes: 35
+    # The tests' 35 minutes, and 10 for the rest of the job (it took 2 to 5): docs/ios.md, "Time limits".
+    # The steps' own limits below stop a hung boot or test sooner.
+    timeout-minutes: 45
     strategy:
       # Every shard runs to its end, so one failure does not hide another.
       fail-fast: false
@@ -368,7 +493,14 @@ jobs:
         # (actions/runner-images#12948). With the warmed data folder from the cache ("Warm the simulator"
         # above), its boot is not a first one. It boots in the background while the build products come
         # down.
+        #
+        # The background services the tests do without are switched off first. Every boot starts them, and
+        # for about six minutes their work (wallpapers, widgets, shortcuts, health) took the disk and the
+        # processor from the shard's first tests: docs/ios.md, "A shard's own boot". launchd_sim reads the
+        # list from this file when it starts. The file is not documented; "Check the services were off"
+        # says whether it was read, and if it was not, the tests run all the same, as slowly as before.
         env:
+          SERVICES_OFF: ${{ needs.plan.outputs.services_off }}
           RUNTIME: ${{ steps.simulator.outputs.runtime }}
           TYPE: ${{ steps.simulator.outputs.type }}
           WARM: ${{ needs.warm.result }}
@@ -382,6 +514,16 @@ jobs:
             echo "::warning::No warmed data folder in the cache (Warm the simulator: $WARM), so this simulator boots for the first time. Its first boot keeps the runner busy for 10 to 15 minutes, and early tests may fail on XCTest's own timeouts (\"Failed to get screenshot\", kAXErrorIPCTimeout): see \"What used the processor\" at the end of this job, and docs/ios.md."
           fi
           echo "SIMULATOR_ID=$udid" >> "$GITHUB_ENV"
+          overrides="/private/var/tmp/com.apple.CoreSimulator.SimDevice.$udid"
+          mkdir -p -m 700 "$overrides"
+          {
+            echo '<?xml version="1.0" encoding="UTF-8"?>'
+            echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+            echo '<plist version="1.0"><dict>'
+            for label in $SERVICES_OFF; do echo "<key>$label</key><true/>"; done
+            echo '</dict></plist>'
+          } > "$overrides/disabled.plist"
+          plutil -lint "$overrides/disabled.plist"
           date +%s > "$RUNNER_TEMP/boot-started"
           # "Wait for the simulator" waits for boot.status, which holds bootstatus's exit status.
           nohup bash -c 'xcrun simctl bootstatus "$1" -b > "$2/boot.log" 2>&1; echo $? > "$2/boot.status"' \
@@ -410,7 +552,15 @@ jobs:
           exit "$(cat "$RUNNER_TEMP/boot.status")"
       - name: Run the tests in the simulator
         id: test
-        timeout-minutes: 25
+        # To stop a hung run, with room for a slow runner and for tests still to come: docs/ios.md, "Time
+        # limits".
+        timeout-minutes: 35
+        env:
+          # xcodebuild gives the tests a TEST_RUNNER_ variable under the rest of its name: `picturesAsked`
+          # in ios/SnapAndLogUITests/Support/ScreenshotTestCase.swift reads it.
+          TEST_RUNNER_SNAPLOG_TEST_SCREENSHOTS: ${{ needs.plan.outputs.screenshots == 'true' && '1' || '0' }}
+          # `lookArguments` in the same file.
+          TEST_RUNNER_SNAPLOG_TEST_LOOK: ${{ needs.plan.outputs.look }}
         run: |
           args=()
           set -f # the plan allowed only names of letters, digits, "_" and "/"
@@ -419,7 +569,39 @@ jobs:
           echo "Arguments: ${args[*]:-none, every test}"
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,arch=arm64,id=$SIMULATOR_ID" \
-            -resultBundlePath "$RUNNER_TEMP/SnapAndLog.xcresult" ${args[@]+"${args[@]}"}
+            -resultBundlePath "$RUNNER_TEMP/SnapAndLog.xcresult" ${args[@]+"${args[@]}"} 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      - name: How long the app took to launch
+        # The measure of what a shard's own boot costs its first tests (docs/ios.md, "A shard's own boot"):
+        # for each test, in the order they ran, the seconds since the boot was done, those the app's first
+        # launch took (from XCTest's "Launch" to its first step after the app went idle), and its longest
+        # step. The last job prints every shard's first tests together.
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/shard/$SHARD_NAME"
+          booted=$(stat -f %m "$RUNNER_TEMP/boot.status")
+          echo "Test, seconds from the boot to its start, launch, longest step, result:"
+          awk -v booted="$booted" '
+            /^Test Case .*SnapAndLogUITests\..* started/ {
+              name = $0; sub(/^.*SnapAndLogUITests\./, "", name); sub(/\].*/, "", name); sub(/ /, "/", name)
+              start = ""; from = ""; launch = ""; last = ""; longest = 0
+              next
+            }
+            name != "" && /^ +t = +[0-9.]+s Start Test at / { start = $(NF - 1) " " substr($NF, 1, 8) }
+            name != "" && /^ +t = +[0-9.]+s / {
+              t = $0; sub(/^ +t = +/, "", t); step = t; sub(/s .*/, "", t); sub(/^[0-9.]+s +/, "", step)
+              if (last != "" && t - last > longest) longest = t - last
+              last = t
+              if (from == "" && step ~ /^Launch com\.snapandlog\.app/) from = t
+              else if (from != "" && launch == "" && step !~ /^(Terminate|Setting up|Wait for com)/) launch = t - from
+              next
+            }
+            name != "" && /^Test Case .* (passed|failed) \(/ {
+              if (launch != "") {
+                "date -j -f \"%Y-%m-%d %H:%M:%S\" \"" start "\" +%s" | getline epoch
+                printf "%s\t%d\t%.1f\t%.1f\t%s\n", name, epoch - booted, launch, longest, ($0 ~ / passed \(/ ? "passed" : "failed")
+              }
+              name = ""
+            }' "$RUNNER_TEMP/tests.log" | tee "$RUNNER_TEMP/shard/$SHARD_NAME/launches.tsv"
       - name: List the tests that ran
         # The result bundle's test tree, read with `xcresulttool get test-results tests` (Xcode 16 and
         # later): each test is a node of nodeType "Test Case" under its class's "Test Suite", with
@@ -432,8 +614,8 @@ jobs:
           xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/SnapAndLog.xcresult" > "$RUNNER_TEMP/shard/$SHARD_NAME/tests.json"
           jq -c '.. | objects | select(.nodeType == "Test Case") | {nodeIdentifier, result, duration}' "$RUNNER_TEMP/shard/$SHARD_NAME/tests.json"
       - name: Take the screenshots out of the result bundle
-        # Also when a test failed: its screenshot then shows what was on screen instead.
-        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        # When the run asked for them, or a test failed: each failed test keeps one of what was on screen.
+        if: ${{ !cancelled() && (steps.test.outcome == 'failure' || (steps.test.outcome == 'success' && needs.plan.outputs.screenshots == 'true')) }}
         run: |
           out="$RUNNER_TEMP/attachments"
           shots="$RUNNER_TEMP/shard/$SHARD_NAME/screenshot"
@@ -478,9 +660,24 @@ jobs:
               sim = ($0 ~ /RuntimeRoot/) ? "sim:" : ""; sub(/.*\//, "")
               printf "%8.0f s  %s%s\n", s, sim, $0
             }' | sort -rn | awk 'NR <= 15'
+      - name: Check the services were off
+        # Whether the simulator took "Start the simulator"'s list. After the tests, so it holds none up.
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        env:
+          SERVICES_OFF: ${{ needs.plan.outputs.services_off }}
+        run: |
+          xcrun simctl spawn "$SIMULATOR_ID" launchctl print-disabled system > "$RUNNER_TEMP/disabled.txt" || true
+          on=""
+          for label in $SERVICES_OFF; do
+            grep -Eq "\"$label\" => (disabled|true)" "$RUNNER_TEMP/disabled.txt" || on="$on $label"
+          done
+          echo "Asked to be off: $(printf '%s\n' $SERVICES_OFF | wc -l | tr -d ' '); not off:${on:- none}"
+          if [ -n "$on" ]; then
+            echo "::warning::The simulator did not keep all of ios/simulator-services-off.txt off, so the shard's first tests may have been slow: docs/ios.md, \"A shard's own boot\""
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        # The shard's screenshots and its list of tests, for the last job, inside a folder named for the
-        # shard. A shard of tests that launch no app (HarnessTests) has no screenshot.
+        # The shard's list of tests, its launches and any screenshots, for the last job, inside a folder
+        # named for the shard.
         if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         with:
           name: ios-shard-${{ matrix.shard }}
@@ -506,8 +703,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         # Each shard's artifact holds one folder named for the shard, so merged they make
         # shards/ios-shard-<n>/ however many there are. Unmerged, download-artifact puts several artifacts
-        # each in a folder of its name, but a lone one straight into the path, so a run of one shard
-        # found no screenshot.
+        # each in a folder of its name, but a lone one straight into the path, so in a run of one shard
+        # the steps below would find nothing.
         if: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}
         with:
           pattern: ios-shard-*
@@ -515,7 +712,11 @@ jobs:
           merge-multiple: true
       - name: Put the screenshots together
         # Into one folder, as ios-screenshot. A name is unique across the run; one kept twice gets "-2".
+        # A run that did not ask for them has only its failed tests', and most often none.
+        id: screenshots
         if: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}
+        env:
+          ASKED: ${{ needs.plan.outputs.screenshots }}
         run: |
           shots="$RUNNER_TEMP/screenshot"
           mkdir -p "$shots"
@@ -533,9 +734,14 @@ jobs:
             fi
             cp "$f" "$target"
           done
-          echo "$(ls "$shots" | wc -l) screenshots"
+          count=$(ls "$shots" | wc -l)
+          echo "$count screenshots (asked for: $ASKED)"
+          if [ "$ASKED" = true ] && [ "$count" -eq 0 ]; then
+            echo "::warning::The run asked for screenshots and its tests took none"
+          fi
+          echo "count=$count" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}
+        if: ${{ steps.screenshots.outputs.count > 0 }}
         with:
           name: ios-screenshot
           path: ${{ runner.temp }}/screenshot/
@@ -549,6 +755,17 @@ jobs:
             shard=$(basename "$(dirname "$f")")
             jq -r --arg shard "$shard" '.. | objects | select(.nodeType == "Test Case")
               | [$shard, .nodeIdentifier, .result, (.duration // "")] | @tsv' "$f"
+          done
+      - name: How long the first launches took
+        # Each shard's first three tests against the rest of them: docs/ios.md, "A shard's own boot".
+        if: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}
+        run: |
+          for f in "$RUNNER_TEMP"/shards/ios-shard-*/launches.tsv; do
+            [ -s "$f" ] || continue
+            awk -F '\t' -v shard="$(basename "$(dirname "$f")")" '
+              NR <= 3 { printf "%s: test %d began %d s after the boot, launch %.1f s, longest step %.1f s, %s (%s)\n", shard, NR, $2, $3, $4, $5, $1; next }
+              { sum += $3; n++; if ($4 > longest) longest = $4 }
+              END { if (n) printf "%s: the %d after them, launch %.1f s on average, longest step %.1f s\n", shard, n, sum / n, longest }' "$f"
           done
       - name: Check each named test ran
         # xcodebuild runs nothing, and passes, for an -only-testing: name that matches no test, such as a

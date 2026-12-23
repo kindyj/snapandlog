@@ -48,10 +48,10 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  BYTE_COPY_ADVICE, KUDU_READ_MS, TIMING, USAGE, aclIsPrivate, checkBackupPath, checkClock, checkDeployments, checkGit, checkQuiet, checkSite,
+  BYTE_COPY_ADVICE, KUDU_READ_MS, NO_GOING_BACK_PAST, TIMING, USAGE, aclIsPrivate, checkBackupPath, checkClock, checkDeployments, checkGit, checkQuiet, checkSite,
   classifyHostFiles, copiesToDelete, copyName, copyWasQuiet, firstBuild, judgeBuild, judgeSite, lockIsStale, parseArgs, parseTime,
   chooseOurs, describeRecord, isTemporary, judgeObserved, kuduNotAnswering, lookSince, printable, readBackupAnswer, readBlobList, redact, requestId,
-  fetchErrorText, isLocalFetchFault, resendProblems, sendVerdict, siteDistance, sinceOurSend, sinceSend, thisMachineFault, utc, withoutAges,
+  fetchErrorText, isLocalFetchFault, resendProblems, sendVerdict, siteDistance, siteDownAdvice, sinceOurSend, sinceSend, thisMachineFault, utc, withoutAges,
 } from "./deploy-rules.mjs";
 
 export const ENDPOINTS = {
@@ -1182,6 +1182,16 @@ export async function deploy(argv, io) {
     return siteDistance({ running, known: true, ahead, behind });
   }
 
+  /** Whether a commit has the change of the database that nothing older can run on (NO_GOING_BACK_PAST). */
+  function hasNoGoingBack(commit) {
+    if (typeof commit !== "string" || !/^[0-9a-f]{7,40}$/.test(commit)) return false;
+    try {
+      return git(["show", `${commit}:${NO_GOING_BACK_PAST.file}`]).includes(NO_GOING_BACK_PAST.word);
+    } catch {
+      return false; // not in this clone, or without the file
+    }
+  }
+
   // --- Files the repo deleted that the host still has (#72) ---
   function sortHostFiles(files, sha) {
     return classifyHostFiles({
@@ -1426,7 +1436,7 @@ export async function deploy(argv, io) {
       const result = await watchSite(builtAt, expected, needRestart);
       say(`  ${result.text}`);
       if (result.state !== "up") {
-        const code = await failed("the site is not known to run the new commit.", "Look at the app's log first (LogFiles/*_default_docker.log through Kudu, docs/hosting.md). To go back, check out the previous commit and run this script again with --allow-other-commit.", builtAt);
+        const code = await failed("the site is not known to run the new commit.", siteDownAdvice({ head: hasNoGoingBack(head), running: hasNoGoingBack(running) }), builtAt);
         if (code) return code;
       }
     }

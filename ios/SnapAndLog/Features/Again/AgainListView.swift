@@ -36,7 +36,7 @@ struct AgainListView: View {
                 if list.offersSearch {
                     Card {
                         LabelledField(label: Again.findLabel) {
-                            TextField(Again.findLabel, text: searchText, prompt: Text(Again.findPrompt))
+                            TextField(Again.findLabel, text: searchText, prompt: Theme.placeholder(Again.findPrompt))
                                 .textInputAutocapitalization(.never)
                                 .submitLabel(.search)
                                 .accessibilityLabel(Again.findLabel)

@@ -176,9 +176,9 @@ export function registerGoogleWebsite(app, {
         // make them sign in again, and says when they last did only for a verified app with
         // "Session age claims" on. So this proves the browser is signed in to the linked Google
         // account, which is as strong as signing in to this app with it.
-        deleteAccount(user.id);
+        const answer = deleteAccount(user.id);
         signOutBrowser(req, res);
-        return backToApp(res, "deleted");
+        return backToApp(res, answer.apple_by_hand ? "deletedapple" : "deleted");
       }
 
       if (flow.link) {
@@ -230,7 +230,7 @@ export function registerGoogleWebsite(app, {
 
 /** Adds Sign in with Apple's routes before the sign-in check to `app`. `ctx` is createApp's, described in server/app.js. */
 export function registerAppleSignedOut(app, {
-  SIGNUP_SECONDS, appOnly, apple, appleIdentity, appleNonces, checkThrottle, db, findPending, finishSignup, jsonOnly, limits, publicUser,
+  SIGNUP_SECONDS, appOnly, apple, appleIdentity, appleNonces, appleRefreshToken, checkThrottle, db, findPending, finishSignup, jsonOnly, limits, publicUser,
   seconds, secureCookies, smallBody,
 }) {
   if (apple) {
@@ -241,24 +241,28 @@ export function registerAppleSignedOut(app, {
       res.json({ nonce: appleNonces.issue("signin"), expires_in: appleNonces.seconds });
     });
 
-    // { identity_token, nonce, name? }. `name` is the given name Apple handed the app at the first
+    // { identity_token, nonce, name?, authorization_code? }. The code, which an older app does not
+    // send, becomes the refresh token that is revoked when the account is deleted. `name` is the given name Apple handed the app at the first
     // authorization (it is not in the token); it is kept only as the suggestion for the sign-up's name.
     app.post("/api/apple/signin", appOnly, jsonOnly, smallBody, async (req, res) => {
       const address = checkThrottle(req);
       const who = await appleIdentity(req, address, "signin", "");
+      const refreshToken = await appleRefreshToken(req.body?.authorization_code, who.subject);
       // Nothing is awaited from here.
       const owner = db.prepare("SELECT user_id FROM identities WHERE provider = 'apple' AND subject = ?").get(who.subject);
       if (owner) {
         // Kept to show which Apple account is linked. A token with no address leaves the one kept.
         if (who.email) db.prepare("UPDATE identities SET email = ? WHERE provider = 'apple' AND subject = ?").run(who.email, who.subject);
+        // The newest one: an earlier one stops working when the person takes the app off their Apple account.
+        if (refreshToken) db.prepare("UPDATE identities SET refresh_token = ? WHERE provider = 'apple' AND subject = ?").run(refreshToken, who.subject);
         const token = startSession(db, res, owner.user_id, secureCookies, limits.sessions);
         return res.json({ user: publicUser(userById(db, owner.user_id)), token });
       }
       const signupToken = randomToken();
       const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 30) : "";
       db.prepare(
-        "INSERT INTO pending_signups (token_hash, provider, subject, email, name, expires_at) VALUES (?, 'apple', ?, ?, ?, ?)",
-      ).run(sha(signupToken), who.subject, who.email, name, seconds() + SIGNUP_SECONDS);
+        "INSERT INTO pending_signups (token_hash, provider, subject, email, name, expires_at, refresh_token) VALUES (?, 'apple', ?, ?, ?, ?, ?)",
+      ).run(sha(signupToken), who.subject, who.email, name, seconds() + SIGNUP_SECONDS, refreshToken);
       res.json({ needs_signup: true, signup_token: signupToken, email: who.email, name, expires_in: SIGNUP_SECONDS });
     });
 
@@ -350,7 +354,8 @@ export function registerAppleSignedIn(app, {
   // (the person can sign in to the linked account at the provider now, in the session that asked),
   // with a nonce bound to the session's mark in place of the flow cookie's `del`. The app asks for
   // the nonce, has Apple's sheet sign the person in again with nonceClaim(nonce), and sends
-  // { identity_token, nonce }. A password account confirms with its password (DELETE /api/me).
+  // { identity_token, nonce, authorization_code? }. The code lets Apple be told, whatever was kept at
+  // sign-in. A password account confirms with its password (DELETE /api/me).
   if (apple) {
     app.post("/api/me/delete/apple/nonce", appOnly, (req, res) => {
       checkThrottle(req);
@@ -373,9 +378,9 @@ export function registerAppleSignedIn(app, {
       if (!still || !safeEqual(still.subject, who.subject)) {
         throw new HttpError(403, "That is not the Apple account linked to this one. Nothing was deleted.", { wrong_account: true });
       }
-      deleteAccount(user.id);
+      const answer = deleteAccount(user.id, req.body?.authorization_code);
       signOutBrowser(req, res);
-      res.json({ ok: true });
+      res.json(answer);
     });
   }
 }
@@ -439,9 +444,9 @@ export function registerGoogleAppSignedIn(app, {
       if (!still || !safeEqual(still.subject, who.subject)) {
         throw new HttpError(403, "That is not the Google account linked to this one. Nothing was deleted.", { wrong_account: true });
       }
-      deleteAccount(user.id);
+      const answer = deleteAccount(user.id);
       signOutBrowser(req, res);
-      res.json({ ok: true });
+      res.json(answer);
     });
   }
 }

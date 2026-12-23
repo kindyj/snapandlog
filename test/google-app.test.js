@@ -360,7 +360,7 @@ test("a new Google account in the app owes a name, both boxes and the invite cod
     const pending = db.prepare("SELECT * FROM pending_signups").get();
     assert.deepEqual(
       { ...pending, expires_at: typeof pending.expires_at },
-      { token_hash: sha(first.body.signup_token), provider: "google", subject: "fake-pat", email: "pat@example.com", name: "Pat", expires_at: "number" },
+      { token_hash: sha(first.body.signup_token), provider: "google", subject: "fake-pat", email: "pat@example.com", name: "Pat", expires_at: "number", refresh_token: null },
     );
 
     const signUp = (more) =>

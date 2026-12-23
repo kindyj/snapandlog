@@ -37,6 +37,10 @@ private let rows: [Row] = [
     // ---- the server's messages, from its code
     Row(status: 503, body: #"{"error":"The server is busy. Try again in a few seconds."}"#, retryAfter: "5", kind: .unavailable,
         message: "The server is busy. Try again in a few seconds.", wait: 5), // Busy in server/auth.js
+    Row(status: 429, body: #"{"error":"You have used all 20 AI estimates for today. Enter the meal by hand."}"#, kind: .tooMany,
+        message: "You have used all 20 AI estimates for today. Enter the meal by hand."), // the daily cap
+    Row(status: 503, body: #"{"error":"The server is restarting. Try again in a minute. Enter the meal by hand."}"#, kind: .unavailable,
+        message: "The server is restarting. Try again in a minute. Enter the meal by hand."),
     Row(status: 507, body: #"{"error":"Snap and Log has run out of storage space, so nothing new can be saved right now. Everything already saved is safe: you can still see it, download it, delete it, and edit it without adding to it."}"#,
         kind: .storageFull,
         message: "Snap and Log has run out of storage space, so nothing new can be saved right now. Everything already saved is safe: you can still see it, download it, delete it, and edit it without adding to it."),

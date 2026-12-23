@@ -113,7 +113,7 @@ struct SigningInCard: View {
         case .showAndCheckTheAccount(let message):
             // The account is not as the app last saw it: asked for again, the card shows what is linked now.
             error = message
-            try? await model.refreshUser()
+            await model.refreshUser()
         case .nothing:
             break
         }

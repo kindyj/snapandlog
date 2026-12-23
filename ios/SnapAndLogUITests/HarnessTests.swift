@@ -102,7 +102,7 @@ final class HarnessTests: ScreenshotTestCase {
         XCTAssertEqual(answer.status, 200)
         XCTAssertEqual(answer.headers["Cache-Control"], "no-store")
         XCTAssertEqual(answer.headers["Content-Type"], "application/json; charset=utf-8")
-        XCTAssertTrue(text(answer).hasPrefix(#"{"google":false,"mail":true,"signup":"invite","consent":{"#), text(answer))
+        XCTAssertTrue(text(answer).hasPrefix(#"{"google":false,"google_app":false,"apple":false,"mail":true,"signup":"invite","consent":{"#), text(answer))
 
         let file = #"{ "status" : 201, "body" : {"weight": 160.2, "note": "a } and a \" and a ]", "list": [1, {"x": []}]} , "z": 1}"#
         let body = RawJSON.member("body", of: Data(file.utf8)).map { String(decoding: $0, as: UTF8.self) }

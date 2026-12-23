@@ -78,7 +78,7 @@ function find(node, test) {
  * (viewAuth), the Google sign-up's second half (viewSignup) and the start-up code (`start`, run
  * when called), with a fetch the test answers by hand. Lou is signed in, unless `user` says otherwise.
  */
-function page({ user = { id: 1, name: "Lou" } } = {}) {
+function page({ user = { id: 1, name: "Lou" }, search = "" } = {}) {
   const state = {
     user, view: "weight", day: "2026-12-06", road: { avg_lb: 229.5 }, weights: [{ day: "2026-12-05", weight_lb: 229.5 }],
     specialDates: [{ id: 1, name: "Wedding" }], error: "", busy: "", config: { google: false }, authMode: "login",
@@ -102,7 +102,7 @@ function page({ user = { id: 1, name: "Lou" } } = {}) {
   const none = () => null;
   const fns = make(
     state, fetch, () => {}, { seen() {} }, () => "2026-12-06", () => ({ passedOpen: false }), el, () => {},
-    { search: "", pathname: "/" }, { replaceState() {} }, () => false, () => {}, () => "", () => {},
+    { search, pathname: "/" }, { replaceState() {} }, () => false, () => {}, () => "", () => {},
     none, none, none, none, none,
   );
   return { state, asked, ...fns };
@@ -391,6 +391,34 @@ test("the start-up's config is kept when the generation moves while it is out: i
   p.asked[0].answer(200, { google: true, mail: true });
   await settled();
   assert.deepEqual(p.state.config, { google: true, mail: true });
+});
+
+test("back from deleting with Google, the sign-in screen says so, and how to take the app off an Apple Account when Apple was not told", async () => {
+  for (const [word, says] of [
+    ["deleted", /^Your account was deleted, with everything in it\.$/],
+    ["deletedapple", /^Your account was deleted, with everything in it\. To take Snap and Log off your Apple Account too, .* then Delete\.$/],
+  ]) {
+    const p = page({ user: null, search: `?auth=${word}` });
+    p.start();
+    await settle();
+    p.asked[0].answer(200, { google: true });
+    await settled();
+    p.asked[1].answer(401, { error: "Please sign in." });
+    await settled();
+    assert.match(p.state.goodbye, says);
+    assert.equal(p.state.error, "");
+
+    // The same address opened by someone signed in deleted nothing, and says nothing.
+    const q = page({ user: null, search: `?auth=${word}` });
+    q.start();
+    await settle();
+    q.asked[0].answer(200, { google: true });
+    await settled();
+    q.asked[1].answer(200, { user: LOU });
+    await settled();
+    assert.equal(q.state.goodbye, undefined);
+    assert.equal(q.state.notice ?? null, null);
+  }
 });
 
 for (const [path, url, submit] of [

@@ -646,6 +646,29 @@ test("a site that does not come back fails the run, and nothing is pruned", asyn
   assert.match(text, /not answered 200 steadily/);
 });
 
+test("a deploy of the birth-year change that does not come up is never told to go back to the commit before it", async () => {
+  let before;
+  const withTheChange = (dir) => {
+    before = git(dir, "rev-parse", "HEAD").trim();
+    write(dir, "server/db.js", "export function keepBirthYears() {}\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "the change");
+  };
+  const first = await run({ restartAfter: Infinity, before: (dir, w) => { withTheChange(dir); w.running = before.slice(0, 7); } }, ["--allow-other-commit"]);
+  assert.equal(first.code, 2, first.text);
+  assert.match(first.text, /Do not go back to a commit without keepBirthYears/);
+  assert.doesNotMatch(first.text, /To go back/);
+  // The next deploy, over a commit that has it: the one before is a way back.
+  const next = await run({ restartAfter: Infinity, before: (dir, w) => {
+    withTheChange(dir);
+    w.running = git(dir, "rev-parse", "--short=7", "HEAD").trim();
+    write(dir, "server/app.js", "v4\n");
+    git(dir, "commit", "-q", "-am", "the next");
+  } }, ["--allow-other-commit"]);
+  assert.equal(next.code, 2, next.text);
+  assert.match(next.text, /To go back, check out the previous commit/);
+});
+
 test("the old app answering 200 is not success: the run fails unless the site names the new commit", async () => {
   const { code, w, text } = await run({ restartAfter: Infinity });
   assert.equal(code, 2, text);

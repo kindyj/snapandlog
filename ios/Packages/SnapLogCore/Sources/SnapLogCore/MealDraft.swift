@@ -33,6 +33,14 @@ public struct MealDraft: Hashable, Sendable {
     /// On an admin's unsaved estimate: the comparison it came from, linked to the meal when it is saved
     /// (`d.compare` in public/app.js). Nil otherwise.
     public var comparison: ComparisonLink?
+    /// On an unsaved estimate from a photo: the JPEG the AI was sent (`d.image`), shown in the editor and
+    /// sent again, the same bytes, by "Ask the AI again" (`askAgain()`). Never saved with the meal. Nil
+    /// otherwise.
+    public var image: Data?
+    /// On an unsaved estimate: the weight field as typed and its unit (`d.weight`), which can be changed
+    /// before asking again. `weightG` stays what the estimate shown was given.
+    public var weight = ""
+    public var weightUnit = "g"
 
     public init(
         id: Int?, day: String, source: Meal.Source, title: String, note: String, slot: String?, items: [Item],
@@ -184,7 +192,7 @@ public struct MealDraft: Hashable, Sendable {
         canAskAgain ? "What you told the AI (change it and ask again if the estimate is off)" : "Note"
     }
 
-    /// `!d.id && d.ai`: an unsaved estimate, which "Ask the AI again" can redo.
+    /// `!d.id && d.ai`: an unsaved estimate, which "Ask the AI again" can redo (`askAgain()`).
     public var canAskAgain: Bool { id == nil && ai != nil }
 
     /// The Save button's words.

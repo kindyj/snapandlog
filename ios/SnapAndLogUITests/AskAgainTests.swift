@@ -288,7 +288,8 @@ final class AskAgainTests: ScreenshotTestCase {
         func clear() -> Bool {
             element.frame.minY >= top && element.frame.maxY <= foot.frame.minY
         }
-        for _ in 0..<20 where !clear() {
+        for _ in 0..<20 {
+            if clear() { break }
             // How far it is from the middle of the space, at most a quarter of the screen at a time.
             let away = (element.frame.midY - (top + foot.frame.minY) / 2) / screen.height
             let by = min(0.25, max(0.03, abs(away)))

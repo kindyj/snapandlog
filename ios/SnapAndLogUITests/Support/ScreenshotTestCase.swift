@@ -132,14 +132,17 @@ class ScreenshotTestCase: XCTestCase {
     /// a tap on a part of the page under the bar lands on the bar, though `isHittable` says yes.
     @MainActor
     func reach(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
+        // Looked at before waiting: waitForExistence first looks about a second after it is called, even at
+        // an element that is there. The loop below still checks that it can be tapped.
+        XCTAssertTrue(element.exists || element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
         let screen = app.windows.firstMatch.frame
         let tabBar = app.tabBars.firstMatch
         let floor = tabBar.exists ? tabBar.frame.minY : screen.maxY
         func clear() -> Bool {
             element.isHittable && element.frame.midY < floor
         }
-        for _ in 0..<10 where !clear() {
+        for _ in 0..<10 {
+            if clear() { break }
             if element.frame.midY < screen.midY {
                 app.swipeDown()
             } else {

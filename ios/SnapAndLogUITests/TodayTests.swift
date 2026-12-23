@@ -580,7 +580,8 @@ final class TodayTests: ScreenshotTestCase {
     private func scrollAboveTheTotals(_ element: XCUIElement, _ app: XCUIApplication) {
         let totals = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " kcal · P ")).firstMatch
         XCTAssertTrue(totals.waitForExistence(timeout: 5), "the editor shows no totals")
-        for _ in 0..<5 where element.frame.maxY > totals.frame.minY - 40 {
+        for _ in 0..<5 {
+            if element.frame.maxY <= totals.frame.minY - 40 { break }
             app.swipeUp()
         }
         XCTAssertLessThan(element.frame.maxY, totals.frame.minY - 40, "\(element) is still under the totals")

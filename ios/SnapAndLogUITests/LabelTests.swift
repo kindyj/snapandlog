@@ -492,7 +492,8 @@ final class LabelTests: ScreenshotTestCase {
     @MainActor
     private func tapInTheSheet(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
-        for _ in 0..<5 where !element.isHittable {
+        for _ in 0..<5 {
+            if element.isHittable { break }
             app.swipeUp()
         }
         element.tap()

@@ -911,7 +911,8 @@ final class WeightTests: ScreenshotTestCase {
     private func reachBelowTheClock(_ element: XCUIElement, _ app: XCUIApplication) {
         reach(element, app)
         let clear = app.windows.firstMatch.frame.minY + 100
-        for _ in 0..<5 where element.frame.minY < clear {
+        for _ in 0..<5 {
+            if element.frame.minY >= clear { break }
             app.swipeDown()
         }
         XCTAssertGreaterThanOrEqual(element.frame.minY, clear, "\(element) is still under the clock")

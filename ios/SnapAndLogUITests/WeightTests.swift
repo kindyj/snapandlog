@@ -192,6 +192,26 @@ final class WeightTests: ScreenshotTestCase {
         ])
     }
 
+    /// Save with nothing typed while the log is still on its way: it says what is missing, and the log
+    /// goes on loading, with no "Try again".
+    @MainActor
+    func testAnEmptyWeightWhileTheLogLoads() throws {
+        let server = try startServer(answers, "today-signed-in")
+        let today = TodayTests.day(0)
+        server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: "today-answers"))
+        let log = StubHold()
+        server.answer("GET", "/api/weights", try .fixture("weights-several.json", scenario: answers).held(by: log))
+        let app = try openWeight(server)
+
+        XCTAssertTrue(app.staticTexts["Loading…"].waitForExistence(timeout: 10), "the log is not loading")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Type your weight."].waitForExistence(timeout: 10), "an empty weight was not said")
+        XCTAssertTrue(app.staticTexts["Loading…"].exists, "Loading… gave way")
+        XCTAssertFalse(app.buttons["Try again"].exists, "Try again shows while the log loads")
+        log.release()
+        XCTAssertTrue(app.buttons["weigh-in-log"].waitForExistence(timeout: 10), "the weigh-ins did not load")
+    }
+
     /// A weight typed and saved: "Saving…" while it is out, then the row empty again and the log with it.
     @MainActor
     func testLoggingAWeighIn() throws {
@@ -219,6 +239,7 @@ final class WeightTests: ScreenshotTestCase {
         let typed = waitFor { weight.value as? String == "181.6" }
         snap("weight-typing")
         XCTAssertTrue(typed, "the weight holds \(String(describing: weight.value))")
+        XCTAssertFalse(app.staticTexts["Type your weight."].exists, "it is still said of a weight that is typed")
 
         app.buttons["Save"].tap()
         let saving = app.staticTexts["Saving…"].waitForExistence(timeout: 5)

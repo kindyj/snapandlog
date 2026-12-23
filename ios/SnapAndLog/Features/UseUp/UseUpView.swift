@@ -418,7 +418,7 @@ struct UseUpView: View {
             if draft.lookups.offersSearch {
                 TextField(
                     RecentLookups.findLabel, text: Binding(get: { draft.lookups.filter }, set: { draft.lookups.filter = AgainList.limited($0) }),
-                    prompt: Text(RecentLookups.findPrompt)
+                    prompt: Theme.placeholder(RecentLookups.findPrompt)
                 )
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)

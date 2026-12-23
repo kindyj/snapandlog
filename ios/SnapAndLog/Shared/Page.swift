@@ -8,7 +8,11 @@ import SwiftUI
 /// down to where the page begins: under the navigation bar's title and Back on a screen that has one,
 /// under the clock on one that does not. Without it iOS 26 shows the page through the bar, softened
 /// but readable, and the title over a photo or a field could not be read.
+///
+/// The bar is told the look because iOS otherwise picks its ink by what is scrolled under it, not seeing
+/// the strip: over a dark photo in light, a white title on the page's near-white.
 struct Page<Content: View>: View {
+    @Environment(\.colorScheme) private var look
     private let content: Content
 
     init(@ViewBuilder content: () -> Content) {
@@ -31,6 +35,7 @@ struct Page<Content: View>: View {
                 .background(Theme.background, ignoresSafeAreaEdges: .top)
         }
         .background(Theme.background.ignoresSafeArea())
+        .toolbarColorScheme(look, for: .navigationBar)
     }
 }
 

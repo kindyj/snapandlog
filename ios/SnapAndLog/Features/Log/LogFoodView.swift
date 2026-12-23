@@ -202,7 +202,7 @@ struct LogFoodView: View {
             LabelledField(label: "Take a photo, describe the meal in words, or both") {
                 TextField(
                     "Take a photo, describe the meal in words, or both", text: $words,
-                    prompt: Text("What it is, how much, how it was cooked, what you left on the plate…"), axis: .vertical
+                    prompt: Theme.placeholder("What it is, how much, how it was cooked, what you left on the plate…"), axis: .vertical
                 )
                 .lineLimit(2...6)
                 .accessibilityLabel("Take a photo, describe the meal in words, or both")

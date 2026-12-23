@@ -283,7 +283,7 @@ private struct SpecialDateFormView: View {
                 }
             }
             LabelledField(label: SpecialDateForm.nameLabel) {
-                TextField(SpecialDateForm.namePlaceholder, text: name)
+                TextField(SpecialDateForm.nameLabel, text: name, prompt: Theme.placeholder(SpecialDateForm.namePlaceholder))
                     .focused(focus, equals: .dateName)
                     .accessibilityLabel(SpecialDateForm.nameLabel)
                     .accessibilityIdentifier("date-name")

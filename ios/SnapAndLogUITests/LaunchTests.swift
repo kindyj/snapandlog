@@ -11,6 +11,7 @@ final class LaunchTests: ScreenshotTestCase {
         // only.
         app.launchEnvironment["SNAPLOG_TOKEN"] = ""
         app.launchEnvironment["SNAPLOG_BASE_URL"] = "http://127.0.0.1:9"
+        app.launchArguments = Self.lookArguments
         app.launch()
 
         let signIn = app.buttons["Sign in"].waitForExistence(timeout: 30)
@@ -38,6 +39,7 @@ final class LaunchTests: ScreenshotTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["SNAPLOG_TOKEN"] = ""
         app.launchEnvironment["SNAPLOG_BASE_URL"] = "http://127.0.0.1:9"
+        app.launchArguments = Self.lookArguments
         app.launch()
         XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 30), "the sign-in screen is not on screen")
 
@@ -56,6 +58,7 @@ final class LaunchTests: ScreenshotTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["SNAPLOG_TOKEN"] = "a-made-up-token-no-server-will-see"
         app.launchEnvironment["SNAPLOG_BASE_URL"] = "http://127.0.0.1:9"
+        app.launchArguments = Self.lookArguments
         app.launch()
 
         let retry = app.buttons["Try again"].waitForExistence(timeout: 30)

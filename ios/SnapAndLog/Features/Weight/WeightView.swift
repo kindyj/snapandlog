@@ -178,7 +178,7 @@ struct WeightView: View {
                 dayButton
                     // The day takes the room it needs first; a long one ("Sun, Nov 30, 2025") wraps.
                     .layoutPriority(1)
-                TextField("Weight", text: $weight)
+                TextField("Weight", text: $weight, prompt: Theme.placeholder("Weight"))
                     .keyboardType(.decimalPad)
                     .focused($focus, equals: .weight)
                     .foregroundStyle(Theme.ink)
@@ -732,7 +732,7 @@ struct EntryButton: View {
                 .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line, lineWidth: 1) }
                 .contentShape(RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AsDrawn())
         .fixedSize()
         .opacity(isEnabled ? 1 : 0.5)
     }

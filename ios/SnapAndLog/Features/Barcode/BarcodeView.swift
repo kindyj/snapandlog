@@ -329,7 +329,7 @@ struct BarcodeView: View {
         }
         Card {
             LabelledField(label: "Or type the number under the barcode") {
-                TextField("Or type the number under the barcode", text: typedField, prompt: Text("e.g. 051500255162"))
+                TextField("Or type the number under the barcode", text: typedField, prompt: Theme.placeholder("e.g. 051500255162"))
                     .keyboardType(.numberPad)
                     .autocorrectionDisabled()
                     .accessibilityLabel("Or type the number under the barcode")

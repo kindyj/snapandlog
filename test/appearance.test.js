@@ -81,12 +81,13 @@ test("the stylesheet is dark with no choice made, and no colour follows the devi
   assert.doesNotMatch(page + read("admin/admin.js"), /prefers-color-scheme/);
 });
 
+const light = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+
 test("words can be read in both looks: 4.5 to 1 on the page, on a card and on the road's next row", () => {
-  const light = (hex) => {
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
   for (const [name, look] of [["dark", DARK], ["light", LIGHT]]) {
     for (const words of ["--ink", "--muted", "--brand", "--warn"]) {
       for (const under of ["--bg", "--card", "--next"]) {
@@ -94,6 +95,34 @@ test("words can be read in both looks: 4.5 to 1 on the page, on a card and on th
       }
     }
     assert.ok(contrast(look["--brand-ink"], look["--brand"]) >= 4.5, `${name}: a main button's words`);
+  }
+});
+
+test("a placeholder is read at 4.5 to 1 and a disabled main button's words at 3 to 1, in both looks and in the app", () => {
+  // What a rule names: "var(--muted)" is --muted.
+  const named = (selector, property) => rule(selector)[property].match(/^var\((--[a-z-]+)\)$/)[1];
+  assert.equal(rule("::placeholder").opacity, "1");
+  assert.equal(rule("button.primary:disabled").opacity, "1");
+  for (const [name, look] of [["dark", DARK], ["light", LIGHT]]) {
+    const placeholder = contrast(look[named("::placeholder", "color")], look["--bg"]);
+    assert.ok(placeholder >= 4.5, `${name}: a placeholder is ${placeholder.toFixed(2)}`);
+    const disabled = contrast(look[named("button.primary:disabled", "color")], look[named("button.primary:disabled", "background")]);
+    assert.ok(disabled >= 3, `${name}: a disabled main button's words are ${disabled.toFixed(2)}`);
+  }
+
+  // The app: the same colours, and no field with words in the system's own fainter grey.
+  assert.match(read("ios/SnapAndLog/App/Theme.swift"), /static func placeholder\(_ words: String\) -> Text \{\n\s*Text\(verbatim: words\)\.foregroundStyle\(muted\)/);
+  const buttons = read("ios/SnapAndLog/Shared/Buttons.swift");
+  assert.ok(buttons.includes("isEnabled ? Theme.brandInk : Theme.muted"));
+  assert.ok(buttons.includes("isEnabled ? Theme.brand : Theme.track"));
+  const folder = new URL("../ios/SnapAndLog/", import.meta.url);
+  const views = readdirSync(folder, { recursive: true }).filter((f) => f.endsWith(".swift"));
+  assert.ok(views.length > 50);
+  for (const file of views) {
+    const code = readFileSync(new URL(file.replaceAll("\\", "/"), folder), "utf8");
+    for (const [, prompt] of code.matchAll(/prompt: (Text\([^)]*\))/g)) assert.match(prompt, /^Text\((verbatim: )?""\)$/, file);
+    // Without a prompt, the field's title is drawn as one.
+    for (const field of code.matchAll(/\b(TextField|SecureField)\(/g)) assert.match(code.slice(field.index, field.index + 400), /prompt:/, file);
   }
 });
 

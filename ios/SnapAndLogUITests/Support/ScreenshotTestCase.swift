@@ -103,7 +103,7 @@ class ScreenshotTestCase: XCTestCase {
         settings[LaunchSetting.token] = token ?? ""
         settings[LaunchSetting.noStrongPassword] = "1"
         app.launchEnvironment = settings
-        app.launchArguments = arguments
+        app.launchArguments = arguments + ["-appearance", "light"]
         app.launch()
         return app
     }

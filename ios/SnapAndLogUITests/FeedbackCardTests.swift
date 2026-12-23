@@ -31,7 +31,7 @@ final class FeedbackCardTests: ScreenshotTestCase {
         XCTAssertEqual(copy.label, "Copy address")
         copy.tap()
         let said = waitFor { copy.label == "Address copied" }
-        snap("settings-support-copied")
+        snap("settings-support-copied", after: 1)
         XCTAssertTrue(said, "the button does not say the address was copied: \(copy.label)")
     }
 
@@ -58,8 +58,7 @@ final class FeedbackCardTests: ScreenshotTestCase {
         let send = app.buttons["Send"]
         reach(send, app)
         reach(field, app)
-        pause(1)
-        snap("settings-feedback")
+        snap("settings-feedback", after: 1)
         XCTAssertTrue(app.staticTexts["Send feedback"].exists)
         XCTAssertTrue(app.staticTexts["Tell the people who make this app what to fix or add."].exists)
         XCTAssertEqual(field.label, "Your message")

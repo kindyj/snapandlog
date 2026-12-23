@@ -32,8 +32,7 @@ final class ConsentTests: ScreenshotTestCase {
         // The words to agree to could not be had: said, with a way to ask again, and nothing to agree to.
         let tryAgain = app.buttons["Try again"]
         let failed = tryAgain.waitForExistence(timeout: 30)
-        pause(1)
-        snap("consent-config-failed")
+        snap("consent-config-failed", after: 1)
         XCTAssertTrue(failed, "a failed config offered no Try again")
         XCTAssertTrue(app.staticTexts["The server is busy. Try again in a few seconds."].exists)
         XCTAssertFalse(app.buttons["Agree and go on"].exists, "Agree was offered with no words to agree to")
@@ -42,8 +41,7 @@ final class ConsentTests: ScreenshotTestCase {
         // The server's words, both boxes unticked, and no longer a way to the website to agree.
         let consent = checkBox("consent-health", app)
         let shown = consent.waitForExistence(timeout: 10)
-        pause(1)
-        snap("consent-needed")
+        snap("consent-needed", after: 1)
         XCTAssertTrue(shown, "the consent is not shown")
         XCTAssertTrue(app.staticTexts["Before you go on"].exists)
         XCTAssertTrue(consent.label.hasPrefix("I agree that Snap and Log collects and keeps my health data"), "the consent is not the server's words")
@@ -181,11 +179,10 @@ final class ConsentTests: ScreenshotTestCase {
         // In front of the editor: nothing of the meal can be reached.
         let consent = checkBox("consent-health", app)
         XCTAssertTrue(consent.waitForExistence(timeout: 20), "the consent is not asked for")
-        pause(1)
-        snap("consent-over-the-editor")
+        snap("consent-over-the-editor", after: 1)
         // Not `exists`: XCUITest lists what is hidden too.
-        XCTAssertFalse(app.buttons["Save meal"].isHittable, "the meal can be saved behind the consent")
-        XCTAssertFalse(app.textFields["meal-weight"].isHittable, "the editor can be reached behind the consent")
+        XCTAssertTrue(waitFor { !app.buttons["Save meal"].isHittable }, "the meal can be saved behind the consent")
+        XCTAssertTrue(waitFor { !app.textFields["meal-weight"].isHittable }, "the editor can be reached behind the consent")
 
         // To Settings and back.
         let settings = app.buttons["Go to Settings"]
@@ -200,10 +197,9 @@ final class ConsentTests: ScreenshotTestCase {
         tick("consent-health", app)
         agree(app)
         let back = editor.waitForExistence(timeout: 15)
-        pause(1)
-        snap("consent-agreed-editor")
+        snap("consent-agreed-editor", after: 1)
         XCTAssertTrue(back, "agreeing did not give the editor back")
-        XCTAssertFalse(consent.exists)
+        XCTAssertTrue(waitFor { !consent.exists }, "the consent stayed over the editor")
         XCTAssertTrue(app.images["meal-photo"].exists, "the photo was not kept")
         let title = app.textFields["meal-title"]
         XCTAssertEqual(title.value as? String, "Grilled trout, rice and green beans", "the estimate was not kept")
@@ -267,9 +263,8 @@ final class ConsentTests: ScreenshotTestCase {
         // The one in front: the screens under the sheet ask too.
         let close = app.buttons["Close without saving"]
         XCTAssertTrue(close.waitForExistence(timeout: 20), "the consent is not asked for in the sheet")
-        pause(1)
-        snap("consent-over-the-label")
-        XCTAssertFalse(app.buttons["Save this product"].isHittable, "the label can be saved behind the consent")
+        snap("consent-over-the-label", after: 1)
+        XCTAssertTrue(waitFor { !app.buttons["Save this product"].isHittable }, "the label can be saved behind the consent")
         for id in ["consent-adult", "consent-health"] { inFront(id, app).tap() }
         XCTAssertEqual(inFront("consent-health", app).value as? String, "Ticked", "the boxes cannot be ticked in the sheet")
         let agrees = app.buttons.matching(NSPredicate(format: "label == %@", "Agree and go on"))
@@ -280,8 +275,7 @@ final class ConsentTests: ScreenshotTestCase {
         }
         try XCTUnwrap(agree(), "Agree cannot be tapped in the sheet").tap()
         let back = app.navigationBars["Check the label"].waitForExistence(timeout: 15)
-        pause(1)
-        snap("consent-agreed-label")
+        snap("consent-agreed-label", after: 1)
         XCTAssertTrue(back, "agreeing did not give the label back")
         XCTAssertEqual(app.textFields["label-name"].value as? String, "Rolled Oats")
         XCTAssertEqual(server.requests("POST", "/api/foods/label").count, 1, "the AI was asked again")
@@ -372,12 +366,11 @@ final class ConsentTests: ScreenshotTestCase {
 
         awayAndBack(app)
         let asked = checkBox("consent-health", app).waitForExistence(timeout: 15)
-        pause(1)
-        snap("consent-on-return-over-the-editor")
+        snap("consent-on-return-over-the-editor", after: 1)
         XCTAssertTrue(asked, "back in the app, the new consent is not asked for")
-        XCTAssertFalse(app.buttons["Save meal"].isHittable, "the meal can be saved behind the consent")
-        XCTAssertFalse(title.isHittable, "the editor can be reached behind the consent")
-        XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard stayed up")
+        XCTAssertTrue(waitFor { !app.buttons["Save meal"].isHittable }, "the meal can be saved behind the consent")
+        XCTAssertTrue(waitFor { !title.isHittable }, "the editor can be reached behind the consent")
+        XCTAssertTrue(waitFor { !app.keyboards.firstMatch.exists }, "the keyboard stayed up")
 
         tick("consent-adult", app)
         tick("consent-health", app)
@@ -426,9 +419,8 @@ final class ConsentTests: ScreenshotTestCase {
         // A tap outside the question, in the page's left margin, puts it away.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3)).tap()
         XCTAssertTrue(delete.waitForNonExistence(timeout: 5), "the question could not be put away")
-        pause(1)
-        snap("consent-after-a-question")
-        XCTAssertFalse(ask.isHittable, "the meal can be deleted behind the consent")
+        snap("consent-after-a-question", after: 1)
+        XCTAssertTrue(waitFor { !ask.isHittable }, "the meal can be deleted behind the consent")
 
         tick("consent-adult", app)
         tick("consent-health", app)

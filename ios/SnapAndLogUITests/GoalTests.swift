@@ -26,8 +26,7 @@ final class GoalTests: ScreenshotTestCase {
         app.tabBars.buttons["Settings"].tap()
         let calories = app.textFields["goal-calories"]
         let shown = calories.waitForExistence(timeout: 10)
-        pause(1)
-        snap("settings-goal-fixed")
+        snap("settings-goal-fixed", after: 1)
         XCTAssertTrue(shown, "Settings has no calorie goal")
         XCTAssertEqual(calories.label, "Calories a day")
         XCTAssertEqual(calories.value as? String, "2000")
@@ -46,9 +45,10 @@ final class GoalTests: ScreenshotTestCase {
         replace(in: calories, with: "1800", app)
         save(app)
         let saved = waitFor(timeout: 15) { server.answered.contains { $0.method == "PUT" && $0.target == "/api/me" } }
-        pause(1)
-        snap("settings-goal-saved")
+        snap("settings-goal-saved", after: 1)
         XCTAssertTrue(saved, "the goal was not saved")
+        // The busy screen covers the tabs until the answer has been read.
+        XCTAssertTrue(waitFor { !app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Saving…")).firstMatch.exists }, "the busy screen stayed")
         XCTAssertEqual(calories.value as? String, "1800")
         let put = server.requests("PUT", "/api/me").first
         XCTAssertEqual(body(put).count, 1, "more than the goal was sent: \(body(put))")
@@ -185,8 +185,7 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertEqual(sentPlan["start_day"] as? String, today)
         // The answer's start (2026-12-19, the day it was printed) is the card's from then on.
         let started = waitFor(timeout: 15) { app.buttons["goal-start-day"].value as? String == Self.written("2026-12-19") }
-        pause(1)
-        snap("settings-goal-plan-saved")
+        snap("settings-goal-plan-saved", after: 1)
         XCTAssertTrue(started, "the card did not start again from the answer")
         XCTAssertFalse(app.staticTexts["Select an item in the list"].exists, "the refusal was still said")
         XCTAssertTrue(shows(menu("goal-mode", "Daily calorie goal", "Worked out from my weight", app), "Worked out from my weight"))
@@ -233,8 +232,7 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertTrue(shows(menu("goal-sex", "Sex", "Female", app), "Female"))
         XCTAssertTrue(shows(menu("goal-activity", "Activity", "Moderate: 3 to 5 days a week", app), "Moderate: 3 to 5 days a week"))
         XCTAssertFalse(app.buttons["goal-suggestion-0"].exists, "goal weights suggested to a woman")
-        pause(1)
-        snap("settings-goal-plan")
+        snap("settings-goal-plan", after: 1)
 
         // By a date: the day is required, and so is the goal weight.
         choose("Reach my goal weight by a date", in: menu("goal-pace", "Pace", "Lose 0.5% a week", app), app)
@@ -254,8 +252,7 @@ final class GoalTests: ScreenshotTestCase {
         save(app)
         let refused = "That date needs 2.01% a week, and the fastest safe pace is 1%. The soonest date is 2027-03-02."
         let said = app.staticTexts[refused].waitForExistence(timeout: 10)
-        pause(1)
-        snap("settings-goal-too-fast")
+        snap("settings-goal-too-fast", after: 1)
         XCTAssertTrue(said, "the server's refusal was not said")
         XCTAssertEqual(goalDay.value as? String, Self.written(Self.day(tooSoon, calendar)), "the form was not kept")
         let first = body(server.requests("PUT", "/api/plan").first)
@@ -274,8 +271,7 @@ final class GoalTests: ScreenshotTestCase {
         pick(later, nextMonths: 1, app)
         save(app)
         let worked = waitFor(timeout: 15) { app.staticTexts["goal-pace-line"].exists && app.staticTexts["goal-pace-line"].label != workedOut }
-        pause(1)
-        snap("settings-goal-by-date-saved")
+        snap("settings-goal-by-date-saved", after: 1)
         XCTAssertTrue(worked, "the pace worked out is not said")
         XCTAssertEqual(app.staticTexts["goal-pace-line"].label, "That works out to losing 0.5% of your weight a week.")
         XCTAssertEqual(goalDay.value as? String, Self.written("2027-06-01"), "the card did not start again from the answer")
@@ -290,9 +286,10 @@ final class GoalTests: ScreenshotTestCase {
         replace(in: calories, with: "1900", app)
         save(app)
         let ended = waitFor(timeout: 15) { server.answered.contains { $0.method == "DELETE" && $0.target == "/api/plan" } }
-        pause(1)
-        snap("settings-goal-plan-ended")
+        snap("settings-goal-plan-ended", after: 1)
         XCTAssertTrue(ended, "the plan was not ended")
+        // The busy screen is up until the answer has been read.
+        XCTAssertTrue(waitFor { !app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Saving…")).firstMatch.exists }, "the busy screen stayed")
         XCTAssertEqual(calories.value as? String, "1900")
         XCTAssertEqual(body(server.requests("PUT", "/api/me").first)["calorie_goal"] as? Double, 1900)
 
@@ -321,21 +318,20 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertTrue(setGoal.waitForExistence(timeout: 10), "no Set a goal weight with no goal weight")
         XCTAssertEqual(setGoal.label, "Set a goal weight")
         reach(setGoal, app)
-        pause(1)
-        snap("weight-road-set-goal-weight")
+        snap("weight-road-set-goal-weight", after: 1)
         setGoal.tap()
 
         let goalWeight = app.textFields["goal-weight"]
         XCTAssertTrue(goalWeight.waitForExistence(timeout: 10), "Settings did not open on the plan")
         let focused = waitFor(timeout: 5) { goalWeight.holdsTheCursor }
-        pause(1)
-        snap("settings-goal-weight-asked")
+        snap("settings-goal-weight-asked", after: 1)
         XCTAssertTrue(focused, "the cursor is not in the goal weight")
         XCTAssertTrue(app.tabBars.buttons["Settings"].isSelected, "Settings is not the tab selected")
         XCTAssertEqual(goalWeight.label, "Goal weight (lb, optional)")
         XCTAssertTrue(shows(menu("goal-mode", "Daily calorie goal", "Worked out from my weight", app), "Worked out from my weight"))
 
-        // Selected again: the account's own goal, a number.
+        // Selected again: the account's own goal, a number. The keyboard comes up after the cursor.
+        _ = app.toolbars.buttons["Done"].waitForExistence(timeout: 5)
         closeKeyboard(app)
         app.tabBars.buttons["Today"].tap()
         app.tabBars.buttons["Settings"].tap()

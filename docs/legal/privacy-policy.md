@@ -169,6 +169,7 @@ The website sets these cookies and storage in your browser:
 | Name | What it is | How long |
 | --- | --- | --- |
 | `__Host-sid` | Keeps you signed in | 30 days, or until you sign out. If your sign-in is ended from another device, the app removes this cookie the next time this browser opens or uses the app |
+| `__Host-was-in` | A mark that this browser has been signed in. It lets the app tell, after your sign-in ran out, that it should ask the browser to empty its cache (see below). It holds only the number 1 and nothing about you, and it does not sign you in | 395 days from when the app sets it. The app sets it when you sign in, and whenever the app is used in a signed-in browser that does not have it. It goes sooner when you sign out, or when the app asks this browser to empty its cache because your sign-in there ended |
 | `sid` | The sign-in cookie's old name, used until 1 December 2026. The app no longer sets it here, and no longer signs anyone in with it | Removed the next time you sign in or out in that browser, or 60 days after it was set |
 | `__Host-oauth` | Only while you sign in with Google, link a Google account, or confirm with Google that you want your account deleted | 10 minutes |
 | `__Host-signup` | Only while you finish signing up with Google | 15 minutes |
@@ -191,13 +192,14 @@ The app asks a browser to empty its cache for the site at these times:
 
 - when you sign out, use "Sign out everywhere", or delete your account in that browser;
 - when your sign-in in that browser was ended somewhere else, but only the next time that browser opens or uses the app, not when it was ended. This covers "Sign out everywhere" used on another device, your account deleted on another device, a new password set through a link the app emailed you (which signs the account out everywhere), and the sign-in being pushed out by newer ones (the app keeps the 50 newest sign-ins of each account). A browser that never opens or uses the app again is never asked.
+- when your sign-in in that browser simply ran out after 30 days, the next time that browser opens or uses the app, if that is within 395 days of the app setting the `__Host-was-in` mark (above), which is what tells the app. A browser whose cookies you cleared, or that opens or uses the app only after those 395 days, is not asked. Nor is a browser that was signed in before this version of this policy was published on the site, if the app was not used in it again before its sign-in ran out.
 
 Not every browser does what is asked:
 
 - some do not do it at all, including older browsers and some versions of Firefox;
 - some may still show photos in a tab that is already open, until it is reloaded.
 
-Do not count on a browser being asked when your sign-in there simply ran out after 30 days. Its sign-in cookie runs out at about the same time, so the browser usually no longer tells the app it was signed in. On a phone or computer that someone else also uses, the sure way is to clear the browser's cached images and files yourself after you sign out.
+On a phone or computer that someone else also uses, the sure way is to clear the browser's cached images and files yourself after you sign out.
 
 ## How long things are kept
 

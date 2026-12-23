@@ -13,8 +13,8 @@ import {
 } from "./app-helpers.js";
 import { AppleError, makeAppleNonces, nonceClaim } from "./apple.js";
 import {
-  APP_VERSION_HEADER, Busy, carriesSession, checkHashRoom, clearSessionCookie, currentUser, endSession, fromApp,
-  readCookie, safeEqual, setCookie, sha, startSession, userById, verifyPassword,
+  APP_VERSION_HEADER, Busy, carriesSession, checkHashRoom, clearSeenCookie, clearSessionCookie, currentUser, endSession, fromApp, hadSession,
+  readCookie, safeEqual, setCookie, setSeenCookie, sha, startSession, userById, verifyPassword,
 } from "./auth.js";
 import { registerBarcodes } from "./barcode-routes.js";
 import { deleteAccountRows, photoTag } from "./db.js";
@@ -1479,18 +1479,26 @@ export function createApp({
     req.user = currentUser(db, req, secureCookies);
     if (!req.user) {
       // A browser holding a session cookie that names no live session (signed out everywhere
-      // from another device, account deleted, evicted) empties its cache and drops the dead
-      // cookie, so the next request carries none and gets neither (#239). A visitor with no
-      // cookie is told nothing: a cross-site request cannot make a browser send one. A sign-in
-      // that simply ran out is not covered: its cookie has the session's own Max-Age, so the
-      // browser has stopped sending it (#241). The app (#281) gets the 401 alone: it holds no
-      // cookie the server reads, and no browser cache.
+      // from another device, account deleted, evicted), or the marker that it has been signed in
+      // after its cookie ran out with the session (#241), empties its cache and drops the dead
+      // cookies, so the next request carries neither and gets neither (#239). A visitor with
+      // neither is told nothing: a cross-site request cannot make a browser send one. The app
+      // (#281) gets the 401 alone: it holds no cookie the server reads, and no browser cache.
       if (carriesSession(req, secureCookies)) {
         clearBrowserCache(res);
         clearSessionCookie(res, secureCookies);
+      } else if (hadSession(req, secureCookies)) {
+        // Only the marker came: only it is cleared, so a late answer cannot delete the session
+        // cookie of a sign-in made since.
+        clearBrowserCache(res);
+        clearSeenCookie(res, secureCookies);
       }
       throw new HttpError(401, "Please sign in.");
     }
+    // A browser signed in before the marker existed has none: it is given one on its next
+    // signed-in call that carried none, so its sign-in running out is noticed too (calls already under
+    // way together can each be given it). Not the app (no cookie).
+    if (!fromApp(req) && !hadSession(req, secureCookies)) setSeenCookie(res, secureCookies);
     next();
   });
   // A full database takes no new meal (issue #93): refused here before its body is read, and

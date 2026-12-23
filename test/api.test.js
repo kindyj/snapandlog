@@ -70,7 +70,7 @@ function client(root) {
       headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { cookie } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const set = res.headers.get("set-cookie");
+    const set = res.headers.getSetCookie().find((c) => /^(__Host-)?sid=/.test(c)); // the marker has its own line; only the session cookie's is followed (#241)
     if (set) cookie = set.split(";")[0];
     const isJson = res.headers.get("content-type")?.includes("json");
     return { status: res.status, body: isJson ? await res.json() : await res.arrayBuffer() };

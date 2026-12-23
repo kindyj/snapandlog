@@ -1,5 +1,6 @@
 import SnapLogCore
 import SwiftUI
+import UIKit
 
 /// Which screen the app shows, from `AppModel`: "Update the app" over everything once any answer says
 /// `app_too_old`; otherwise the check of a kept token, its failure, sign-in, or the signed-in tabs.
@@ -24,6 +25,12 @@ struct RootView: View {
             }
         }
         .task { await model.start() }
+        // The phone does not lock itself while a download of Settings is under way, on any tab: locked, the
+        // app gets about 30 seconds more, which a long photos download outlasts. iOS heeds this only while
+        // the app is in front.
+        .onChange(of: model.downloads.running != nil, initial: true) { _, underWay in
+            UIApplication.shared.isIdleTimerDisabled = underWay
+        }
     }
 }
 

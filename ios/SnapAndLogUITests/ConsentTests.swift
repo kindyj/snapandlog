@@ -184,8 +184,9 @@ final class ConsentTests: ScreenshotTestCase {
         XCTAssertTrue(consent.waitForExistence(timeout: 20), "the consent is not asked for")
         pause(1)
         snap("consent-over-the-editor")
-        XCTAssertFalse(app.buttons["Save meal"].exists, "the meal can be saved behind the consent")
-        XCTAssertFalse(app.textFields["meal-title"].exists, "the editor can be reached behind the consent")
+        // Not `exists`: XCUITest lists what is hidden too.
+        XCTAssertFalse(app.buttons["Save meal"].isHittable, "the meal can be saved behind the consent")
+        XCTAssertFalse(app.textFields["meal-weight"].isHittable, "the editor can be reached behind the consent")
 
         // To Settings and back.
         let settings = app.buttons["Go to Settings"]
@@ -235,21 +236,14 @@ final class ConsentTests: ScreenshotTestCase {
         let code = "0044000001247"
         server.answer("POST", "/api/foods/barcode/\(code)/serving-guess", try .fixture("guess-none.json", scenario: "product-answers"))
         server.answer("POST", "/api/foods/label", try .fixture("label-oats.json", scenario: "label-answers"))
-        let app = launchApp(server, token: token, environment: ["SNAPLOG_TEST_PHOTO": "1"])
+        let scan = #"[[["ean13","\#(code)"]]]"#
+        let app = launchApp(server, token: token, environment: ["SNAPLOG_TEST_PHOTO": "1", "SNAPLOG_TEST_SCAN": scan])
 
         XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
         app.buttons["Log a food"].tap()
         let barcode = app.buttons["Barcode: scan a packaged food"]
         reach(barcode, app)
         barcode.tap()
-        let typed = app.textFields["scan-typed"]
-        XCTAssertTrue(typed.waitForExistence(timeout: 10))
-        typed.tap()
-        typed.typeText(code)
-        app.toolbars.buttons["Done"].tap()
-        let look = app.buttons["Look it up"]
-        reach(look, app)
-        look.tap()
         let photograph = app.buttons["Photograph the label"]
         XCTAssertTrue(photograph.waitForExistence(timeout: 15), "the product was not shown")
         reach(photograph, app)
@@ -270,7 +264,7 @@ final class ConsentTests: ScreenshotTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 20), "the consent is not asked for in the sheet")
         pause(1)
         snap("consent-over-the-label")
-        XCTAssertFalse(app.buttons["Save this product"].exists, "the label can be saved behind the consent")
+        XCTAssertFalse(app.buttons["Save this product"].isHittable, "the label can be saved behind the consent")
         for id in ["consent-adult", "consent-health"] { inFront(id, app).tap() }
         XCTAssertEqual(inFront("consent-health", app).value as? String, "Ticked", "the boxes cannot be ticked in the sheet")
         let agrees = app.buttons.matching(NSPredicate(format: "label == %@", "Agree and go on"))

@@ -211,7 +211,7 @@ final class AccountRereadTests: ScreenshotTestCase {
         let photograph = app.buttons["Photograph the label"]
         reach(photograph, app)
         photograph.tap()
-        let sheet = app.navigationBars["Nutrition label"]
+        let sheet = app.navigationBars["New product"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 10), "the label sheet did not open")
         let button = app.buttons["Go to Settings"]
         XCTAssertTrue(button.waitForExistence(timeout: 10), "the sheet's notice has no Go to Settings")

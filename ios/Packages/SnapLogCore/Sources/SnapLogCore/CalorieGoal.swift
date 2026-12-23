@@ -162,9 +162,11 @@ public struct GoalForm: Equatable, Sendable {
             && JS.number(NumberField.pageValue(goalWeight)) == user.goalWeightLb
         guard saved else { return Self.paceWorkedOut }
         let works = "That works out to losing \(JS.string(Numbers.round2(user.pacePct ?? 0)))% of your weight a week."
-        // Above 1% a week, with the same 1e-9 slack as the server's `paceAboveAdvised`.
-        return (user.pacePct ?? 0) > 1 + 1e-9 ? "\(works) \(Self.paceFasterThanAdvised)" : works
+        return Self.isFasterThanAdvised(user.pacePct) ? "\(works) \(Self.paceFasterThanAdvised)" : works
     }
+
+    /// Above 1% a week, with the same 1e-9 slack as the server's `paceAboveAdvised`.
+    static func isFasterThanAdvised(_ pacePct: Double?) -> Bool { (pacePct ?? 0) > 1 + 1e-9 }
 
     // MARK: Suggested goal weights
 

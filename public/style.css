@@ -1,4 +1,21 @@
+/* Dark whatever the device is set to; light is a choice in Settings, which app.js puts on the root element
+   (showAppearance). The app's Theme.swift has the same two sets under the same names. `color-scheme` makes
+   the browser's own parts (the canvas behind the page, scroll bars, date pickers) match. */
 :root {
+  color-scheme: dark;
+  --bg: #121512;
+  --card: #1c211d;
+  --ink: #edf1ec;
+  --muted: #9aa59d;
+  --line: #2d342f;
+  --brand: #3fae76;
+  --brand-ink: #08130c;
+  --warn: #ef8a72;
+  --track: #2a312c;
+  --next: #213529; /* the road's next row: the brand colour over the card, faint enough to read on */
+}
+:root[data-appearance="light"] {
+  color-scheme: light;
   --bg: #f5f6f3;
   --card: #ffffff;
   --ink: #1b211d;
@@ -8,19 +25,7 @@
   --brand-ink: #ffffff;
   --warn: #b3402a;
   --track: #e6eae4;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #121512;
-    --card: #1c211d;
-    --ink: #edf1ec;
-    --muted: #9aa59d;
-    --line: #2d342f;
-    --brand: #3fae76;
-    --brand-ink: #08130c;
-    --warn: #ef8a72;
-    --track: #2a312c;
-  }
+  --next: #f2f7f4;
 }
 
 * { box-sizing: border-box; }
@@ -50,7 +55,9 @@ p { margin: 8px 0; }
    every image, meaning to undo the system's inversion. But the system leaves a page that is
    already dark alone, so that filter is then the only thing inverting the photos. Seen on
    Josh's iPhone on 2026-12-01 (issue #61); taking the filter off fixed it. In Light Mode
-   Safari's filter is left as it is. */
+   Safari's filter is left as it is. This asks for the phone's setting on purpose, not the choice in
+   Settings: it was seen when the page followed the phone, so which of the two the system goes by is
+   not known for a page that differs from its phone. */
 @media (inverted-colors: inverted) and (prefers-color-scheme: dark) {
   img { filter: none; }
 }
@@ -228,7 +235,7 @@ button.link.tap { min-height: 44px; padding: 8px; }
 /* The next row not yet reached is the short-term goal. */
 .roadrow.next {
   border: 0; border-left: 4px solid var(--brand); border-radius: 8px; margin: 4px 0; padding-left: 10px;
-  background: color-mix(in srgb, var(--brand) 14%, var(--card));
+  background: var(--next);
 }
 .roadrow.next + .roadrow { border-top: 0; }
 .nextword { color: var(--brand); }

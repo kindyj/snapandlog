@@ -26,7 +26,7 @@ function findAll(node, pick, found = []) {
 /** The texts of a tree, in the order they are read. */
 const texts = (node) => (typeof node === "string" ? [node] : node.kids.flatMap(texts));
 
-const OTHER_CARDS = ["proteinCard", "nameCard", "signInCard", "emailCard", "feedbackCard", "deleteAccountCard", "legalLinks"];
+const OTHER_CARDS = ["proteinCard", "appearanceCard", "nameCard", "signInCard", "emailCard", "feedbackCard", "deleteAccountCard", "legalLinks"];
 function settings(mode) {
   const state = { user: { name: "Ann" }, planForm: { mode, feet: "", inches: "", pace_pct: 0.5 } };
   const make = new Function(

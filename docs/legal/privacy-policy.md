@@ -169,6 +169,7 @@ The website sets these cookies and storage in your browser:
 | `__Host-signup` | Only while you finish signing up with Google | 15 minutes |
 | `adTag` (browser storage) | The ad you came from, if any | Used for up to 30 days. Kept until you make an account or clear the browser's data for the site |
 | `weightUnit` (browser storage) | The unit you last chose for weighing food | Until you clear it |
+| `appearance` (browser storage) | Whether you chose the dark or the light look in Settings | Until you clear it |
 
 None of these is used to show you ads or to follow you to other sites. `adTag` only records which ad brought you to the app. Cloudflare's script is described above.
 
@@ -177,7 +178,7 @@ Your browser also keeps a copy of each meal photo the app shows it, in its cache
 The iPhone app uses no cookies of its own. Signing in with Google there opens Google's page in a window that shares Safari's cookies and website data, so the cookies Google sets there are kept in Safari, as when you sign in to Google in Safari. On your phone the app keeps:
 
 - its sign-in code, in the phone's Keychain, on that phone only: it is not synced to iCloud and does not move to another phone from a backup. Signing out in the app removes it at once and tells the server to end the sign-in; if the phone has no connection then, the server's record of it ends after its 30 days. Deleting the app does not end the sign-in, and may not remove the code from the phone, so sign out before you delete the app;
-- the unit you last chose for weighing food, in the app's own settings, until you delete the app. It stays when another account signs in on that phone, and can go into the phone's backups;
+- the unit you last chose for weighing food, and whether you chose the dark or the light look, in the app's own settings, until you delete the app. They stay when another account signs in on that phone, and can go into the phone's backups;
 - a file you download in Settings there ("Download my data" or "Download my photos"), in the app's temporary storage, until you save or share it from the app, make the same download again, sign out there or delete your account there, the app learns that your sign-in there has ended, or the app starts again after it was closed. The part that has arrived of a download under way is kept there too, and goes when the download is stopped or fails, or at any of those times if the app was closed first. iOS does not put either in an iCloud or computer backup, and may remove them sooner. A copy you save or share is out of the app's reach: delete it yourself when you no longer want it;
 - a copy of each meal photo it shows, in the app's cache, so the photo need not be fetched again, including photos of meals you have since deleted. iOS does not put that cache in an iCloud or computer backup, and may empty it when the phone is short of space. The copies stay from one use of the app to the next while you stay signed in there. The app deletes them when you sign out there, when you delete your account there, when you sign in there (to the same account or another), and when it next reaches the app's server and learns that your sign-in there has ended, for example after "Sign out everywhere" or deleting your account on the website. Deleting the app deletes them too.
 

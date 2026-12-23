@@ -162,6 +162,7 @@ export function sitePage(entry, md) {
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>${escapeText(entry.title)} - Snap and Log</title>
     <meta name="theme-color" content="#1f7a4d" />
+    <meta name="color-scheme" content="dark" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/legal.css" />

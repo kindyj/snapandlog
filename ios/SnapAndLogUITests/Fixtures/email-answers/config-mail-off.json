@@ -1,4 +1,4 @@
 {
   "status": 200,
-  "body": {"google":false,"mail":false,"signup":"invite","consent":{"version":"2026-12-06","text":"I agree (cut short)"}}
+  "body": {"google":false,"google_app":false,"apple":false,"mail":false,"signup":"invite","consent":{"version":"2026-12-06","text":"I agree (cut short)"}}
 }

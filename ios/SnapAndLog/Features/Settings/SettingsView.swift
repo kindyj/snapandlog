@@ -87,6 +87,7 @@ struct SettingsView: View {
                         FeedbackCard(busy: $busy, focus: $cardFocus)
                             .id(starts)
                         SupportCard()
+                            .id(starts)
                         // Set apart from what is above it, as on the website.
                         DeleteAccountCard(user: user, busy: $busy)
                             .id(starts)

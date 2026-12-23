@@ -320,11 +320,11 @@ struct GoalCard: View {
     /// Takes the person to a field, as a browser does to the first it refuses: into view, then the cursor
     /// in a typed one, or a day's calendar open. A typed one goes near the top, its label with it: the
     /// cursor alone brings only the line of text into view, its label left under the top of the page, and
-    /// what is wrong with it is said above Save, which the keyboard would cover were it any lower.
+    /// what is wrong with it is said above Save, which the keyboard and its Done would cover were it lower.
     private func take(_ field: GoalForm.Field) {
         if Self.typed.contains(field) {
             picking = nil
-            scroller.scrollTo(field, anchor: UnitPoint(x: 0.5, y: 0.05))
+            scroller.scrollTo(field, anchor: UnitPoint(x: 0.5, y: 0.01))
             focus.wrappedValue = field
         } else {
             focus.wrappedValue = nil

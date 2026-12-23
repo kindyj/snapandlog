@@ -139,7 +139,7 @@ final class GoalTests: ScreenshotTestCase {
         snap("settings-goal-birth-year-to-come")
         XCTAssertTrue(refused, "a birth year still to come was not refused")
         XCTAssertGreaterThan(birthYear.frame.minY, 90, "the birth year's label is off the top of the page")
-        XCTAssertLessThan(why.frame.maxY, app.keyboards.firstMatch.frame.minY, "why it was refused is under the keyboard")
+        XCTAssertLessThan(why.frame.maxY, app.toolbars.buttons["Done"].frame.minY, "why it was refused is under the keyboard's Done")
         XCTAssertTrue(server.requests("PUT", "/api/plan").isEmpty, "a plan with no birth year was sent")
         replace(in: birthYear, with: "1990", app)
 

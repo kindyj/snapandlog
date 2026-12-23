@@ -1020,8 +1020,9 @@ A UI test can feed the app answers from a stand-in server inside the test runner
        }
    }
    ```
-3. Put `ios-tests: TodayTests` on a line of its own in the pull request's description, so its runs run only that class.
-4. Fetch the screenshots ("Run it by hand" above) and open each PNG to check it shows what its name says.
+3. Name each new file in `test/canned-answers.test.js`, beside the request that gives its answer ("The canned answers are held to the server" below), and run `node --test test/canned-answers.test.js`.
+4. Put `ios-tests: TodayTests` on a line of its own in the pull request's description, so its runs run only that class.
+5. Fetch the screenshots ("Run it by hand" above) and open each PNG to check it shows what its name says.
 
 ### What a test has
 
@@ -1055,7 +1056,7 @@ A UI test can feed the app answers from a stand-in server inside the test runner
 {
   "status": 200,
   "headers": { "Cache-Control": "no-store" },
-  "body": {"google":false,"mail":true,"signup":"invite","consent":{"version":"2026-12-06","text":"I agree (cut short)"}}
+  "body": {"google":false,"google_app":false,"apple":false,"mail":true,"signup":"invite","consent":{"version":"2026-12-06","text":"I agree (cut short)"}}
 }
 ```
 
@@ -1064,6 +1065,15 @@ A UI test can feed the app answers from a stand-in server inside the test runner
 - A `body` that is a string is sent as that text: an answer that is not JSON, such as Cloudflare's error page.
 - `bodyFile` instead of `body` names a file in the same folder, sent as its bytes: a meal photo, say.
 - Any other key is refused, so a misspelt `header` fails the test instead of being ignored.
+
+### The canned answers are held to the server
+
+`test/canned-answers.test.js` runs on Linux on every pull request, in `npm test`. It drives the real routes, with a database in memory, into the state each fixture portrays, and fails when a fixture's status, headers, field names or JSON types are not the route's, or an error's sentence is not the server's (numbers, dates and months aside). It names the fixture, the field and the route.
+
+- **A server change that adds, renames or drops a field of an answer changes the fixtures of that answer in the same pull request,** or this test fails. The app's models are changed with it when they read the field.
+- `same(await sam("GET", "/api/me"), "settings-answers/me-sam.json")` ties a file to a route and a state. null is a type of its own, so the state must match: an account with an address for a file whose `email` is an object. There is no list of allowed differences.
+- A file it does not name is listed as unchecked in its output and does not fail it, except an account answer (`user`), which must have the shape of some account answer the test drove.
+- It sees only the files in `Fixtures/`. Answers written in Swift (`StubAnswer.json`, the core package's `ServerAnswers.swift` and its like) are not checked, nor is an answer no fixture portrays, such as an admin's day with its warnings.
 
 ### What the stand-in does
 

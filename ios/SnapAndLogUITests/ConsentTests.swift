@@ -272,8 +272,11 @@ final class ConsentTests: ScreenshotTestCase {
         snap("consent-over-the-label")
         XCTAssertFalse(app.buttons["Save this product"].exists, "the label can be saved behind the consent")
         for id in ["consent-adult", "consent-health"] { inFront(id, app).tap() }
-        let agree = app.buttons.matching(NSPredicate(format: "label == %@", "Agree and go on")).allElementsBoundByIndex.first { $0.isHittable }
-        try XCTUnwrap(agree, "Agree cannot be tapped in the sheet").tap()
+        XCTAssertEqual(inFront("consent-health", app).value as? String, "Ticked", "the boxes cannot be ticked in the sheet")
+        let agrees = app.buttons.matching(NSPredicate(format: "label == %@", "Agree and go on"))
+        func agree() -> XCUIElement? { agrees.allElementsBoundByIndex.first { $0.isHittable } }
+        for _ in 0..<5 where agree() == nil { app.swipeUp() }
+        try XCTUnwrap(agree(), "Agree cannot be tapped in the sheet").tap()
         let back = app.navigationBars["Check the label"].waitForExistence(timeout: 15)
         pause(1)
         snap("consent-agreed-label")

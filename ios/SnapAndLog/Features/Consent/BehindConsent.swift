@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension View {
     /// Puts "Before you go on" in front of this view while the account has not agreed to the consent in
@@ -24,9 +25,11 @@ private struct BehindConsent: ViewModifier {
         ZStack {
             if opened || !asks {
                 content
-                    .disabled(asks)
+                    // Not `disabled`: a sheet takes that from the view it is over, and its own consent could
+                    // then not be agreed to.
                     .opacity(asks ? 0 : 1)
                     .accessibilityHidden(asks)
+                    .background { HiddenStacks(hidden: asks) }
                     .onAppear { opened = true }
             }
             if asks {
@@ -38,5 +41,31 @@ private struct BehindConsent: ViewModifier {
             guard asks else { return }
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
+    }
+}
+
+/// Takes the navigation stacks beside it from VoiceOver while `hidden`. `accessibilityHidden` does not reach
+/// into a `NavigationStack` (seen on the iOS 26 simulator: "Save meal" was still there to press).
+private struct HiddenStacks: UIViewControllerRepresentable {
+    let hidden: Bool
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let controller = UIViewController()
+        controller.view.isUserInteractionEnabled = false
+        controller.view.backgroundColor = .clear
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        func hide(in parent: UIViewController) {
+            for child in parent.children {
+                if child is UINavigationController {
+                    child.view.accessibilityElementsHidden = hidden
+                } else {
+                    hide(in: child)
+                }
+            }
+        }
+        if let parent = controller.parent { hide(in: parent) }
     }
 }

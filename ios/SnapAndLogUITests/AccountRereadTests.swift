@@ -177,6 +177,89 @@ final class AccountRereadTests: ScreenshotTestCase {
         snap("settings-from-the-locked-notice")
     }
 
+    /// The label screen as a sheet over the amount screen, for a product with no serving size: "Go to
+    /// Settings" closes the sheet and then selects Settings. Today's tab again, the amount screen is there
+    /// with the amount typed, and the sheet opens and closes as before.
+    @MainActor
+    func testGoToSettingsClosesTheLabelSheet() throws {
+        let log = "log-answers"
+        let server = try startServer(log, "settings-answers", "barcode-answers")
+        server.answer("GET", "/api/me", try .fixture("me-needs-email.json", scenario: log))
+        server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-empty.json", scenario: log))
+        server.answer("GET", "/api/config", try .fixture("config.json", scenario: log))
+        server.answer("POST", "/api/foods/barcode/0044000001247/serving-guess", try .fixture("guess-none.json", scenario: "product-answers"))
+        let app = launchApp(server, token: token)
+        XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
+        app.buttons["Log a food"].tap()
+        let barcode = app.buttons["Barcode: scan a packaged food"]
+        reach(barcode, app)
+        barcode.tap()
+        let number = app.textFields["scan-typed"]
+        XCTAssertTrue(number.waitForExistence(timeout: 10))
+        number.tap()
+        number.typeText("0044000001247")
+        app.toolbars.buttons["Done"].tap()
+        let lookUp = app.buttons["Look it up"]
+        reach(lookUp, app)
+        lookUp.tap()
+
+        let amount = app.textFields["amount-field"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 10), "the product was not shown")
+        amount.tap()
+        amount.typeText("55")
+        app.toolbars.buttons["Done"].tap()
+        let photograph = app.buttons["Photograph the label"]
+        reach(photograph, app)
+        photograph.tap()
+        let sheet = app.navigationBars["Nutrition label"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "the label sheet did not open")
+        let button = app.buttons["Go to Settings"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "the sheet's notice has no Go to Settings")
+        button.tap()
+        let closed = sheet.waitForNonExistence(timeout: 10)
+        snap("settings-from-the-label-sheet")
+        XCTAssertTrue(closed, "the sheet stayed over Settings")
+        settingsIsShown(app)
+
+        app.tabBars.buttons["Today"].tap()
+        XCTAssertTrue(app.navigationBars["Scanned food"].waitForExistence(timeout: 10), "the amount screen went")
+        XCTAssertFalse(sheet.exists, "the sheet came back")
+        XCTAssertEqual(amount.value as? String, "55", "the amount typed was not kept")
+        reach(photograph, app)
+        photograph.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "the sheet does not open again")
+        app.buttons["label-sheet-back"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 10), "Back did not close the sheet")
+        XCTAssertTrue(photograph.waitForExistence(timeout: 5), "Back from the sheet left the amount screen")
+    }
+
+    /// What the locked notice says needs GET /api/config. When that fails the notice says so, and "Try
+    /// again" asks again; then it says how to turn the AI on, with its button.
+    @MainActor
+    func testTheLockedNoticeAsksAgainForWhatItCouldNotRead() throws {
+        let log = "log-answers"
+        let server = try startServer(log)
+        server.answer("GET", "/api/me", try .fixture("me-needs-email.json", scenario: log))
+        server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-empty.json", scenario: log))
+        server.answer(
+            "GET", "/api/config",
+            .json(#"{"error":"Something went wrong on the server."}"#, status: 500), try .fixture("config.json", scenario: log)
+        )
+        let app = launchApp(server, token: token)
+        XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
+        app.buttons["Log a food"].tap()
+        let again = app.buttons["Try again"]
+        let offered = again.waitForExistence(timeout: 10)
+        snap("log-ai-locked-not-read")
+        XCTAssertTrue(offered, "the notice does not offer to try again")
+        XCTAssertTrue(app.staticTexts["Something went wrong on the server."].exists)
+        XCTAssertFalse(app.buttons["Go to Settings"].exists)
+        again.tap()
+        XCTAssertTrue(app.buttons["Go to Settings"].waitForExistence(timeout: 10), "asked again, the notice has no Go to Settings")
+        XCTAssertFalse(again.exists)
+        XCTAssertEqual(server.requests("GET", "/api/config").count, 2)
+    }
+
     // MARK: Helpers
 
     /// Presses "Go to Settings" and checks Settings is shown, with its email card and the tab bar.
@@ -184,6 +267,11 @@ final class AccountRereadTests: ScreenshotTestCase {
     private func goToSettings(_ button: XCUIElement, _ app: XCUIApplication) {
         reach(button, app)
         button.tap()
+        settingsIsShown(app)
+    }
+
+    @MainActor
+    private func settingsIsShown(_ app: XCUIApplication) {
         XCTAssertTrue(app.staticTexts["Signed in as Kim"].waitForExistence(timeout: 10), "Settings was not shown")
         XCTAssertTrue(app.textFields["email-address"].waitForExistence(timeout: 10), "Settings has no email address to add")
         XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 5), "Settings has no tab bar")

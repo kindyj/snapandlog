@@ -9,7 +9,7 @@ import { registerAi } from "./ai-routes.js";
 import { AnalyzeError, PRICE_CEILING, costAtMostUsd, costUsd } from "./analyze.js";
 import {
   DISK_FULL, HttpError, Name, WRITE_FAILED, WRITE_FAILED_CODES, accountName, appVersion,
-  cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, passwordTooLong, signupTag, strictContext, versionBefore,
+  cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, passwordTooLong, signupTag, strictContext, textSent, versionBefore,
 } from "./app-helpers.js";
 import { AppleError, makeAppleNonces, nonceClaim } from "./apple.js";
 import {
@@ -656,7 +656,7 @@ export function createApp({
   function checkInviteCode(req, address) {
     if (openSignup) return;
     if (!familyCode) throw new HttpError(403, "Sign-up is closed: the server has no invite code set.");
-    if (!safeEqual(req.body?.familyCode ?? "", familyCode)) {
+    if (!safeEqual(textSent(req.body?.familyCode), familyCode)) {
       throttle.addressFailed(address);
       throw new HttpError(403, "That invite code is not right.");
     }
@@ -1532,7 +1532,7 @@ export function createApp({
 
   /** Checks the password sent with an address change, counted like a wrong sign-in. */
   async function confirmWithPassword(req, res, stored) {
-    const password = String(req.body?.password ?? "");
+    const password = textSent(req.body?.password);
     const wrong = new HttpError(401, "Wrong password.", { wrong_password: true });
     if (passwordTooLong(password)) throw wrong; // no account has one longer
     await checkPassword(req, res, req.user.name, password, stored.pass_hash, wrong);

@@ -54,8 +54,9 @@ class ScreenshotTestCase: XCTestCase {
     /// At a test's first failure, keeps a picture of what was on screen, whether or not the run asked for
     /// screenshots: "failure-<class>-<test>".
     override func record(_ issue: XCTIssue) {
-        // Set first: taking the picture can itself fail, which comes back here.
-        if !failurePictured, Thread.isMainThread {
+        // An issue may be only a warning (`isFailure` false), which leaves the test passing: XCTest gives
+        // some of its own. Set first: taking the picture can itself fail, which comes back here.
+        if issue.isFailure, !failurePictured, Thread.isMainThread {
             failurePictured = true
             // `name` is "-[Class test]", or "-[Module.Class test]".
             let test = name.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.suffix(2)

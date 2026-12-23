@@ -2,8 +2,9 @@
 /// Safari's own bubble ("Fill out this field"), which names no field and which the app has not got, so
 /// the app says its own, in the voice of "Type a name, or try again." (server/app-helpers.js). Each
 /// form picks its sentence beside its check; the app shows it under the field that is empty and
-/// has VoiceOver say it. A name of spaces alone is sent, and the server answers, except in Settings'
-/// name and the food's name on "Use up what's left", where it counts as empty.
+/// has VoiceOver say it. A name of spaces alone is sent, and the server answers, except in three
+/// places: in Settings' name and the food's name on "Use up what's left" it counts as empty, and on
+/// "Check the label" with no barcode the app refuses it itself, "Name the product."
 public enum MissingField {
     public static let name = "Type a name."
     public static let yourName = "Type your name."

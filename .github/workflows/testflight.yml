@@ -99,8 +99,14 @@ jobs:
           scheme=$(read_key CFBundleURLTypes:0:CFBundleURLSchemes:0)
           want_scheme=$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" ios/SnapAndLog-Info.plist 2>/dev/null || true)
           ats=$(read_key NSAppTransportSecurity)
+          display_name=$(read_key CFBundleDisplayName)
+          camera=$(read_key NSCameraUsageDescription)
           echo "$bundle_id $version ($build), ITSAppUsesNonExemptEncryption=$encryption, icon=$icon, URL scheme=$scheme"
+          echo "display name=$display_name"
+          echo "camera string=$camera"
           ok=true
+          [ -n "$display_name" ] || { echo "::error::CFBundleDisplayName is missing or empty."; ok=false; }
+          [ -n "$camera" ] || { echo "::error::NSCameraUsageDescription is missing or empty."; ok=false; }
           [ -n "$want_scheme" ] && [ "$scheme" = "$want_scheme" ] || { echo "::error::The URL scheme is '$scheme', not '$want_scheme'."; ok=false; }
           [ -z "$ats" ] || { echo "::error::The Release build has an NSAppTransportSecurity entry."; ok=false; }
           [ "$bundle_id" = com.snapandlog.app ] || { echo "::error::The bundle ID is '$bundle_id', not com.snapandlog.app."; ok=false; }
@@ -108,6 +114,17 @@ jobs:
           [ "$encryption" = false ] || { echo "::error::ITSAppUsesNonExemptEncryption is '$encryption', not false."; ok=false; }
           [ "$icon" = AppIcon ] || { echo "::error::The app icon is '$icon', not AppIcon."; ok=false; }
           [ -s "${app[0]}/gs1-syntax-dictionary.LICENSE.txt" ] || { echo "::error::The GS1 licence text (Apache-2.0 section 4(a)) is not in the archived app."; ok=false; }
+          # Portrait only, as ios.yml checks the Debug build.
+          orientations=$(read_key UISupportedInterfaceOrientations~iphone | tr -d '[:space:]')
+          [ -n "$orientations" ] || orientations=$(read_key UISupportedInterfaceOrientations | tr -d '[:space:]')
+          [ "$orientations" = "Array{UIInterfaceOrientationPortrait}" ] || { echo "::error::The orientations are '$orientations', not portrait only."; ok=false; }
+          # The launch screen's dark colour, as ios.yml checks the Debug build. A missing UILaunchScreen
+          # entry, with which iOS would run the app letterboxed, fails this too.
+          launch_colour=$(read_key UILaunchScreen:UIColorName)
+          echo "launch screen colour=$launch_colour"
+          [ "$launch_colour" = LaunchBackground ] || { echo "::error::The launch screen colour is '$launch_colour', not LaunchBackground."; ok=false; }
+          # The privacy manifest, at the root of the bundle (docs/ios.md, "The privacy manifest").
+          plutil -lint "${app[0]}/PrivacyInfo.xcprivacy" || { echo "::error::PrivacyInfo.xcprivacy is missing from the archived app or is not a property list."; ok=false; }
           $ok
       - name: Give the archived app its entitlements
         # The archive is unsigned, so it carries no entitlements, and the signature put on at export

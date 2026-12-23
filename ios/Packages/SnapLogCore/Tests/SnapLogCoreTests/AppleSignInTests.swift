@@ -78,11 +78,16 @@ private func failure(_ status: Int, _ body: String) -> APIError {
 // ---- the bodies
 
 @Test func theBodiesAreSpelledAsTheServerSpellsThem() throws {
-    #expect(try json(AppleSignInBody(identityToken: "fake:pat:abc", nonce: "n.1", name: "Pat")) ==
+    #expect(try json(AppleSignInBody(identityToken: "fake:pat:abc", nonce: "n.1", name: "Pat", authorizationCode: nil)) ==
         #"{"identity_token":"fake:pat:abc","name":"Pat","nonce":"n.1"}"#)
     // No name: left out, not null.
-    #expect(try json(AppleSignInBody(identityToken: "t", nonce: "n", name: nil)) == #"{"identity_token":"t","nonce":"n"}"#)
-    #expect(try json(AppleDeleteBody(identityToken: "t", nonce: "n")) == #"{"identity_token":"t","nonce":"n"}"#)
+    #expect(try json(AppleSignInBody(identityToken: "t", nonce: "n", name: nil, authorizationCode: nil)) == #"{"identity_token":"t","nonce":"n"}"#)
+    #expect(try json(AppleDeleteBody(identityToken: "t", nonce: "n", authorizationCode: nil)) == #"{"identity_token":"t","nonce":"n"}"#)
+    // The code Apple gave, for the server to tell Apple when the account is deleted.
+    #expect(try json(AppleSignInBody(identityToken: "t", nonce: "n", name: nil, authorizationCode: "c.1")) ==
+        #"{"authorization_code":"c.1","identity_token":"t","nonce":"n"}"#)
+    #expect(try json(AppleDeleteBody(identityToken: "t", nonce: "n", authorizationCode: "c.1")) ==
+        #"{"authorization_code":"c.1","identity_token":"t","nonce":"n"}"#)
     #expect(try json(PasswordBody(password: "correct horse")) == #"{"password":"correct horse"}"#)
 }
 
@@ -167,6 +172,16 @@ private func failure(_ status: Int, _ body: String) -> APIError {
     #expect(AccountDeletion.way(for: try decode(UserAnswer.self, admin).user) == .admin)
     let googleOnly = ServerAnswers.meAppleOnly.replacingOccurrences(of: #""google":null,"apple":{"email":"pat@privaterelay.example"}"#, with: #""google":{"email":"pat@gmail.example"},"apple":null"#)
     #expect(AccountDeletion.way(for: try decode(UserAnswer.self, googleOnly).user) == .google)
+}
+
+@Test func anAccountTheAppCannotAskAboutIsOfferedEveryWay() throws {
+    // "Update the app" after a launch: GET /api/me was refused as too old.
+    #expect(AccountDeletion.ways(for: nil) == [.password, .apple, .google])
+    #expect(AccountDeletion.ways(for: nil).map(AccountDeletion.choice) ==
+        ["Delete with my password…", "Delete with Apple…", "Delete with Google…"])
+    // Known: the one way the server takes.
+    #expect(AccountDeletion.ways(for: try decode(UserAnswer.self, ServerAnswers.meAppleOnly).user) == [.apple])
+    #expect(AccountDeletion.ways(for: try decode(UserAnswer.self, ServerAnswers.me).user) == [.password])
 }
 
 @Test func eachDeletionRefusalLeadsWhereItShould() {

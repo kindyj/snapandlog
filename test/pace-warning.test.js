@@ -60,7 +60,7 @@ test("a pace worked out from a date is not held to 1%", () => {
 
 test("a pace above 1% takes a bigger deficit, and the calorie floor still holds", () => {
   const user = {
-    sex: "male", birth_date: "1979-04-15", height_in: 66, activity: 1.55, goal_weight_lb: null,
+    sex: "male", birth_year: 1979, height_in: 66, activity: 1.55, goal_weight_lb: null,
     plan_start_day: "2026-09-01", pace_pct: 1,
   };
   const weights = [{ day: "2026-09-01", weight_lb: 236.4 }];
@@ -80,7 +80,7 @@ test("a pace sent as a number is still held to 1%; only a pace worked out from a
     name: "Ann", password: "longenough", familyCode: "pancakes", adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version,
   });
   assert.equal((await ann("PUT", "/api/weights/2026-09-01", { weight_lb: 300 })).status, 200);
-  const plan = { sex: "male", birth_date: "1979-04-15", height_in: 66, activity: 1.55, goal_weight_lb: null, start_day: "2026-09-01" };
+  const plan = { sex: "male", birth_year: 1979, height_in: 66, activity: 1.55, goal_weight_lb: null, start_day: "2026-09-01" };
 
   const over = await ann("PUT", "/api/plan", { ...plan, pace_pct: 1.01 });
   assert.equal(over.status, 400, "a pace just above 1 sent as a number is refused");

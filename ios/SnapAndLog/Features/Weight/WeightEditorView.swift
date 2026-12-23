@@ -39,6 +39,7 @@ struct RoadEditorView: View {
     /// The date form's calendar is open.
     @Binding var pickingDay: Bool
     var focus: FocusState<WeightField?>.Binding
+    let held: Held<WeightField>?
     /// A save or a remove is out: Change and Remove wait for it.
     let sending: Bool
     let actions: RoadEditorActions
@@ -72,7 +73,7 @@ struct RoadEditorView: View {
             if let current = dateForm {
                 SpecialDateFormView(
                     form: openForm($dateForm, last: current), dates: answer.specialDates, today: today,
-                    pickingDay: $pickingDay, focus: focus, save: actions.saveDate, cancel: { dateForm = nil }
+                    pickingDay: $pickingDay, focus: focus, held: held, save: actions.saveDate, cancel: { dateForm = nil }
                 )
             } else {
                 WideButton(RoadEditor.addDate) { dateForm = SpecialDateForm() }
@@ -123,7 +124,7 @@ struct RoadEditorView: View {
     private func sizePart(_ kind: SizeKind, _ form: Binding<SizeForm?>) -> some View {
         if let current = form.wrappedValue {
             SizeFormView(
-                form: openForm(form, last: current), focus: focus, save: { actions.saveSize(kind) },
+                form: openForm(form, last: current), focus: focus, held: held, save: { actions.saveSize(kind) },
                 cancel: { form.wrappedValue = nil }
             )
         } else if let shown = kind.shown(in: answer) {
@@ -257,6 +258,7 @@ private struct SpecialDateFormView: View {
     let today: String
     @Binding var pickingDay: Bool
     var focus: FocusState<WeightField?>.Binding
+    let held: Held<WeightField>?
     let save: () -> Void
     let cancel: () -> Void
 
@@ -281,11 +283,12 @@ private struct SpecialDateFormView: View {
                 }
             }
             LabelledField(label: SpecialDateForm.nameLabel) {
-                TextField(SpecialDateForm.namePlaceholder, text: name)
+                TextField(SpecialDateForm.nameLabel, text: name, prompt: Theme.placeholder(SpecialDateForm.namePlaceholder))
                     .focused(focus, equals: .dateName)
                     .accessibilityLabel(SpecialDateForm.nameLabel)
                     .accessibilityIdentifier("date-name")
             }
+            HeldLine(held, at: .dateName)
             LabelledField(label: SpecialDateForm.dayLabel) {
                 dayButton
             }
@@ -401,6 +404,7 @@ private struct HolidayButton: View {
 private struct SizeFormView: View {
     @Binding var form: SizeForm
     var focus: FocusState<WeightField?>.Binding
+    let held: Held<WeightField>?
     let save: () -> Void
     let cancel: () -> Void
     @Environment(\.dynamicTypeSize) var typeSize
@@ -435,6 +439,8 @@ private struct SizeFormView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
+            HeldLine(held, at: .size(kind))
+            HeldLine(held, at: .sizeWeight(kind))
             if let error = form.error {
                 ErrorLine(error)
             }

@@ -15,4 +15,11 @@ extension APIClient {
         let request = try APIRequest.post(BarcodeKeep.path(barcode), json: BarcodeKeep(offer: offer))
         return try await send(request, as: BarcodeKept.self).product
     }
+
+    /// POST /api/foods/barcode/:code/report (`labelReport`): another person's label, reported to the people who
+    /// run the app. Refused 404 when others are no longer shown it, 429 past the reports an account may make,
+    /// 507 with the storage full.
+    func reportLabel(_ report: LabelReport) async throws {
+        try await send(.post(report.path, json: report))
+    }
 }

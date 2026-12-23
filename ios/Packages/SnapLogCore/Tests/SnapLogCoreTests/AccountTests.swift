@@ -42,7 +42,7 @@ private func decode<T: Decodable>(_ type: T.Type, _ text: String) throws -> T {
 @Test func aNewAccountHasNoneOfThePlansFields() throws {
     let user = try decode(UserAnswer.self, ServerAnswers.me).user
     #expect(user.sex == nil)
-    #expect(user.birthDate == nil)
+    #expect(user.birthYear == nil)
     #expect(user.heightIn == nil)
     #expect(user.activity == nil)
     #expect(user.pacePct == nil)
@@ -59,7 +59,7 @@ private func decode<T: Decodable>(_ type: T.Type, _ text: String) throws -> T {
 @Test func everyFieldOfAUserIsRead() throws {
     let user = try decode(UserAnswer.self, ServerAnswers.meEveryFieldWithASeat).user
     #expect(user.sex == "female")
-    #expect(user.birthDate == "1990-05-01")
+    #expect(user.birthYear == 1990)
     #expect(user.heightIn == 65.5)
     #expect(user.activity == 1.375)
     #expect(user.pacePct == 0.5)

@@ -1,5 +1,5 @@
 {
   "status": 200,
   "headers": { "Cache-Control": "no-store" },
-  "body": {"google":false,"mail":true,"signup":"open","consent":{"version":"2026-12-06","text":"I agree (cut short)"}}
+  "body": {"google":false,"google_app":false,"apple":false,"mail":true,"signup":"open","consent":{"version":"2026-12-06","text":"I agree (cut short)"}}
 }

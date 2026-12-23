@@ -16,8 +16,22 @@ export function dayNumber(day) {
   return Math.round(Date.UTC(y, m - 1, d) / 86_400_000);
 }
 
-export function ageOn(birthDate, day) {
-  return (dayNumber(day) - dayNumber(birthDate)) / 365.25;
+/**
+ * The age, in years, to work a day's calories out with. Only the year of birth is kept, so the birthday
+ * is taken as 2 July, the middle of the year: at most 183 days from the real one, which is under 5 kcal
+ * a day either way before the goal is rounded to 100.
+ */
+export function ageOn(birthYear, day) {
+  return (dayNumber(day) - dayNumber(`${birthYear}-07-02`)) / 365.25;
+}
+
+/**
+ * Whether someone born in that year can be 18 or more, and under 120, on a day. The year alone cannot
+ * say whether this year's birthday has passed, so only an age the year rules out is refused.
+ */
+export function adultOn(birthYear, day) {
+  const turns = Number(day.slice(0, 4)) - birthYear;
+  return turns >= ADULT_AGE && turns <= 120;
 }
 
 /**
@@ -48,7 +62,7 @@ export function tdee(user, weightLb, day) {
   const resting =
     10 * weightLb * LB_TO_KG +
     6.25 * user.height_in * IN_TO_CM -
-    5 * ageOn(user.birth_date, day) +
+    5 * ageOn(user.birth_year, day) +
     (user.sex === "female" ? -161 : 5);
   return resting * user.activity;
 }

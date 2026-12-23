@@ -23,7 +23,8 @@ import SwiftUI
 /// - "Photograph the label", beside "Type the serving size" for a product with a barcode, opens the label
 ///   screen for it over this one (`LabelSheet`). Back there leaves this screen as it was; saved, the screen
 ///   starts again on the person's own numbers at one serving, as the page's `showProduct` starts it, and
-///   the amount typed before is not kept.
+///   the amount typed before is not kept. "Go to Settings" there closes it, then selects Settings; this
+///   screen is as it was, the amount typed included, when Today is selected again.
 /// - A food from a label with no barcode has "Check the numbers again" under the card instead of "These
 ///   numbers are wrong": back to the label's form, as it was (`onCheckAgain`).
 struct ProductAmountView: View {
@@ -47,6 +48,7 @@ struct ProductAmountView: View {
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.goToSettings) private var goToSettings
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var bigSize: CGFloat = 52
     /// The product as the server last gave it: from the lookup, with the AI's guess, or saved by "Fix the
@@ -57,6 +59,8 @@ struct ProductAmountView: View {
     @State private var asking: Bool
     @State private var askedForGuess = false
     @State private var sheet: Sheet?
+    /// "Go to Settings" was pressed in the sheet: Settings is selected once the sheet has closed.
+    @State private var settingsAsked = false
     @State private var amount: Serving.Amount
     /// The field's text as typed. `amount.amount` is the same with a lone comma read as the point.
     @State private var shown: String
@@ -81,7 +85,7 @@ struct ProductAmountView: View {
     }
 
     var body: some View {
-        ProductCard(product: product)
+        ProductCard(product: product, busy: $busy)
         Card {
             amountRow
             let unitNote = Serving.unitNote(product, amount.mode)
@@ -124,7 +128,7 @@ struct ProductAmountView: View {
                 selection = TextSelection(range: shown.startIndex..<shown.endIndex)
             }
         }
-        .sheet(item: $sheet) { which in
+        .sheet(item: $sheet, onDismiss: sheetClosed) { which in
             // Both are for a product with a barcode: a food from a label with none never offers them.
             if let barcode = product.barcode {
                 switch which {
@@ -132,14 +136,23 @@ struct ProductAmountView: View {
                     ProductEditView(product: product, barcode: barcode) { before, saved in
                         took(saved, before: before)
                     }
+                    .behindConsent("Close without saving") { sheet = nil }
                     .environment(model)
                 case .label:
                     LabelSheet(barcode: barcode) { saved in restart(saved) }
+                        .behindConsent("Close without saving") { sheet = nil }
                         .environment(model)
+                        .environment(\.goToSettings, {
+                            settingsAsked = true
+                            sheet = nil
+                        })
                 }
             }
         }
         .task { await askForGuess() }
+        .onChange(of: model.needsConsent) { _, asks in
+            if !asks { Task { await askForGuess() } }
+        }
         if product.barcode != nil {
             Button(ProductAmount.theseNumbersAreWrong) { openEdit() }
                 .foregroundStyle(Theme.brand)
@@ -259,6 +272,13 @@ struct ProductAmountView: View {
         sheet = .label
     }
 
+    /// A tab selected under a sheet is shown behind it, so Settings waits until the sheet has gone.
+    private func sheetClosed() {
+        guard settingsAsked else { return }
+        settingsAsked = false
+        goToSettings()
+    }
+
     /// The label saved: the screen starts again on the person's own numbers (`showProduct`), at one serving,
     /// with the amount typed before not kept. Their own numbers never have the AI asked for a serving.
     private func restart(_ saved: Product) {
@@ -279,9 +299,11 @@ struct ProductAmountView: View {
 
     /// The AI's guess at a serving (`askServingGuess`), asked once, as the screen opens, for a product
     /// `Serving.asksForGuess` names. Its answer is taken only while this screen is open; no guess, a
-    /// refusal or a failure leaves it as it was, saying nothing, as the page does.
+    /// refusal or a failure leaves it as it was, saying nothing, as the page does. Opened behind "Before you go
+    /// on" (the product was being looked up when it came up), the screen waits: it is an AI use, and asked for
+    /// once the person agrees.
     private func askForGuess() async {
-        guard !askedForGuess else { return }
+        guard !askedForGuess, !model.needsConsent else { return }
         askedForGuess = true
         guard asking, let barcode = product.barcode else { return }
         let answer = try? await model.api.askServingGuess(barcode)

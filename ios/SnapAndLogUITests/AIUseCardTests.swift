@@ -32,8 +32,7 @@ final class AIUseCardTests: ScreenshotTestCase {
         let note = app.staticTexts["ai-use-note"]
         reach(note, app)
         showTheCardsTitle(app)
-        pause(1)
-        snap("settings-ai-use-seat")
+        snap("settings-ai-use-seat", after: 1)
         XCTAssertTrue(app.staticTexts["AI estimates this month"].exists)
         XCTAssertEqual(estimates.label, "3 estimates, about $0.05 ($0.018 each on average)")
         XCTAssertTrue(app.staticTexts["AI uses today"].exists, "the seat's heading is not shown")
@@ -79,11 +78,14 @@ final class AIUseCardTests: ScreenshotTestCase {
     // MARK: Helpers
 
     /// Drags the page down a little at a time, slowly, until the card's title is clear of the strip over the
-    /// clock, so the picture shows the whole card: `reach` can leave its first lines under the strip.
+    /// clock, so a picture shows the whole card: `reach` can leave its first lines under the strip. Only for
+    /// pictures, so only in a run that asked for them.
     @MainActor
     private func showTheCardsTitle(_ app: XCUIApplication) {
+        guard Self.picturesAsked else { return }
         let title = app.staticTexts["AI estimates this month"]
-        for _ in 0..<4 where title.frame.minY < 70 {
+        for _ in 0..<4 {
+            if title.frame.minY >= 70 { break }
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(
                 forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
                 withVelocity: .slow, thenHoldForDuration: 0.2

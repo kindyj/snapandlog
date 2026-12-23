@@ -47,7 +47,7 @@ async function person(name) {
   return c;
 }
 const plan = (goal_weight_lb) => ({
-  sex: "male", birth_date: "1980-01-01", height_in: 70, activity: 1.4, pace_pct: 0.5, start_day: "2026-12-01", goal_weight_lb,
+  sex: "male", birth_year: 1980, height_in: 70, activity: 1.4, pace_pct: 0.5, start_day: "2026-12-01", goal_weight_lb,
 });
 const DAY = "/api/days/2026-12-01";
 const stored = (name) => db.prepare("SELECT protein_goal_g AS g FROM users WHERE name = ?").get(name).g;

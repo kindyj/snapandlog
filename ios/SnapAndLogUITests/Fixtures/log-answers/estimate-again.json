@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"estimate":{"is_food":true,"title":"Grilled trout, rice and green beans","items":[{"name":"Grilled trout fillet","portion":"4 oz","grams":113,"calories":190,"protein_g":26,"carbs_g":0,"fat_g":8.7},{"name":"White rice","portion":"3/4 cup","grams":127,"calories":165,"protein_g":3.4,"carbs_g":36,"fat_g":0.4},{"name":"Green beans","portion":"1 cup","grams":100,"calories":35,"protein_g":1.9,"carbs_g":7.9,"fat_g":0.3}],"confidence":"high","notes":"Read again as trout with green beans, split to add up to about 340 g."}}
+}

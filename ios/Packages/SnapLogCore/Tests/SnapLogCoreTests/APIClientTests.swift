@@ -592,7 +592,7 @@ private func sentBody(_ request: URLRequest) -> String? {
     let store = MemoryTokenStore()
     let api = await client(server, store)
 
-    let result = try await api.signInWithApple(AppleSignInBody(identityToken: "fake:pat:\(ServerAnswers.appleNonceClaim)", nonce: "n.1", name: nil))
+    let result = try await api.signInWithApple(AppleSignInBody(identityToken: "fake:pat:\(ServerAnswers.appleNonceClaim)", nonce: "n.1", name: nil, authorizationCode: nil))
     guard case .signedIn(let user) = result else {
         Issue.record("not signed in: \(result)")
         return
@@ -614,7 +614,7 @@ private func sentBody(_ request: URLRequest) -> String? {
     let store = MemoryTokenStore()
     let api = await client(server, store)
 
-    let result = try await api.signInWithApple(AppleSignInBody(identityToken: "t", nonce: "n", name: "Pat"))
+    let result = try await api.signInWithApple(AppleSignInBody(identityToken: "t", nonce: "n", name: "Pat", authorizationCode: nil))
     #expect(result == .needsSignUp(AppleSignUpPending(
         signupToken: "AvClkjiyuJj19i1BPuqD371Tw65oGB22eaWLvYLjb-o", email: "pat@privaterelay.example", name: "Pat", expiresIn: 900
     )))
@@ -631,7 +631,7 @@ private func sentBody(_ request: URLRequest) -> String? {
     let api = await client(server, store, events: events)
 
     let error = await #expect(throws: APIError.self) {
-        try await api.signInWithApple(AppleSignInBody(identityToken: "t", nonce: "n", name: nil))
+        try await api.signInWithApple(AppleSignInBody(identityToken: "t", nonce: "n", name: nil, authorizationCode: nil))
     }
     #expect(error?.kind == .appleFailed)
     #expect(store.saves == 0)
@@ -851,7 +851,7 @@ private func sentBody(_ request: URLRequest) -> String? {
     let events = Events()
     let api = await client(server, store, events: events)
 
-    try await api.deleteAccount(.post("/api/me/delete/apple", json: AppleDeleteBody(identityToken: "t", nonce: "n")))
+    try await api.deleteAccount(.post("/api/me/delete/apple", json: AppleDeleteBody(identityToken: "t", nonce: "n", authorizationCode: nil)))
     #expect(await !api.isSignedIn)
     #expect(store.token == nil)
     #expect(await events.seen.isEmpty)
@@ -862,6 +862,16 @@ private func sentBody(_ request: URLRequest) -> String? {
     #expect(sent.map { $0.url?.path } == ["/api/me/delete/apple", "/api/config"])
     #expect(sent.map(bearer) == ["Bearer \(ServerAnswers.token)", nil])
     #expect(sentBody(sent[0]) == #"{"identity_token":"t","nonce":"n"}"#)
+}
+
+@Test func aDeletionSaysWhetherThePersonMustTakeTheAppOffTheirAppleAccount() async throws {
+    for (body, byHand) in [(ServerAnswers.deletedByHand, true), (ServerAnswers.deleted, false), ("not JSON", false)] {
+        let store = MemoryTokenStore(ServerAnswers.token)
+        let api = await client(FakeServer([.status(200, body)]), store, events: Events())
+        let deleted = try await api.deleteAccount(.delete("/api/me", json: PasswordBody(password: "longenough")))
+        #expect(deleted.appleByHand == byHand)
+        #expect(store.token == nil)
+    }
 }
 
 @Test func aRefusedDeletionEndsNothingUnlessTheSessionIsOver() async throws {
@@ -875,7 +885,7 @@ private func sentBody(_ request: URLRequest) -> String? {
     let store = MemoryTokenStore(ServerAnswers.token)
     let events = Events()
     let api = await client(server, store, events: events)
-    let apple = try APIRequest.post("/api/me/delete/apple", json: AppleDeleteBody(identityToken: "t", nonce: "n"))
+    let apple = try APIRequest.post("/api/me/delete/apple", json: AppleDeleteBody(identityToken: "t", nonce: "n", authorizationCode: nil))
 
     for kind in [APIError.Kind.appleFailed, .refused, .wrongPassword, .conflict] {
         let error = await #expect(throws: APIError.self) { try await api.deleteAccount(apple) }

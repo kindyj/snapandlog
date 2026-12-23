@@ -276,7 +276,13 @@ export function createExporter({
       )],
       ["products", paged(
         `SELECT id AS _k, barcode, name, brand, kcal_100g, protein_100g, carbs_100g, fat_100g, serving_g, serving_text,
-                unit, source, origin, created_at FROM products WHERE user_id = ? AND id > ? ORDER BY id LIMIT ?`,
+                unit, source, origin, created_at, unshared_at FROM products WHERE user_id = ? AND id > ? ORDER BY id LIMIT ?`,
+        userId, 0,
+      )],
+      // The labels of other people this person has reported. Only the barcode names one: the rest is the other person's.
+      ["label_reports", paged(
+        `SELECT r.id AS _k, p.barcode, r.created_at FROM label_reports r JOIN products p ON p.id = r.product_id
+          WHERE r.user_id = ? AND r.id > ? ORDER BY r.id LIMIT ?`,
         userId, 0,
       )],
       // The AI's guesses at serving sizes (issue #213); a row with no serving_g is a question it could not answer.
@@ -332,7 +338,7 @@ export function createExporter({
     // whether they have a password.
     const u = readsBig(
       db.prepare(
-        `SELECT id, name, role, created_at, calorie_goal, sex, birth_date, height_in, activity, pace_pct,
+        `SELECT id, name, role, created_at, calorie_goal, sex, birth_year, height_in, activity, pace_pct,
                 goal_weight_lb, protein_goal_g, goal_day, plan_start_day, waist_in, waist_weight_lb, shirt_size, shirt_weight_lb, signup_tag,
                 email, email_verified_at, open_signup, last_saved_at, (pass_hash != '') AS has_password
            FROM users WHERE id = ?`,

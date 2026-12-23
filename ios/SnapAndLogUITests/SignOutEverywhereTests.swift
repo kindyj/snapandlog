@@ -28,8 +28,7 @@ final class SignOutEverywhereTests: ScreenshotTestCase {
         app.tabBars.buttons["Settings"].tap()
         let everywhere = app.buttons["Sign out everywhere"]
         reach(everywhere, app)
-        pause(1)
-        snap("settings-sign-out-everywhere")
+        snap("settings-sign-out-everywhere", after: 1)
         XCTAssertTrue(app.staticTexts["Signed in somewhere else?"].exists)
         XCTAssertTrue(
             app.staticTexts["Signs this account out of every phone and browser, this one too. For a lost phone, or a sign-in left on someone else's computer."].exists,
@@ -50,10 +49,10 @@ final class SignOutEverywhereTests: ScreenshotTestCase {
         reach(everywhere, app)
         everywhere.tap()
         let signIn = app.buttons["Sign in"].waitForExistence(timeout: 15)
-        pause(1)
-        snap("sign-out-everywhere-done")
+        snap("sign-out-everywhere-done", after: 1)
         XCTAssertTrue(signIn, "the sign-in screen did not show")
-        XCTAssertFalse(app.tabBars.firstMatch.exists, "still signed in")
+        XCTAssertTrue(waitFor { !app.tabBars.firstMatch.exists }, "still signed in")
+        XCTAssertNotNil(server.waitForRequest("GET", "/api/config"), "the sign-in screen did not ask for the config")
 
         XCTAssertEqual(sent(server), [
             "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200",

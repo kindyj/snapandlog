@@ -52,8 +52,9 @@ export function emailAddress(value) {
   if (v.length > 254 || v.indexOf("@") > 64 || !EMAIL.test(v)) return null;
   return v.toLowerCase();
 }
-// A birth date is the one day that can fall before 2000; the plan refuses an age of 120 or more.
-const BirthDate = calendarDay(1900);
+// A special date that repeats every year may be a birthday with its real year: the one day that can fall
+// before 2000.
+const YearlyDay = calendarDay(1900);
 // Sign-up has refused longer names and passwords from the start, so no account has one.
 const NAME_MAX = 30;
 const PASSWORD_MAX = 200;
@@ -234,6 +235,6 @@ function strictContext(values) {
 }
 
 export {
-  BirthDate, Credentials, DISK_FULL, Day, HttpError, ImageDataUrl, LooseDay, MAX_IMAGE_BASE64, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES,
+  Credentials, DISK_FULL, Day, HttpError, ImageDataUrl, LooseDay, MAX_IMAGE_BASE64, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES, YearlyDay,
   appVersion, bytesMatchType, many, parse, passwordTooLong, strictContext, textSent, versionBefore,
 };

@@ -35,6 +35,8 @@ public struct UseUpDraft: Equatable, Sendable {
         public let notes: String
         /// The credit a food database's licence asks for.
         public let credit: [ProductInfo.CreditPart]?
+        /// The product scanned, for "Report these numbers" on another person's label; nil for any other food.
+        public var product: Product? = nil
 
         public enum Foods: Equatable, Sendable {
             case one(UseUp.One)
@@ -188,6 +190,17 @@ public struct UseUpDraft: Equatable, Sendable {
         case caloriesToUse, food, name, kcal, grams
     }
 
+    /// What is said when `lookUp` or `add` answers `.missing(field)`.
+    public static func words(missing field: Field) -> String {
+        switch field {
+        case .caloriesToUse: MissingField.caloriesToUse
+        case .food: MissingField.food
+        case .name: MissingField.name
+        case .kcal: MissingField.calories
+        case .grams: MissingField.grams
+        }
+    }
+
     /// What "Look it up with AI" does: the page's form, whose two fields are `required`.
     public enum LookUp: Equatable, Sendable {
         case missing(Field)
@@ -205,11 +218,13 @@ public struct UseUpDraft: Equatable, Sendable {
         return food.isEmpty ? .missing(.food) : .send(food)
     }
 
-    /// What Add does. The page greys it out while there is nothing of 1 g or more to save; the app puts the
-    /// cursor in the field to fill.
+    /// What Add does. The page greys it out while there is nothing of 1 g or more to save; the app says
+    /// what is missing or wrong, with the cursor in that field.
     public enum Add: Equatable, Sendable {
         case send(MealBody)
         case missing(Field)
+        /// Not added, for what is typed at this field: the sentence says what is wrong with it.
+        case refused(String, Field)
         /// The foods have no calories to count, which the screen already says.
         case nothing
     }
@@ -221,12 +236,12 @@ public struct UseUpDraft: Equatable, Sendable {
         case nil:
             return .nothing
         case .one(let one)?:
-            guard one.canAdd(kcalToUse: kcal) else { return .missing(missing(one)) }
+            guard one.canAdd(kcalToUse: kcal) else { return shortOf(one) }
             title = one.title
             items = one.items(kcalToUse: kcal)
         case .several(let several)?:
             let shown = several.shown(kcalToUse: kcal)
-            guard shown.canAdd else { return shown.noCalories ? .nothing : .missing(.caloriesToUse) }
+            guard shown.canAdd else { return shown.noCalories ? .nothing : tooFew }
             title = JS.trim(several.title)
             items = several.items(kcalToUse: kcal)
         }
@@ -236,13 +251,25 @@ public struct UseUpDraft: Equatable, Sendable {
         ))
     }
 
-    /// The field of one food to fill first, from the top of its card, else the calories to use.
-    private func missing(_ one: UseUp.One) -> Field {
-        if JS.trim(one.name).isEmpty { return .name }
-        if !(Numbers.num(Numbers.withPoint(one.kcal)) > 0) { return .kcal }
-        if !(Numbers.num(Numbers.withPoint(one.grams)) > 0) { return .grams }
-        return .caloriesToUse
+    /// Why one food is not added: the first field to see to, from the top of its card, else the calories to
+    /// use. Empty is missing; a 0 typed there is not.
+    private func shortOf(_ one: UseUp.One) -> Add {
+        if JS.trim(one.name).isEmpty { return .missing(.name) }
+        if JS.trim(one.kcal).isEmpty { return .missing(.kcal) }
+        if !(Numbers.num(Numbers.withPoint(one.kcal)) > 0) { return .refused(Self.noCaloriesInIt, .kcal) }
+        if JS.trim(one.grams).isEmpty { return .missing(.grams) }
+        if !(Numbers.num(Numbers.withPoint(one.grams)) > 0) { return .refused(Self.noGrams, .grams) }
+        return tooFew
     }
+
+    /// Nothing typed to use, or too little of it for 1 g of food.
+    private var tooFew: Add {
+        JS.trim(kcal).isEmpty ? .missing(.caloriesToUse) : .refused(Self.tooFewCalories, .caloriesToUse)
+    }
+
+    public static let noCaloriesInIt = "This food has no calories to count."
+    public static let noGrams = "The grams must be more than 0."
+    public static let tooFewCalories = "That is too few calories to use: it comes to less than 1 g."
 
     // MARK: The words
 
@@ -316,5 +343,6 @@ extension UseUpDraft.Found {
         if serving?.guess == true { lines.append("The serving size is the AI's guess, not what is printed.") }
         notes = lines.joined(separator: " ")
         credit = ProductInfo.credit(p)
+        product = p
     }
 }

@@ -1,12 +1,13 @@
 // The privacy policy, the consumer health data privacy policy and the terms of use (issue #141):
 // the pages the site serves are made from the Markdown in docs/legal/ by scripts/legal-pages.mjs,
 // served at /privacy, /health-data and /terms under a policy that allows nothing inline, and linked
-// from every screen that collects personal information and from Settings.
+// from every screen that collects personal information and from Settings. The support page at /support
+// is made from docs/support.md by the same script, and served and linked the same way.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { LEGAL_PAGES, inline, legalPage, markdownToHtml, placeholdersIn } from "../scripts/legal-pages.mjs";
+import { LEGAL_PAGES, SITE_PAGES, inline, markdownToHtml, placeholdersIn, sitePage } from "../scripts/legal-pages.mjs";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
@@ -14,10 +15,10 @@ import { openDb } from "../server/db.js";
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 test("each page is exactly what the script makes from its Markdown", () => {
-  for (const entry of LEGAL_PAGES) {
+  for (const entry of SITE_PAGES) {
     assert.equal(
       read(entry.page),
-      legalPage(entry, read(entry.source)),
+      sitePage(entry, read(entry.source)),
       `${entry.page} is not what scripts/legal-pages.mjs makes from ${entry.source}: run node scripts/legal-pages.mjs and commit both`,
     );
   }
@@ -27,7 +28,7 @@ test("each page is exactly what the script makes from its Markdown", () => {
 // governing law and what happens to an account found to belong to someone under 18.
 test("no placeholder is left in the texts or the pages, so none can be deployed with a hole in it", () => {
   const holes = [];
-  for (const entry of LEGAL_PAGES) {
+  for (const entry of SITE_PAGES) {
     for (const file of [entry.source, entry.page]) for (const p of placeholdersIn(read(file))) holes.push(`${file}: ${p}`);
   }
   assert.deepEqual(holes, [], `fill these in, then run node scripts/legal-pages.mjs:\n${holes.join("\n")}`);
@@ -90,16 +91,56 @@ test("Markdown the script does not make stops it, naming the line", () => {
 });
 
 test("each page has its title, no draft banner, and none of what the page's policy blocks", () => {
-  for (const entry of LEGAL_PAGES) {
+  for (const entry of SITE_PAGES) {
     const md = read(entry.source);
     assert.doesNotMatch(md, /Draft for Josh|Not in effect|not published/i, entry.source);
-    assert.match(md, /^Effective date: /m, `${entry.source} says when it took effect`);
+    if (LEGAL_PAGES.includes(entry)) assert.match(md, /^Effective date: /m, `${entry.source} says when it took effect`);
     const html = read(entry.page);
     assert.match(html, new RegExp(`<title>${entry.title} - Snap and Log</title>`));
     assert.doesNotMatch(html, /<script|<style|\sstyle=|\son[a-z]+=/i, entry.page);
-    // Each page links to the other two.
-    for (const other of LEGAL_PAGES) if (other !== entry) assert.ok(html.includes(`<a href="${other.path}">`), `${entry.page} links to ${other.path}`);
+    // Each page links to the others.
+    for (const other of SITE_PAGES) if (other !== entry) assert.ok(html.includes(`<a href="${other.path}">`), `${entry.page} links to ${other.path}`);
   }
+});
+
+test("the support page gives the address to write to, and names only what the website has", () => {
+  const html = read("public/support.html");
+  assert.ok(html.includes('<a href="mailto:support@snapandlog.com">support@snapandlog.com</a>'));
+  assert.ok(!html.includes("privacy@snapandlog.com"), "a request about data goes by way of the privacy policy");
+  const named = [...read("docs/support.md").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(named, ["Forgot password?", "Email address", "Download my data", "Download my photos", "Delete my account"]);
+  // Each where a person sees it: the same words are also in comments and other labels.
+  const page = read("public/app.js");
+  const shown = {
+    "Forgot password?": /h\(\s*"button",\s*\{ class: "link", type: "button", onclick: \(\) => \{ state\.authMode = "forgot";[^}]*\} \},\s*"Forgot password\?",\s*\)/,
+    "Email address": /h\("strong", \{\}, "Email address"\)/,
+    "Download my data": /startDownload\("\/api\/export", "data"\) \}, "Download my data"\)/,
+    "Download my photos": /startDownload\("\/api\/export\/photos", "photos"\) \}, "Download my photos"\)/,
+    "Delete my account": /h\("strong", \{\}, "Delete my account"\)/,
+  };
+  // And in the iPhone app.
+  const app = {
+    "Forgot password?": ["ios/SnapAndLog/Features/Auth/SignInView.swift", 'LinkButton("Forgot password?")'],
+    "Email address": ["ios/Packages/SnapLogCore/Sources/SnapLogCore/EmailAddress.swift", 'title = "Email address"'],
+    "Download my data": ["ios/Packages/SnapLogCore/Sources/SnapLogCore/AccountDownload.swift", 'self == .data ? "Download my data" :'],
+    "Download my photos": ["ios/Packages/SnapLogCore/Sources/SnapLogCore/AccountDownload.swift", ': "Download my photos"'],
+    "Delete my account": ["ios/SnapAndLog/Features/Settings/DeleteAccountCard.swift", 'Text("Delete my account")'],
+  };
+  for (const words of named) {
+    assert.match(page, shown[words], `public/app.js shows "${words}"`);
+    const [file, code] = app[words];
+    assert.ok(read(file).includes(code), `${file} shows "${words}"`);
+  }
+});
+
+test("the iPhone app's row of legal links is the website's: the same names, order and pages", () => {
+  const row = (text, link) => [...text.matchAll(link)].map(([, a, b]) => [a, b]);
+  const source = read("public/app.js");
+  const from = source.indexOf("function legalLinks(");
+  const website = row(source.slice(from, source.indexOf("\n}\n", from)), /link\("(\/[^"]+)", "([^"]+)"\)/g);
+  assert.equal(website.length, 4);
+  const app = row(read("ios/SnapAndLog/Shared/LegalLinks.swift"), /\[([^\]]+)\]\(https:\/\/snapandlog\.com(\/[^)]+)\)/g);
+  assert.deepEqual(app.map(([words, path]) => [path, words]), website);
 });
 
 test("the pages are served at their addresses, under a policy for a stylesheet and an icon alone", async () => {
@@ -111,7 +152,7 @@ test("the pages are served at their addresses, under a policy for a stylesheet a
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
-    for (const entry of LEGAL_PAGES) {
+    for (const entry of SITE_PAGES) {
       const res = await fetch(base + entry.path);
       assert.equal(res.status, 200, entry.path);
       assert.match(res.headers.get("content-type"), /^text\/html/, entry.path);
@@ -137,7 +178,7 @@ test("the pages are served at their addresses, under a policy for a stylesheet a
       assert.equal(res.status, 200, file);
       assert.match(res.headers.get("content-type"), type, file);
     }
-    for (const entry of LEGAL_PAGES) {
+    for (const entry of SITE_PAGES) {
       const html = read(entry.page);
       for (const [, href] of html.matchAll(/<link rel="(?:stylesheet|icon)" href="([^"]+)"/g)) {
         assert.ok(["/style.css", "/legal.css", "/icon.svg"].includes(href), `${entry.page} loads only what the test checks: ${href}`);
@@ -149,7 +190,7 @@ test("the pages are served at their addresses, under a policy for a stylesheet a
 });
 
 // The page's screens, cut out of public/app.js as test/open-signup-page.test.js cuts them.
-test("sign-in, both sign-up screens, \"Before you go on\" and Settings link to all three, each on its own", () => {
+test("sign-in, both sign-up screens, \"Before you go on\" and Settings link to all four, each on its own", () => {
   const source = read("public/app.js");
   const cut = (from, to) => {
     const start = source.indexOf(from);
@@ -179,6 +220,7 @@ test("sign-in, both sign-up screens, \"Before you go on\" and Settings link to a
     ["/privacy", "Privacy policy"],
     ["/health-data", "Consumer health data privacy policy"],
     ["/terms", "Terms of use"],
+    ["/support", "Support"],
   ];
   const screens = {
     "sign-in": () => ((state.authMode = "login"), views.viewAuth()),

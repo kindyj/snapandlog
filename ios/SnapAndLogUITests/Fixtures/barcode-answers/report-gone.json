@@ -1,0 +1,5 @@
+{
+  "status": 404,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"These numbers are no longer shown to other people, so there is nothing to report."}
+}

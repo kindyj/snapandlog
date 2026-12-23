@@ -1,0 +1,5 @@
+{
+  "status": 403,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"The AI needs a confirmed email address first. In Settings, add your email address and open the link we send to it. Until then you can log by barcode, by typing the numbers, or by logging a past meal again.","needs_email":true}
+}

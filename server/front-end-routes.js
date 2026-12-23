@@ -1,6 +1,6 @@
 // The front end and the static files: the four versioned files (app.js, style.css and the two
 // vendored barcode files), sent from the bytes read at start; the page; the static pages (the
-// acknowledgements and the three legal pages); express.static for the rest of public/; and the free
+// acknowledgements, the three legal pages and the support page); express.static for the rest of public/; and the free
 // AI program's admin screen (GET /admin.js). They come early in the app's one router stack, before
 // every route under /api, in an order that is pinned exactly, and createApp adds them by calling
 // registerFrontEnd where they were registered before, in server/app.js, just after ctx is built.
@@ -59,11 +59,12 @@ export function registerFrontEnd(app, { csp, current, db, frontEndFromDisk, publ
     res.set("Cache-Control", "no-store").set("Content-Security-Policy", csp).type("html").send(current().page);
   });
   // The static pages: the acknowledgements, and the privacy policy, the consumer health data
-  // privacy policy and the terms of use (#141, made from docs/legal/ by scripts/legal-pages.mjs).
+  // privacy policy and the terms of use (#141), and the support page, which App Store Connect needs
+  // an address for; scripts/legal-pages.mjs makes these four from docs/legal/ and docs/support.md.
   // They need their stylesheets and icon, which the deny-all policy would block, so they get those
   // two directives and nothing else (no script, no WebAssembly, no forms). Each has one address;
-  // any other spelling of it (a trailing slash, an encoded letter, capitals, and for the legal
-  // pages the file's own name) goes to that one, so there is one address to link to, and the
+  // any other spelling of it (a trailing slash, an encoded letter, capitals, and for the four
+  // made pages the file's own name) goes to that one, so there is one address to link to, and the
   // licences page's relative stylesheet loads. None of them falls through to express.static.
   const staticPageCsp = "default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'";
   const STATIC_PAGES = [
@@ -71,6 +72,7 @@ export function registerFrontEnd(app, { csp, current, db, frontEndFromDisk, publ
     { path: "/privacy", file: "privacy.html", spellings: /^\/privacy(\.html)?\/?$/i },
     { path: "/health-data", file: "health-data.html", spellings: /^\/health-data(\.html)?\/?$/i },
     { path: "/terms", file: "terms.html", spellings: /^\/terms(\.html)?\/?$/i },
+    { path: "/support", file: "support.html", spellings: /^\/support(\.html)?\/?$/i },
   ];
   app.use((req, res, next) => {
     if (req.method !== "GET" && req.method !== "HEAD") return next();

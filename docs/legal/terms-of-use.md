@@ -1,6 +1,6 @@
 # Snap and Log terms of use
 
-Effective date: December 19, 2026
+Effective date: December 23, 2026
 
 ## Who you are agreeing with
 
@@ -40,7 +40,7 @@ By making an account or using the app, you agree to these terms. If you do not a
 ## What you put in the app
 
 - What you put in (photos, notes, numbers) stays yours.
-- You give me permission to store it, process it, show it to you, and send it to the services the privacy policy names, to provide the parts of the app you use. You also give me permission to show the numbers from a food label you save for a barcode to other people, as the privacy policy describes, without your name. This permission ends when you delete your account, or when you delete the thing itself where the app lets you, except for the copies the privacy policy lists, which keep it until they expire or are replaced; numbers another person took from a label you saved, which stay in their account; and what Anthropic was sent, which it keeps as the privacy policy says. The app cannot delete a saved food label on its own yet, so it stays shown to others until you delete your account or write to me to remove it.
+- You give me permission to store it, process it, show it to you, and send it to the services the privacy policy names, to provide the parts of the app you use. You also give me permission to show the numbers from a food label you save for a barcode to other people, as the privacy policy describes, without your name. This permission ends when you delete your account, or when you delete the thing itself where the app lets you, except for the copies the privacy policy lists, which keep it until they expire or are replaced; numbers another person took from a label you saved, which stay in their account; and what Anthropic was sent, which it keeps as the privacy policy says. Other people can report the numbers of a label, and I can stop the app showing them to others; they stay in your own account. The app cannot delete a saved food label on its own yet, so otherwise it stays shown to others until you delete your account or write to me to remove it.
 - Only upload what you have the right to upload. Do not upload photos of other people without their permission.
 
 ## Limits on what one account can store

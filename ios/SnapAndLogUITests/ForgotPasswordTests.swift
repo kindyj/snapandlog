@@ -26,25 +26,34 @@ final class ForgotPasswordTests: ScreenshotTestCase {
 
         let email = app.textFields["forgot-email"]
         let opened = email.waitForExistence(timeout: 10)
-        pause(1)
-        snap("forgot-password")
+        snap("forgot-password", after: 1)
         XCTAssertTrue(opened, "Forgot password did not open")
         XCTAssertTrue(app.staticTexts["Forgot password"].exists)
         XCTAssertTrue(app.staticTexts["Type the email address you confirmed on your account, and we will email it a link to choose a new password."].exists)
         // With Apple on, the line under the form names where an account with no password signs in.
         XCTAssertTrue(starting("Only an account with a confirmed email address can be reset this way. An account made with Google or Apple has no password:", app).exists)
 
-        // Nothing typed: nothing sent, the cursor in the field.
+        // Nothing typed: nothing sent, it is said, the cursor in the field.
         ask(app)
+        let noAddress = app.staticTexts["Type your email address."]
+        XCTAssertTrue(noAddress.waitForExistence(timeout: 10), "an empty address was not said")
+        snap("forgot-password-empty", after: 1)
         pause(1)
         XCTAssertTrue(server.requests("POST", "/api/password/forgot").isEmpty, "an empty address was sent")
 
         // Not an address: Safari's words, nothing sent.
         XCTAssertTrue(waitForFocus(email), "the cursor did not go to the address")
-        app.typeText("sam")
+        typeAndWait("sam", into: email)
+        XCTAssertFalse(noAddress.exists, "it is still said of an address that is typed")
         ask(app)
         XCTAssertTrue(app.staticTexts["Enter an email address"].waitForExistence(timeout: 10), "an address that is not one was not held back")
         XCTAssertTrue(server.requests("POST", "/api/password/forgot").isEmpty, "an address that is not one was sent")
+
+        // Emptied: only that it is empty is said, not also what was wrong with the address before.
+        replace(email, with: "", app)
+        ask(app)
+        XCTAssertTrue(noAddress.waitForExistence(timeout: 10), "an empty address was not said again")
+        XCTAssertTrue(app.staticTexts["Enter an email address"].waitForNonExistence(timeout: 5), "the refusal before is still said")
 
         // One Safari lets through and the server does not: its words.
         replace(email, with: "sam@localhost", app)
@@ -109,7 +118,7 @@ final class ForgotPasswordTests: ScreenshotTestCase {
         reach(field, app)
         field.tap()
         let old = (field.value as? String) ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
+        replaceText(in: field, deleting: old.count, with: text)
     }
 
     /// Waits for the `answer`th answer to POST /api/password/forgot, then for these words under the form.

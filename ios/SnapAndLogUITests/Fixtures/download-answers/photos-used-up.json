@@ -1,0 +1,5 @@
+{
+  "status": 429,
+  "headers": { "Retry-After": "14400" },
+  "body": {"error":"You have downloaded your photos 3 times today, which is the most for one day. You can download them again after 00:00 UTC. Your data download is not limited."}
+}

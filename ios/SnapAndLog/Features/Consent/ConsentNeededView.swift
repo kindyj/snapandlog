@@ -7,8 +7,8 @@ import SwiftUI
 /// which sends them to POST /api/me/consent as the website does. An account that signs in only with Apple
 /// cannot sign in on the website, so this is its only way to agree.
 ///
-/// Every tab but Settings waits for it (`SignedInView`). Settings stays open past it, with the way to delete
-/// the account instead.
+/// Every tab but Settings waits for it (`SignedInView`). Settings stays open past it, with the ways to
+/// download the account's data or delete the account instead.
 struct ConsentNeededView: View {
     @Environment(AppModel.self) private var model
     /// Nil until `/api/config` has come.
@@ -44,9 +44,7 @@ struct ConsentNeededView: View {
                         .tint(Theme.brand)
                         .frame(maxWidth: .infinity, minHeight: 46)
                 }
-                // The website's sentence also names downloading the data, which the app's Settings cannot
-                // do yet: put it back when it can.
-                Text("If you do not agree, Settings is where you can delete your account.")
+                Text("If you do not agree, Settings is where you can download everything the app holds about you, or delete your account.")
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)

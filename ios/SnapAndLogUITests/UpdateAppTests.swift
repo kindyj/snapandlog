@@ -82,7 +82,7 @@ final class UpdateAppTests: ScreenshotTestCase {
         let server = try startServer(answers)
         server.answer("GET", "/api/me", try .fixture("too-old.json", scenario: answers))
         server.answer("POST", "/api/me/delete/apple/nonce", try .fixture("delete-nonce.json", scenario: apple))
-        server.answer("POST", "/api/me/delete/apple", try .fixture("deleted.json", scenario: apple))
+        server.answer("POST", "/api/me/delete/apple", try .fixture("deleted-by-hand.json", scenario: apple))
         let app = launchApp(server, token: token, environment: [LaunchSetting.apple: "cancel,pat"])
 
         updateScreen(app)
@@ -104,7 +104,7 @@ final class UpdateAppTests: ScreenshotTestCase {
         XCTAssertFalse(app.staticTexts["Sign in with Apple did not finish. Try again."].exists, "closing the sheet said something")
 
         confirm(delete, app)
-        isDeleted(app)
+        isDeleted(app, saying: goodbyeAppleByHand)
         XCTAssertEqual(sent(server), [
             "GET /api/me 403",
             "POST /api/me/delete/apple/nonce 200",
@@ -222,8 +222,9 @@ final class UpdateAppTests: ScreenshotTestCase {
 
     /// Deleted: said on this screen, which stays up, with nobody signed in.
     @MainActor
-    private func isDeleted(_ app: XCUIApplication) {
-        XCTAssertTrue(app.staticTexts[goodbye].waitForExistence(timeout: 10), "the screen does not say the account was deleted")
+    private func isDeleted(_ app: XCUIApplication, saying words: String? = nil) {
+        let said = app.staticTexts.matching(NSPredicate(format: "label == %@", words ?? goodbye)).firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 10), "the screen does not say the account was deleted")
         XCTAssertTrue(app.staticTexts["Update the app"].exists)
         XCTAssertFalse(app.buttons["Sign out"].exists, "Sign out shows with no one signed in")
         XCTAssertFalse(app.staticTexts[signedOut].exists)

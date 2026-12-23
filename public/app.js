@@ -1383,6 +1383,10 @@ const AUTH_WORDS = {
   toomany: "Too many tries from your network. Wait 15 minutes and try again.",
   // What came of deleting the account by confirming with Google (DELETE_WORDS are said on its card).
   deleted: "Your account was deleted, with everything in it.",
+  // The same, when it had an Apple account linked that the server could not tell Apple about (apple_by_hand).
+  deletedapple:
+    "Your account was deleted, with everything in it. To take Snap and Log off your Apple Account too, open the Settings app " +
+    "on your iPhone, tap your name, then Sign in with Apple, then Snap and Log, then Delete.",
   notdeleted: "Nothing was deleted: this browser is no longer signed in to the account that asked. Sign in and try again from Settings.",
   othersite: "Nothing was deleted, because the request did not come from this site's own page. Open the site at its usual address and try again.",
   wrongaccount: "That is not the Google account linked to this account, so nothing was deleted.",
@@ -5782,15 +5786,16 @@ function deleteAccountCard() {
   const submit = (e) => {
     e.preventDefault();
     run("Deleting your account…", async () => {
+      let answer;
       try {
-        await api("DELETE", "/api/me", { password: password.value });
+        answer = await api("DELETE", "/api/me", { password: password.value });
       } catch (err) {
         if (err.stale || !state.user) throw err; // the session had ended: said on the sign-in screen
         d.error = err.message;
         return;
       }
       forgetAccountData();
-      Object.assign(state, { authMode: "login", goodbye: AUTH_WORDS.deleted });
+      Object.assign(state, { authMode: "login", goodbye: answer.apple_by_hand ? AUTH_WORDS.deletedapple : AUTH_WORDS.deleted });
     });
   };
   return h(
@@ -5931,9 +5936,10 @@ addEventListener("hashchange", () => {
   if (word) history.replaceState(null, "", location.pathname);
   state.config = await api("GET", "/api/config", undefined, { anyAccount: true }).catch(() => state.config);
   // A signed-in person only goes to Google to link an account or to delete one, which they do
-  // from Settings, so whatever came of it is said there. "deleted" is said only on the sign-in
-  // screen: an address carrying it opened while someone is signed in deleted nothing.
-  const said = Object.hasOwn(AUTH_WORDS, word ?? "") && word !== "deleted";
+  // from Settings, so whatever came of it is said there. "deleted" and "deletedapple" are said only on the
+  // sign-in screen: an address carrying one opened while someone is signed in deleted nothing.
+  const deleted = word === "deleted" || word === "deletedapple";
+  const said = Object.hasOwn(AUTH_WORDS, word ?? "") && !deleted;
   const me = api("GET", "/api/me");
   // First to hear, so the start-up's own handling below runs before a waiting sign-in goes on.
   me.then(checked, checked);
@@ -5953,8 +5959,8 @@ addEventListener("hashchange", () => {
   }
   if (state.user && said) {
     state.notice = { text: AUTH_WORDS[word], bad: word !== "linked", del: DELETE_WORDS.includes(word) };
-  } else if (!state.user && word === "deleted") {
-    state.goodbye = AUTH_WORDS.deleted;
+  } else if (!state.user && deleted) {
+    state.goodbye = AUTH_WORDS[word];
   } else if (!state.user && word === "signup") {
     try {
       state.signup = await api("GET", "/api/signup");

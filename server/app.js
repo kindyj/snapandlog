@@ -1192,14 +1192,16 @@ export function createApp({
    * and time alone. After a backup is put back, the deletion is repeated from the record stored
    * beside the backups (issue #258), or from that log line, which is kept 3 days. `appleCode` is
    * the authorization code of the Apple sign-in that confirmed it, when there was one.
+   *
+   * Returns what the page or the app is answered: { ok: true }, with apple_by_hand: true when the
+   * account had an Apple account linked and there is nothing to tell Apple with, so the person is
+   * told how to take the app off their Apple Account themselves (Apple's TN3194).
    */
   function deleteAccount(userId, appleCode) {
     // Read before the rows go. Apple is told after, so nothing Apple does can hold up the deletion.
-    const appleLink = appleTokens
-      ? db.prepare("SELECT subject, refresh_token FROM identities WHERE user_id = ? AND provider = 'apple'").get(userId)
-      : undefined;
-    if (!deleteAccountRows(db, userId)) return; // deleted already
-    if (appleLink) revokeAtApple(userId, appleLink, appleCode); // not awaited; it never rejects
+    const appleLink = db.prepare("SELECT subject, refresh_token FROM identities WHERE user_id = ? AND provider = 'apple'").get(userId);
+    if (!deleteAccountRows(db, userId)) return { ok: true }; // deleted already
+    if (appleLink && appleTokens) revokeAtApple(userId, appleLink, appleCode); // not awaited; it never rejects
     // Its photos in Blob Storage were queued in the same transaction (photo_blobs_gone); they go
     // now, a run at a time (issue #138).
     photoCleaner?.kick();
@@ -1209,7 +1211,11 @@ export function createApp({
     // So was its record (users_deleted), which is stored beside the backups now. A failure leaves
     // it queued, and never undoes the deletion.
     deletionRecords?.kick();
+    const byHand = appleLink && !(appleTokens && (appleLink.refresh_token || isAppleCode(appleCode)));
+    return byHand ? { ok: true, apple_by_hand: true } : { ok: true };
   }
+
+  const isAppleCode = (code) => typeof code === "string" && code !== "";
 
   /**
    * The refresh token Apple gives for a sign-in's authorization code, or null: when the host has set
@@ -1217,7 +1223,7 @@ export function createApp({
    * logged and stops nothing.
    */
   async function appleRefreshToken(code, subject) {
-    if (!appleTokens || typeof code !== "string" || !code) return null;
+    if (!appleTokens || !isAppleCode(code)) return null;
     try {
       return await appleTokens.exchange(code, subject);
     } catch (err) {

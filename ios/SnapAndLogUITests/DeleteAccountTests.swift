@@ -21,7 +21,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         server.answer("POST", "/api/me/delete/apple/nonce", try .fixture("delete-nonce.json", scenario: answers))
         server.answer(
             "POST", "/api/me/delete/apple",
-            try .fixture("delete-wrong-account.json", scenario: answers), try .fixture("deleted.json", scenario: answers)
+            try .fixture("delete-wrong-account.json", scenario: answers), try .fixture("deleted-by-hand.json", scenario: answers)
         )
         server.answer("GET", "/api/config", try .fixture("config-apple.json", scenario: answers))
         let app = launchApp(server, token: token, environment: [LaunchSetting.apple: "cancel,pat"])
@@ -63,10 +63,10 @@ final class DeleteAccountTests: ScreenshotTestCase {
         // Deleted.
         delete.tap()
         app.alerts["Delete your account?"].buttons["Delete"].tap()
-        let goodbye = app.staticTexts["Your account was deleted, with everything in it."].waitForExistence(timeout: 10)
+        let goodbye = app.staticTexts.matching(NSPredicate(format: "label == %@", goodbyeAppleByHand)).firstMatch.waitForExistence(timeout: 10)
         XCTAssertTrue(waitFor { server.requests("GET", "/api/config").count == 1 }, "the sign-in screen did not ask for the config")
         snap("deleted-goodbye", after: 1)
-        XCTAssertTrue(goodbye, "sign-in does not say the account was deleted")
+        XCTAssertTrue(goodbye, "sign-in does not say the account was deleted, and how to take the app off the Apple Account")
         XCTAssertTrue(waitFor { app.buttons["apple-sign-in"].exists }, "the sign-in screen has no Apple button")
 
         XCTAssertEqual(sent(server), [
@@ -159,3 +159,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         XCTAssertNil(server.requests("GET", "/api/config").first?.header("Authorization"), "the token was kept after the deletion")
     }
 }
+
+/// What sign-in, or "Update the app", says after a deletion the server could not tell Apple about
+/// (`AccountDeletion.goodbyeAppleByHand`). Looked for by a predicate: a query by subscript refuses over 128 characters.
+let goodbyeAppleByHand = "Your account was deleted, with everything in it. To take Snap and Log off your Apple Account too, open the Settings app on your iPhone, tap your name, then Sign in with Apple, then Snap and Log, then Delete."

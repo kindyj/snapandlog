@@ -447,7 +447,9 @@ kind("signing out and deleting the account", async (t, same) => {
     same(await phone("POST", `${under}/nonce`), `${provider}-answers/delete-nonce.json`);
     if (provider === "google") same(await phone("POST", under, await proof(phone, provider, "broken", under)), "google-answers/delete-failed.json");
     same(await phone("POST", under, await proof(phone, provider, "other", under)), `${provider}-answers/delete-wrong-account.json`);
-    same(await phone("POST", under, await proof(phone, provider, who, under)), `${provider}-answers/deleted.json`);
+    // No Apple is told here (fakeApple, no key), so the person is told to do it by hand.
+    const gone = provider === "apple" ? "deleted-by-hand" : "deleted";
+    same(await phone("POST", under, await proof(phone, provider, who, under)), `${provider}-answers/${gone}.json`);
   }
   const kim = await env.signUp("Kim");
   same(await kim("POST", "/api/logout"), "update-answers/signed-out.json");

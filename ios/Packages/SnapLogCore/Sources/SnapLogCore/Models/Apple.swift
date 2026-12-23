@@ -150,6 +150,26 @@ public struct AppleDeleteBody: Encodable, Equatable, Sendable {
     }
 }
 
+/// `{ok: true, apple_by_hand?: true}`: what every way of deleting the account answers once it is gone.
+public struct AccountDeleted: Decodable, Equatable, Sendable {
+    /// The account had an Apple account linked and the server had nothing to tell Apple with, so the person
+    /// is told how to take the app off their Apple Account (`AccountDeletion.goodbyeAppleByHand`).
+    public let appleByHand: Bool
+
+    public init(appleByHand: Bool) {
+        self.appleByHand = appleByHand
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case appleByHand = "apple_by_hand"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        appleByHand = try c.decodeIfPresent(Bool.self, forKey: .appleByHand) ?? false
+    }
+}
+
 /// The body of DELETE /api/me, which deletes an account that has a password.
 public struct PasswordBody: Encodable, Equatable, Sendable {
     public let password: String

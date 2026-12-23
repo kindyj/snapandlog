@@ -176,9 +176,9 @@ export function registerGoogleWebsite(app, {
         // make them sign in again, and says when they last did only for a verified app with
         // "Session age claims" on. So this proves the browser is signed in to the linked Google
         // account, which is as strong as signing in to this app with it.
-        deleteAccount(user.id);
+        const answer = deleteAccount(user.id);
         signOutBrowser(req, res);
-        return backToApp(res, "deleted");
+        return backToApp(res, answer.apple_by_hand ? "deletedapple" : "deleted");
       }
 
       if (flow.link) {
@@ -378,9 +378,9 @@ export function registerAppleSignedIn(app, {
       if (!still || !safeEqual(still.subject, who.subject)) {
         throw new HttpError(403, "That is not the Apple account linked to this one. Nothing was deleted.", { wrong_account: true });
       }
-      deleteAccount(user.id, req.body?.authorization_code);
+      const answer = deleteAccount(user.id, req.body?.authorization_code);
       signOutBrowser(req, res);
-      res.json({ ok: true });
+      res.json(answer);
     });
   }
 }
@@ -444,9 +444,9 @@ export function registerGoogleAppSignedIn(app, {
       if (!still || !safeEqual(still.subject, who.subject)) {
         throw new HttpError(403, "That is not the Google account linked to this one. Nothing was deleted.", { wrong_account: true });
       }
-      deleteAccount(user.id);
+      const answer = deleteAccount(user.id);
       signOutBrowser(req, res);
-      res.json({ ok: true });
+      res.json(answer);
     });
   }
 }

@@ -101,6 +101,7 @@ App Review guideline 1.2 asks for a way to report what other people wrote and a 
 - **Removing one** (`DELETE /api/admin/labels/:id`) sets `products.unshared_at` and deletes the label's reports.
   - The saver keeps the row as it was: their scans still show it, and they can still change it. Only the sharing stops. They are not told; the time is in their data export.
   - It stays stopped when they save over the row, so a removed name cannot be put back by saving it again.
+  - It lasts only as long as the saver's account, as the mark is on their row. Someone who deletes their account, signs up again and saves the same label has it shown to others again; it can be reported and removed again.
   - The next person to scan the barcode gets the newest label of anyone else, or the label screen.
   - Only a label with a report can be removed. A row's id is given out again after its account is deleted, and a new row has no reports, so an old list cannot remove the wrong label.
 - **Not built:** dismissing a report whose label is fine (it stays in the list), undoing a removal, and telling the saver or the reporter what came of it.

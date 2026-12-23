@@ -64,13 +64,13 @@ export const nonceClaim = (raw) => crypto.createHash("sha256").update(String(raw
 
 /**
  * Checks identity tokens from Sign in with Apple. `clientId` is the iPhone app's bundle id, which
- * Apple puts in `aud`. `fetch` and `now` are for the tests.
+ * Apple puts in `aud`. `fetch`, `now` and `timeoutMs` are for the tests.
  *
  * The person is known by `subject`, Apple's own id for them, which Apple says is stable and the
  * same for every app of one developer team. The email can change, can be Apple's relay address,
  * and must never be what an account is found by.
  */
-export function makeApple({ clientId, fetch = globalThis.fetch, now = Date.now }) {
+export function makeApple({ clientId, fetch = globalThis.fetch, now = Date.now, timeoutMs = TIMEOUT_MS }) {
   let keys = new Map(); // kid -> public key
   let keysAt = -Infinity; // when the list in `keys` was fetched
   let triedAt = -Infinity; // when it was last asked for, whatever came of it
@@ -81,7 +81,7 @@ export function makeApple({ clientId, fetch = globalThis.fetch, now = Date.now }
     // Any failure here is Apple's: the address is fixed, and nothing the visitor sent reaches it.
     let body;
     try {
-      const res = await fetch(KEYS_URL, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      const res = await fetch(KEYS_URL, { signal: AbortSignal.timeout(timeoutMs) });
       if (!res.ok) throw new AppleError(`Apple's keys answered ${res.status}.`, { outage: true });
       body = await res.json();
     } catch (err) {
@@ -213,19 +213,30 @@ export function makeAppleTokens({ clientId, teamId, keyId, privateKey, fetch = g
     return `${body}.${crypto.sign("sha256", Buffer.from(body), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
   }
 
-  /** Posts to Apple; the text of a 200. */
+  /**
+   * Posts to Apple; the text of a 200. Over within `timeoutMs`, headers and body together.
+   *
+   * The body is read by `pipeTo`, which watches the signal itself, because the one given to `fetch` can stop
+   * working once the headers are in. Node's fetch follows it through an AbortController of its own, and
+   * with `redirect: "error"` nothing holds that controller after the response is handed over: once it is
+   * garbage collected, its listener is taken off the signal and the body can stall for ever (undici
+   * 6.29.1 in Node 22.23.5: `requestFinalizer`, and `fetchParams.processResponse = null`).
+   */
   async function post(url, fields) {
     let status;
     let answer;
     try {
+      const signal = AbortSignal.timeout(timeoutMs);
       const res = await fetch(url, {
         method: "POST",
         body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret(), ...fields }),
         redirect: "error",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
       });
       status = res.status;
-      answer = await res.text();
+      const chunks = [];
+      await res.body?.pipeTo(new WritableStream({ write: (chunk) => void chunks.push(chunk) }), { signal });
+      answer = Buffer.concat(chunks).toString("utf8");
     } catch (err) {
       throw new AppleError(`Apple could not be reached: ${err?.name ?? "error"}`, { outage: true });
     }

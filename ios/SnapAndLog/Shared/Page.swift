@@ -8,7 +8,11 @@ import SwiftUI
 /// down to where the page begins: under the navigation bar's title and Back on a screen that has one,
 /// under the clock on one that does not. Without it iOS 26 shows the page through the bar, softened
 /// but readable, and the title over a photo or a field could not be read.
+///
+/// The bar is told the look because iOS otherwise picks its ink by what is scrolled under it, not seeing
+/// the strip: over a dark photo in light, a white title on the page's near-white.
 struct Page<Content: View>: View {
+    @Environment(\.colorScheme) private var look
     private let content: Content
 
     init(@ViewBuilder content: () -> Content) {
@@ -30,37 +34,7 @@ struct Page<Content: View>: View {
                 .background(Theme.background, ignoresSafeAreaEdges: .top)
         }
         .background(Theme.background.ignoresSafeArea())
-        .modifier(BarTrial())
-    }
-}
-
-/// Temporary: ways to keep the bar's title readable, tried by a UI test.
-private struct BarTrial: ViewModifier {
-    @Environment(\.colorScheme) private var look
-    private let trial = ProcessInfo.processInfo.environment["SNAPLOG_BAR"] ?? "none"
-
-    func body(content: Content) -> some View {
-        switch trial {
-        case "background":
-            content
-                .toolbarBackground(Theme.background, for: .navigationBar)
-                .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-        case "scheme":
-            content.toolbarColorScheme(look, for: .navigationBar)
-        case "both":
-            content
-                .toolbarBackground(Theme.background, for: .navigationBar)
-                .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-                .toolbarColorScheme(look, for: .navigationBar)
-        case "ink":
-            content.toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text("Log a food").font(.headline).foregroundStyle(Theme.ink)
-                }
-            }
-        default:
-            content
-        }
+        .toolbarColorScheme(look, for: .navigationBar)
     }
 }
 

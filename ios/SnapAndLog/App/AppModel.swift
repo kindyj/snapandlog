@@ -28,6 +28,9 @@ final class AppModel {
     /// The account's meal photos, fetched through `api` and kept in memory and on disk. The root gives it
     /// to every view (`\.photoLoader`); `forgetAccount()` empties it, unless told to keep it (`begin`).
     let photos: PhotoLoader
+    /// Settings' "Download my data" and "Download my photos", held here so that one goes on while another
+    /// tab is shown. `start()` and `forgetAccount()` remove their files.
+    let downloads: AccountDownloads
     private(set) var phase: Phase = .checking
     /// The person signed in, as the server last said (`publicUser` in server/app.js).
     private(set) var user: User?
@@ -52,6 +55,7 @@ final class AppModel {
     init(api: APIClient, photoFolder: URL? = PhotoLoader.defaultFolder) {
         self.api = api
         photos = PhotoLoader(client: api, folder: photoFolder)
+        downloads = AccountDownloads(api: api)
     }
 
     /// Run once, by the root: listens to the client's events, then checks a token kept from before.
@@ -59,6 +63,8 @@ final class AppModel {
     func start() async {
         guard !started else { return }
         started = true
+        // A file downloaded in an earlier launch and never saved.
+        downloads.clear()
         await api.onEvent { [weak self] event in
             await self?.handle(event)
         }
@@ -236,6 +242,7 @@ final class AppModel {
     private func forgetAccount(keepingPhotos: Bool = false) {
         user = nil
         startNotice = nil
+        downloads.clear()
         // At once: a photo asked for before this is kept nowhere, and memory and disk are emptied.
         if !keepingPhotos { photos.clear() }
     }

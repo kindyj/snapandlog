@@ -123,6 +123,41 @@ class ScreenshotTestCase: XCTestCase {
         waitFor(timeout: timeout) { field.exists && field.hasKeyboardFocus }
     }
 
+    /// Types `keys` into `field`, which has the keyboard's focus, and returns once the field holds `text`
+    /// (by default `keys` without a closing Return). Use it for all typing that a tap or another field's
+    /// typing follows: the keys can reach the app after `typeText` has returned (docs/ios.md, "Traps"). A
+    /// secure field gives bullets for its value, so for one it is their number that is compared. A field may
+    /// drop the spaces at either end, and an emptied one may give its placeholder.
+    @MainActor
+    func typeAndWait(
+        _ keys: String, into field: XCUIElement, holding text: String? = nil,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        field.typeText(keys)
+        let wanted = text ?? keys.trimmingCharacters(in: .newlines)
+        let trimmed = wanted.trimmingCharacters(in: .whitespaces)
+        let secure = field.elementType == .secureTextField
+        let held = waitFor(timeout: 30) {
+            guard field.exists else { return false }
+            let value = field.value as? String ?? ""
+            if wanted.isEmpty { return value.isEmpty || value == field.placeholderValue }
+            if secure { return value != field.placeholderValue && value.count == wanted.count }
+            return value == wanted || (!trimmed.isEmpty && value == trimmed)
+        }
+        XCTAssertTrue(held, "\(field) holds \(String(describing: field.value)), not \(wanted)", file: file, line: line)
+    }
+
+    /// Deletes `count` characters before the cursor of `field`, types `text` in their place, and returns
+    /// once the field holds `text`.
+    @MainActor
+    func replaceText(
+        in field: XCUIElement, deleting count: Int, with text: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let keys = String(repeating: XCUIKeyboardKey.delete.rawValue, count: count) + text
+        typeAndWait(keys, into: field, holding: text, file: file, line: line)
+    }
+
     @MainActor
     func pause(_ seconds: TimeInterval) {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
@@ -132,14 +167,17 @@ class ScreenshotTestCase: XCTestCase {
     /// a tap on a part of the page under the bar lands on the bar, though `isHittable` says yes.
     @MainActor
     func reach(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
+        // Looked at before waiting: waitForExistence first looks about a second after it is called, even at
+        // an element that is there. The loop below still checks that it can be tapped.
+        XCTAssertTrue(element.exists || element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
         let screen = app.windows.firstMatch.frame
         let tabBar = app.tabBars.firstMatch
         let floor = tabBar.exists ? tabBar.frame.minY : screen.maxY
         func clear() -> Bool {
             element.isHittable && element.frame.midY < floor
         }
-        for _ in 0..<10 where !clear() {
+        for _ in 0..<10 {
+            if clear() { break }
             if element.frame.midY < screen.midY {
                 app.swipeDown()
             } else {

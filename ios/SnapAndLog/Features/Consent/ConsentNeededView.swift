@@ -8,7 +8,7 @@ import SwiftUI
 /// cannot sign in on the website, so this is its only way to agree.
 ///
 /// Every tab but Settings waits behind it (`behindConsent`), and so does a sheet. Settings stays open past it,
-/// with the way to delete the account instead.
+/// with the ways to download the account's data or delete the account instead.
 struct ConsentNeededView: View {
     /// The button for not agreeing now: "Go to Settings", as the tab bar is hidden on a screen opened from
     /// Today; in a sheet, which covers the tabs, a way to close it.
@@ -48,9 +48,7 @@ struct ConsentNeededView: View {
                         .tint(Theme.brand)
                         .frame(maxWidth: .infinity, minHeight: 46)
                 }
-                // The website's sentence also names downloading the data, which the app's Settings cannot
-                // do yet: put it back when it can.
-                Text("If you do not agree, Settings is where you can delete your account.")
+                Text("If you do not agree, Settings is where you can download everything the app holds about you, or delete your account.")
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)

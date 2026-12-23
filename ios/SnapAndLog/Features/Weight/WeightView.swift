@@ -141,6 +141,12 @@ struct WeightView: View {
                 startAgain()
             }
         }
+        // Agreed: the goal may have been changed in Settings meanwhile, and the road with it. On another tab,
+        // Weight starts again when it is next selected, as after any other tab.
+        .onChange(of: model.needsConsent) { _, asks in
+            guard !asks else { return }
+            if tab == .weight { cameBack() } else { started = false }
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background: wentAway = true

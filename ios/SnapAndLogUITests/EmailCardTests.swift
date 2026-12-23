@@ -186,7 +186,7 @@ final class EmailCardTests: ScreenshotTestCase {
         let password = app.secureTextFields["email-password"]
         reach(password, app)
         password.tap()
-        app.typeText("longenough")
+        typeAndWait("longenough", into: password)
         // The keyboard put away by a drag down the page, so it covers no button.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
@@ -252,8 +252,7 @@ final class EmailCardTests: ScreenshotTestCase {
         reach(field, app)
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         XCTAssertTrue(waitForFocus(field), "the address did not take the cursor")
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + new)
-        XCTAssertTrue(waitFor { field.value as? String == new }, "the address is \(String(describing: field.value))")
+        replaceText(in: field, deleting: old.count, with: new)
         // The keyboard put away by a drag down the page, so it covers no button.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))

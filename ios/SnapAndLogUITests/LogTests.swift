@@ -503,7 +503,7 @@ final class LogTests: ScreenshotTestCase {
     private func type(_ text: String, into field: XCUIElement, _ app: XCUIApplication) {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no field \(field)")
         field.tap()
-        field.typeText(text)
+        typeAndWait(text, into: field)
         let done = app.toolbars.buttons["Done"]
         if done.exists { done.tap() }
     }

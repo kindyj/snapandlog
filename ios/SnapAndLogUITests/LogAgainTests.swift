@@ -307,7 +307,8 @@ final class LogAgainTests: ScreenshotTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there")
         let totals = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " kcal · P ")).firstMatch
         XCTAssertTrue(totals.waitForExistence(timeout: 5), "the editor shows no totals")
-        for _ in 0..<8 where !element.isHittable || element.frame.maxY >= totals.frame.minY {
+        for _ in 0..<8 {
+            if element.isHittable && element.frame.maxY < totals.frame.minY { break }
             app.swipeUp()
         }
         XCTAssertLessThan(element.frame.maxY, totals.frame.minY, "\(element) is still under the totals")

@@ -53,7 +53,7 @@ const state = {
   authCode: "",
   authEmail: "", // the optional email address typed when making an account (issue #5)
   authBoxes: null, // { adult, consent }: the two boxes ticked when making an account (issues #114 and #260)
-  consentForm: null, // { adult, consent }: the boxes on "Before you go on", for an account that has not agreed (#260)
+  consentForm: null, // { adult, consent, said }: the boxes on "Before you go on" and the view's own error, for an account that has not agreed (#260)
   behindConsent: "", // the view "Before you go on" stands in front of, kept while Settings is open past it (goTab())
   config: { google: false }, // what the server offers before anyone has signed in
   signup: null, // { email, name, code }: signed in with Google, still owing a name and the invite code
@@ -930,6 +930,8 @@ function viewConsent() {
   const f = (state.consentForm ??= { adult: false, consent: false });
   const submit = (e) => {
     e.preventDefault();
+    // What the view behind said as this came up, such as the AI's refusal: run() clears it, agreeing gives it back.
+    f.said ??= state.error;
     run("Saving…", async () => {
       try {
         state.user = (await api("POST", "/api/me/consent", signupBoxesBody(f))).user;
@@ -938,6 +940,7 @@ function viewConsent() {
       }
       state.consentForm = null;
       state.behindConsent = "";
+      state.error = f.said;
       // Today and Weight load again. Any other view is as it was left; the camera, which render() stopped, starts.
       if (state.view === "today") await loadDay();
       if (state.view === "weight") await loadWeights();
@@ -5710,13 +5713,18 @@ const TAB_VIEWS = ["today", "weight", "settings"];
  */
 function goTab(view) {
   if (state.user?.needs_consent) {
-    if (state.view !== "settings") state.behindConsent = state.view;
+    if (state.view !== "settings") {
+      state.behindConsent = state.view;
+      if (state.consentForm) state.consentForm.said ??= state.error;
+    }
     const held = state.behindConsent;
     if (view !== "settings" && held && (held === view || !TAB_VIEWS.includes(held))) {
       state.error = "";
       state.view = held;
       return render();
     }
+    // Another view: what the last one said is not its own.
+    if (view !== "settings" && state.consentForm) state.consentForm.said = "";
   }
   go(view);
 }

@@ -134,6 +134,30 @@ test("asking the AI again about an edited meal and then agreeing keeps the words
   assert.equal(p.state.draft.image, "data:photo");
 });
 
+test("an AI refusal said as the consent comes up is still said once the person agrees, by whatever way", async () => {
+  const no = "The AI declined to estimate that. You can enter the meal by hand.";
+  for (const way of [[], ["Settings", "Today"], ["refused"]]) {
+    const now = changedConsent();
+    let refusals = way[0] === "refused" ? 1 : 0;
+    const p = page(
+      signedIn({ view: "compose", compose: { image: "data:photo", thumb: "data:thumb", text: "", weight: { value: "", unit: "g" } } }),
+      (method, url, body) =>
+        url === "/api/analyze" ? [422, { error: no }] : url === "/api/me/consent" && refusals-- > 0 ? [400, { error: "Tick the box." }] : now(method, url, body),
+    );
+    await p.sendToAi();
+    assert.match(words(p.shown()), /^Before you go on/);
+    if (way[0] === "refused") {
+      await agree(p);
+      assert.equal(p.state.error, "Tick the box.");
+    } else {
+      for (const tab of way) await p.press(tab);
+    }
+    await agree(p);
+    assert.equal(p.shown().attrs.id, "compose", way.join());
+    assert.equal(p.state.error, no, way.join());
+  }
+});
+
 test("whatever view the consent stands in front of is the one agreeing goes back to, with what it holds", async () => {
   for (const view of ["today", "compose", "again", "finish", "scan", "question", "product", "label", "weight"]) {
     for (const way of [[], ["Today"], ["Weight"], ["Settings", "Today"], ["Settings", "Weight"]]) {

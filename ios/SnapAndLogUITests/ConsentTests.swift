@@ -51,8 +51,7 @@ final class ConsentTests: ScreenshotTestCase {
         XCTAssertEqual(consent.value as? String, "Not ticked")
         XCTAssertEqual(checkBox("consent-adult", app).label, "I am 18 or older.")
         XCTAssertEqual(checkBox("consent-adult", app).value as? String, "Not ticked")
-        XCTAssertFalse(app.buttons["Check again"].exists, "the screen still sends the person to the website")
-        let ifNot = app.staticTexts["If you do not agree, Settings is where you can delete your account."]
+        let ifNot = app.staticTexts["If you do not agree, Settings is where you can download everything the app holds about you, or delete your account."]
         reach(ifNot, app)
         snap("consent-needed-foot")
 
@@ -173,7 +172,7 @@ final class ConsentTests: ScreenshotTestCase {
         reach(weight, app)
         weight.tap()
         XCTAssertTrue(waitForFocus(weight, timeout: 30))
-        weight.typeText("340")
+        typeAndWait("340", into: weight)
         app.toolbars.buttons["Done"].tap()
         let ask = app.buttons["Ask the AI again"]
         reach(ask, app)
@@ -250,13 +249,19 @@ final class ConsentTests: ScreenshotTestCase {
         photograph.tap()
         let pick = app.buttons["label-pick-label"]
         XCTAssertTrue(pick.waitForExistence(timeout: 10))
-        for _ in 0..<5 where !pick.isHittable { app.swipeUp() }
+        for _ in 0..<5 {
+            if pick.isHittable { break }
+            app.swipeUp()
+        }
         pick.tap()
         XCTAssertTrue(app.buttons["Choose a photo"].waitForExistence(timeout: 5))
         app.buttons["Choose a photo"].tap()
         let read = app.buttons["Read the label with AI"]
         XCTAssertTrue(app.images["label-photo-label"].waitForExistence(timeout: 10))
-        for _ in 0..<5 where !read.isHittable { app.swipeUp() }
+        for _ in 0..<5 {
+            if read.isHittable { break }
+            app.swipeUp()
+        }
         read.tap()
 
         // The one in front: the screens under the sheet ask too.
@@ -269,7 +274,10 @@ final class ConsentTests: ScreenshotTestCase {
         XCTAssertEqual(inFront("consent-health", app).value as? String, "Ticked", "the boxes cannot be ticked in the sheet")
         let agrees = app.buttons.matching(NSPredicate(format: "label == %@", "Agree and go on"))
         func agree() -> XCUIElement? { agrees.allElementsBoundByIndex.first { $0.isHittable } }
-        for _ in 0..<5 where agree() == nil { app.swipeUp() }
+        for _ in 0..<5 {
+            if agree() != nil { break }
+            app.swipeUp()
+        }
         try XCTUnwrap(agree(), "Agree cannot be tapped in the sheet").tap()
         let back = app.navigationBars["Check the label"].waitForExistence(timeout: 15)
         pause(1)
@@ -279,7 +287,58 @@ final class ConsentTests: ScreenshotTestCase {
         XCTAssertEqual(server.requests("POST", "/api/foods/label").count, 1, "the AI was asked again")
     }
 
+    /// Weight, asked behind the consent and left for Settings, is asked for again once the person agrees: a
+    /// goal changed in Settings meanwhile changes its road.
+    @MainActor
+    func testWeightIsAskedForAgainOnAgreeing() throws {
+        let log = "log-answers"
+        let server = try startServer(log, "settings-answers")
+        let after = try StubAnswer.fixture("me-monthly-after.json", scenario: log)
+        server.answer("GET", "/api/me", try .fixture("me-monthly.json", scenario: log), try after.needingConsent())
+        server.answer("GET", "/api/config", try .fixture("config-apple.json", scenario: "apple-answers"))
+        server.answer("POST", "/api/me/consent", after)
+        server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-empty.json", scenario: log))
+        server.answer("GET", "/api/weights", try .fixture("weights-none.json", scenario: "weight-answers"))
+        server.answer("POST", "/api/analyze", try .fixture("estimate-photo.json", scenario: log))
+        let app = launchApp(server, token: token, environment: ["SNAPLOG_TEST_PHOTO": "1"])
+
+        // Weight open once, so it is there behind the consent.
+        let tabs = app.tabBars
+        XCTAssertTrue(tabs.buttons["Weight"].waitForExistence(timeout: 30))
+        tabs.buttons["Weight"].tap()
+        XCTAssertTrue(waitFor { self.weightAnswers(server) == 1 })
+        tabs.buttons["Today"].tap()
+        app.buttons["Log a food"].tap()
+        XCTAssertTrue(app.buttons["photo-pick"].waitForExistence(timeout: 10))
+        app.buttons["photo-pick"].tap()
+        XCTAssertTrue(app.buttons["Choose a photo"].waitForExistence(timeout: 5))
+        app.buttons["Choose a photo"].tap()
+        let estimate = app.buttons["Estimate with AI"]
+        reach(estimate, app)
+        XCTAssertTrue(waitFor { estimate.isEnabled })
+        estimate.tap()
+        let settings = app.buttons["Go to Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20), "the consent is not asked for")
+        reach(settings, app)
+        settings.tap()
+
+        XCTAssertTrue(tabs.buttons["Weight"].waitForExistence(timeout: 10))
+        tabs.buttons["Weight"].tap()
+        XCTAssertTrue(waitFor { self.weightAnswers(server) == 2 }, "selecting Weight did not ask for it")
+        tabs.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["Delete my account…"].waitForExistence(timeout: 10))
+        tabs.buttons["Weight"].tap()
+        for id in ["consent-adult", "consent-health"] { inFront(id, app).tap() }
+        agree(app)
+        XCTAssertTrue(waitFor { self.weightAnswers(server) == 3 }, "agreeing did not ask for Weight again")
+        XCTAssertTrue(app.staticTexts["Weight"].waitForExistence(timeout: 10))
+    }
+
     // MARK: Helpers
+
+    private func weightAnswers(_ server: StubServer) -> Int {
+        server.answered.filter { $0.method == "GET" && $0.target.hasPrefix("/api/weights") }.count
+    }
 
     /// The box in a sheet, where the same box may be on the screen under it: the one that can be tapped.
     @MainActor

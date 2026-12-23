@@ -107,10 +107,40 @@ test("the support page gives the address to write to, and names only what the we
   const html = read("public/support.html");
   assert.ok(html.includes('<a href="mailto:support@snapandlog.com">support@snapandlog.com</a>'));
   assert.ok(!html.includes("privacy@snapandlog.com"), "a request about data goes by way of the privacy policy");
-  const source = read("public/app.js");
   const named = [...read("docs/support.md").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(named, ["Forgot password?", "Email address", "Download my data", "Download my photos", "Delete my account"]);
-  for (const words of named) assert.ok(source.includes(`"${words}"`), `public/app.js has "${words}"`);
+  // Each where a person sees it: the same words are also in comments and other labels.
+  const page = read("public/app.js");
+  const shown = {
+    "Forgot password?": /h\(\s*"button",\s*\{ class: "link", type: "button", onclick: \(\) => \{ state\.authMode = "forgot";[^}]*\} \},\s*"Forgot password\?",\s*\)/,
+    "Email address": /h\("strong", \{\}, "Email address"\)/,
+    "Download my data": /startDownload\("\/api\/export", "data"\) \}, "Download my data"\)/,
+    "Download my photos": /startDownload\("\/api\/export\/photos", "photos"\) \}, "Download my photos"\)/,
+    "Delete my account": /h\("strong", \{\}, "Delete my account"\)/,
+  };
+  // And in the iPhone app.
+  const app = {
+    "Forgot password?": ["ios/SnapAndLog/Features/Auth/SignInView.swift", 'LinkButton("Forgot password?")'],
+    "Email address": ["ios/Packages/SnapLogCore/Sources/SnapLogCore/EmailAddress.swift", 'title = "Email address"'],
+    "Download my data": ["ios/Packages/SnapLogCore/Sources/SnapLogCore/AccountDownload.swift", 'self == .data ? "Download my data" :'],
+    "Download my photos": ["ios/Packages/SnapLogCore/Sources/SnapLogCore/AccountDownload.swift", ': "Download my photos"'],
+    "Delete my account": ["ios/SnapAndLog/Features/Settings/DeleteAccountCard.swift", 'Text("Delete my account")'],
+  };
+  for (const words of named) {
+    assert.match(page, shown[words], `public/app.js shows "${words}"`);
+    const [file, code] = app[words];
+    assert.ok(read(file).includes(code), `${file} shows "${words}"`);
+  }
+});
+
+test("the iPhone app's row of legal links is the website's: the same names, order and pages", () => {
+  const row = (text, link) => [...text.matchAll(link)].map(([, a, b]) => [a, b]);
+  const source = read("public/app.js");
+  const from = source.indexOf("function legalLinks(");
+  const website = row(source.slice(from, source.indexOf("\n}\n", from)), /link\("(\/[^"]+)", "([^"]+)"\)/g);
+  assert.equal(website.length, 4);
+  const app = row(read("ios/SnapAndLog/Shared/LegalLinks.swift"), /\[([^\]]+)\]\(https:\/\/snapandlog\.com(\/[^)]+)\)/g);
+  assert.deepEqual(app.map(([words, path]) => [path, words]), website);
 });
 
 test("the pages are served at their addresses, under a policy for a stylesheet and an icon alone", async () => {

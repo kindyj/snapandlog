@@ -144,9 +144,9 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 - **The support page** is `/support`, made from `docs/support.md` by the same script, held to it by the same test and served the same way. App Store Connect needs a support address that leads to contact information.
   - `LEGAL_PAGES` in the script is the three legal pages; `SITE_PAGES` is those and the support page, which has no effective date.
   - It gives support@snapandlog.com. A request about a person's data goes to the address in the privacy policy, and the page sends people there for that.
-  - It names buttons and cards of the website and the iPhone app ("Forgot password?", "Email address", "Download my data", "Download my photos", "Delete my account"): change it when one is renamed or moves. `test/legal-pages.test.js` checks that `public/app.js` still has the words.
+  - It names buttons and cards of the website and the iPhone app ("Forgot password?", "Email address", "Download my data", "Download my photos", "Delete my account"): change it when one is renamed or moves. `test/legal-pages.test.js` checks each name in the code that shows it, in `public/app.js` and in the iPhone app.
   - `legalLinks` links to it wherever it links to the policies.
-- Each of the four pages links to the other three at its foot. The iPhone app links to the three legal pages on its sign-in screen, "Finish signing up" and Settings (`LegalLinks`, `docs/ios.md`).
+- Each of the four pages links to the other three at its foot. The iPhone app links to all four on its sign-in screen, "Finish signing up", "Before you go on" and Settings (`LegalLinks`, `docs/ios.md`), in `legalLinks`' words and order; `test/legal-pages.test.js` compares the two.
 - Seen in headless Chromium against a local server (2026-12-08), at 390x844 and 1280x900: the pages styled, no console message, the table as cards on the phone and as a table on the desktop, and the links on the sign-in screen. Not seen: Safari, an iPhone, a screen reader.
 
 ## The Log a food screen (issue #107; renamed from "Log a meal" in #204)

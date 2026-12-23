@@ -1,5 +1,5 @@
-// Settings' "Contact support" card, and the line beside the calculated goal that says to ask a doctor:
-// on the website, and in the same words in the iPhone app.
+// Settings' "Contact support" card, and the lines beside the calculated goal that name its equation and
+// say to ask a doctor: on the website, and in the same words in the iPhone app.
 //
 // The page runs only in a browser, so viewSettings and supportCard are cut out of public/app.js and run
 // with stand-ins, as test/account-rename.test.js does with the name card.
@@ -40,6 +40,9 @@ const SUPPORT = ["Contact support", "For help with the app, send an email to thi
 const DOCTOR =
   "This is not medical advice: talk to a doctor or dietitian before you change how you eat, above all if you are pregnant or breastfeeding, " +
   "have or have had an eating disorder, have diabetes or another condition that food affects, or take a medicine that diet affects.";
+const EQUATION = "What you burn is estimated with the Mifflin-St Jeor equation, from your weight, height, age and sex, times a factor for your activity.";
+const SOURCE = "Source: Mifflin and others, American Journal of Clinical Nutrition, 1990";
+const PAPER = "https://pubmed.ncbi.nlm.nih.gov/2305711/";
 
 test("Settings shows the support address as a mail link, under the feedback card", () => {
   const tree = settings("fixed");
@@ -53,10 +56,22 @@ test("the calculated goal's form says to ask a doctor, and a number I choose doe
   assert.ok(!texts(settings("fixed")).includes(DOCTOR));
 });
 
-test("the iPhone app says both in the page's words", () => {
+test("the calculated goal's form names its equation and links the paper in a new tab, and a number I choose does not", () => {
+  const plan = settings("plan");
+  const line = findAll(plan, (n) => n.tag === "p" && texts(n).join("") === `${EQUATION} ${SOURCE}`);
+  assert.equal(line.length, 1);
+  assert.deepEqual(findAll(line[0], (n) => n.tag === "a").map((a) => a.attrs), [{ href: PAPER, target: "_blank", rel: "noopener" }]);
+  assert.doesNotMatch(texts(settings("fixed")).join(" "), /Mifflin/);
+});
+
+test("the iPhone app says them all in the page's words", () => {
   const core = "ios/Packages/SnapLogCore/Sources/SnapLogCore";
   const contact = read(`${core}/SupportContact.swift`);
   for (const words of SUPPORT) assert.ok(contact.includes(`"${words}"`), `SupportContact.swift lacks: ${words}`);
   const line = /doctorLine = "([^"]*)"\n\s*\+ "([^"]*)"/.exec(read(`${core}/CalorieGoal.swift`));
   assert.equal(line && line[1] + line[2], DOCTOR);
+  const goal = read(`${core}/CalorieGoal.swift`);
+  for (const words of [`equationLine = "${EQUATION}"`, `equationSource = "${SOURCE}"`, `equationLink = URL(string: "${PAPER}")!`]) {
+    assert.ok(goal.includes(words), `CalorieGoal.swift lacks: ${words}`);
+  }
 });

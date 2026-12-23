@@ -87,6 +87,18 @@ struct GoalCard: View {
             .font(.callout)
             .foregroundStyle(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
+        Text(GoalForm.equationLine)
+            .font(.callout)
+            .foregroundStyle(Theme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        Link(destination: GoalForm.equationLink) {
+            Text(GoalForm.equationSource)
+                .font(.callout)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .tint(Theme.brand)
+        .accessibilityIdentifier("goal-equation-source")
         Text(GoalForm.doctorLine)
             .font(.callout)
             .foregroundStyle(Theme.muted)

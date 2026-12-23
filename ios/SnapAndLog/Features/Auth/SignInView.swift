@@ -353,8 +353,8 @@ struct SignInView: View {
         let askCode = PasswordSignUpForm.asksForTheCode(config)
         let withEmail = PasswordSignUpForm.asksForTheEmail(config)
         // As Safari holds the page's form back: an empty `required` field, a password too short or an
-        // address that is not one says so at the field. The server's last words stay, as the page's do
-        // while Safari holds its form back.
+        // address that is not one says so at the field. The server's last words go then (`dropsRefusal`),
+        // where the page's stay while Safari holds its form back.
         let hold = form.hold(askingForTheCode: askCode, withEmail: withEmail)
         holdBack(hold)
         guard hold == nil else { return }

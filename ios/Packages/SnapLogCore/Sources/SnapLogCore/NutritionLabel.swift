@@ -313,7 +313,7 @@ public struct LabelForm: Equatable, Sendable {
 
     /// What the button does.
     public enum Check: Equatable, Sendable {
-        /// A required field is empty: nothing happens, and the cursor goes to it, as Safari does.
+        /// A required field is empty: nothing is sent, and the cursor goes to it, as Safari does.
         case missing(Field)
         /// Not sent, for this reason, said in the form. The cursor goes to the field when the reason is one
         /// field's (Safari's words); the page's own, about the numbers together, name none.

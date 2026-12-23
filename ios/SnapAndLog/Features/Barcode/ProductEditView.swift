@@ -13,9 +13,9 @@ import SwiftUI
 ///   (`ProductEditForm.differs`), so a slip of the thumb loses nothing typed. While the numbers are being
 ///   saved, neither closes it.
 /// - What Safari checks first is checked as Safari does (`ProductEditForm.check`): a required field left
-///   empty sends nothing and takes the cursor; Safari's words for a number it refuses are said in the form,
-///   with the cursor in that field. The page's own check on the numbers, and the server's refusal, are
-///   said in the form too, which stays as typed.
+///   empty sends nothing, is said under it and takes the cursor; Safari's words for a number it refuses
+///   are said in the form, with the cursor in that field. The page's own check on the numbers, and the
+///   server's refusal, are said in the form too, which stays as typed.
 /// - A number field selects what it holds when it gains the cursor, as the page's `NUMBER_INPUT` does.
 struct ProductEditView: View {
     let product: Product

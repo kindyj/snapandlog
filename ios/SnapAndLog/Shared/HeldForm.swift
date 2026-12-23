@@ -6,7 +6,8 @@ import SwiftUI
 ///
 /// A form lets go of it once what it names changes, so that it never asks for what has been typed, or for
 /// a field the form no longer has: `.onChange(of: form) { held = nil }`. A server's refusal is not held
-/// here, and stays as each form keeps it.
+/// here, and stays as each form keeps it until a field holds the form back, when `dropsRefusal` takes it
+/// away.
 struct Held<Field: Hashable>: Equatable {
     let field: Field
     let words: String

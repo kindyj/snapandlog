@@ -1,7 +1,7 @@
 /// What is said when a form is held back by an empty `required` field. On the website these are
 /// Safari's own bubble ("Fill out this field"), which names no field and which the app has not got, so
 /// the app says its own, in the voice of "Type a name, or try again." (server/app-helpers.js). Each
-/// form picks its sentence beside its check; the app shows it where it shows that form's refusals and
+/// form picks its sentence beside its check; the app shows it under the field that is empty and
 /// has VoiceOver say it. A name of spaces alone is not empty: it is sent, and the server says what is
 /// wrong with it.
 public enum MissingField {

@@ -9,9 +9,9 @@ import UIKit
 /// the plan starts. Saving a number while a plan is on ends the plan (DELETE /api/plan).
 ///
 /// What Safari checks before the page sends anything is checked first (`GoalForm.check`): an empty field
-/// gets the cursor, or its calendar opens; a value the field would refuse is said in WebKit's words above
-/// Save. The server's refusals are said there in its words, and the form stays as typed. Saved, the card
-/// starts again from the account as the server answered it.
+/// is said under its row and gets the cursor, or its calendar opens; a value the field would refuse is
+/// said in WebKit's words above Save. The server's refusals are said there in its words, and the form
+/// stays as typed. Saved, the card starts again from the account as the server answered it.
 ///
 /// Settings starts the card again each time the tab is selected (`go("settings")`); Weight's "Set a goal
 /// weight" opens it on the plan with the cursor in the goal weight (`openGoalWeight`).

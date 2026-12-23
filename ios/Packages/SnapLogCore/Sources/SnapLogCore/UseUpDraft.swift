@@ -216,8 +216,8 @@ public struct UseUpDraft: Equatable, Sendable {
         return food.isEmpty ? .missing(.food) : .send(food)
     }
 
-    /// What Add does. The page greys it out while there is nothing of 1 g or more to save; the app puts the
-    /// cursor in the field to fill.
+    /// What Add does. The page greys it out while there is nothing of 1 g or more to save; the app says
+    /// what is missing or wrong, with the cursor in that field.
     public enum Add: Equatable, Sendable {
         case send(MealBody)
         case missing(Field)

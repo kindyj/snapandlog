@@ -10,7 +10,7 @@ import SwiftUI
 /// which open over it, close; a food from them is put in it (`TodayView`).
 ///
 /// - No button is greyed out but where nothing could be done: "Look it up with AI" and Add put the cursor in
-///   the field that is missing.
+///   the field that is missing, and say which under it.
 /// - A refusal is said under the first card, as on the page, and brought into view, as is the food after a
 ///   tap on a recent lookup, which is below it.
 /// - While a request is out the screen is covered, and neither Back nor a swipe leaves it. The list of
@@ -39,7 +39,8 @@ struct UseUpView: View {
 
     @Environment(AppModel.self) private var model
     @State private var error: String?
-    /// The empty field that holds "Look it up" or "Add" back, until the next press or anything typed.
+    /// The field that holds "Look it up" or "Add" back, empty or with a number Add cannot use, until the
+    /// next press or anything typed.
     @State private var held: Held<UseUpDraft.Field>?
     /// What the overlay says while a request is out ("" for a removal, as on the page); nil when none is.
     @State private var busy: String?

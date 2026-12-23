@@ -548,8 +548,6 @@ struct WeightView: View {
         setSizeForm(kind, form)
     }
 
-    /// Where the cursor goes for a size's field Save stopped at: into the field; the shirt's choice takes
-    /// none.
     /// The refusal said of what holds `field`, gone once an empty field is what holds it back. A log that
     /// never loaded keeps its failure, and with it "Try again".
     private func dropRefusal(at field: WeightField) {
@@ -563,6 +561,8 @@ struct WeightView: View {
         }
     }
 
+    /// Where the cursor goes for a size's field Save stopped at: into the field; the shirt's choice takes
+    /// none.
     private func cursor(_ kind: SizeKind, _ field: SizeForm.Field) -> WeightField? {
         switch field {
         case .weight: return .sizeWeight(kind)

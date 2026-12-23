@@ -230,8 +230,8 @@ struct LabelPhotosView: View {
 /// saved; either way `onDone` is given the food.
 ///
 /// - What Safari checks first is checked as Safari does (`LabelForm.check`): a required field left empty
-///   does nothing and takes the cursor; Safari's words for a number it refuses, the page's own checks and
-///   the server's refusal are said in the form, which stays as typed.
+///   sends nothing, is said under it and takes the cursor; Safari's words for a number it refuses, the
+///   page's own checks and the server's refusal are said in the form, which stays as typed.
 /// - A number field selects what it holds when it gains the cursor, as the page's `NUMBER_INPUT` does.
 struct LabelFormView: View {
     /// The barcode the numbers are kept under, or nil for a food with none.

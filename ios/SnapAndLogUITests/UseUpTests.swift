@@ -46,6 +46,8 @@ final class UseUpTests: ScreenshotTestCase {
         let food = app.textFields["use-up-food"]
         app.buttons["Look it up with AI"].tap()
         XCTAssertTrue(waitForFocus(food), "the food was not given the cursor")
+        XCTAssertTrue(app.staticTexts["Type a food."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("use-up-empty-food", after: 1)
         XCTAssertTrue(server.requests("POST", "/api/foods/lookup").isEmpty, "a lookup of nothing was sent")
         app.typeText("cherry ice cream with nutella")
         XCTAssertTrue(waitFor { food.value as? String == "cherry ice cream with nutella" }, "the food holds \(String(describing: food.value))")
@@ -243,6 +245,8 @@ final class UseUpTests: ScreenshotTestCase {
         tap(add, app)
         let kcal = app.textFields["use-up-kcal"]
         XCTAssertTrue(waitForFocus(kcal), "Add with no calories did not put the cursor there")
+        XCTAssertTrue(app.staticTexts["Type the calories."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("use-up-empty-calories", after: 1)
         typeAndWait("190", into: kcal)
         let inGrams = app.textFields["use-up-in-grams"]
         inGrams.tap()

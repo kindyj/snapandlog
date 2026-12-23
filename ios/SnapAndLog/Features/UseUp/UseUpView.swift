@@ -10,7 +10,7 @@ import SwiftUI
 /// which open over it, close; a food from them is put in it (`TodayView`).
 ///
 /// - No button is greyed out but where nothing could be done: "Look it up with AI" and Add put the cursor in
-///   the field that is missing.
+///   the field that is missing, and say which under it.
 /// - A refusal is said under the first card, as on the page, and brought into view, as is the food after a
 ///   tap on a recent lookup, which is below it.
 /// - While a request is out the screen is covered, and neither Back nor a swipe leaves it. The list of
@@ -39,6 +39,9 @@ struct UseUpView: View {
 
     @Environment(AppModel.self) private var model
     @State private var error: String?
+    /// The field that holds "Look it up" or "Add" back, empty or with a number Add cannot use, until the
+    /// next press or anything typed.
+    @State private var held: Held<UseUpDraft.Field>?
     /// What the overlay says while a request is out ("" for a removal, as on the page); nil when none is.
     @State private var busy: String?
     /// Each number field's selection, set to the whole of it when it gains the cursor. Dropped when its text
@@ -93,8 +96,15 @@ struct UseUpView: View {
             }
         }
         .onChange(of: focus) { before, now in moved(from: before, to: now) }
+        .onChange(of: typedFields) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         // Again when the screen comes back from the camera before the list had loaded.
         .task { await loadLookups() }
+    }
+
+    /// What has been typed in the fields `held` can name.
+    private var typedFields: [String] {
+        [draft.kcal, draft.food, draft.one?.name ?? "", draft.one?.kcal ?? "", draft.one?.grams ?? ""]
     }
 
     // MARK: The cursor
@@ -137,12 +147,14 @@ struct UseUpView: View {
                 UseUp.caloriesToUseLabel, text: Binding(get: { draft.kcal }, set: { draft.typeCalories($0) }),
                 selection: selection(.form(.caloriesToUse)), field: .form(.caloriesToUse), focus: $focus, id: "use-up-calories", centred: false
             )
+            HeldLine(held, at: .caloriesToUse)
             FormTextField(
                 UseUpDraft.foodLabel, text: Binding(get: { draft.food }, set: { draft.typeFood($0) }),
                 field: .form(.food), focus: $focus, id: "use-up-food", prompt: UseUpDraft.foodPlaceholder
             )
             .submitLabel(.search)
             .onSubmit { lookUp() }
+            HeldLine(held, at: .food)
             // Side by side where both fit on one line, else one under the other.
             ViewThatFits(in: .horizontal) {
                 EqualWidthRow { lookUpButton; scanButton }
@@ -225,6 +237,7 @@ struct UseUpView: View {
                 .accessibilityIdentifier("use-up-amount")
         }
         FormTextField(UseUp.One.nameLabel, text: typed(\.name), field: .form(.name), focus: $focus, id: "use-up-name")
+        HeldLine(held, at: .name)
         HStack(alignment: .bottom, spacing: 8) {
             FormNumberField(
                 UseUp.One.kcalLabel, text: typed(\.kcal), selection: selection(.form(.kcal)), field: .form(.kcal), focus: $focus,
@@ -235,6 +248,8 @@ struct UseUpView: View {
                 id: "use-up-in-grams", centred: false
             )
         }
+        HeldLine(held, at: .kcal)
+        HeldLine(held, at: .grams)
         small(UseUp.One.labelHint)
     }
 
@@ -508,9 +523,10 @@ struct UseUpView: View {
     /// "Look it up with AI": text that matches a saved lookup is answered from it by the server, with no AI.
     private func lookUp() {
         guard busy == nil else { return }
+        held = nil
         switch draft.lookUp() {
         case .missing(let field):
-            focus = .form(field)
+            hold(field)
         case .refused(let why, let field):
             fail(why)
             focus = .form(field)
@@ -522,6 +538,12 @@ struct UseUpView: View {
                 if let refused = draft.show(answer) { fail(refused) }
             }
         }
+    }
+
+    /// Says which field is empty, under it, and puts the cursor in it.
+    private func hold(_ field: UseUpDraft.Field) {
+        held = Held(field, UseUpDraft.words(missing: field))
+        focus = .form(field)
     }
 
     /// "I have the label, so I will enter its calories".
@@ -569,10 +591,14 @@ struct UseUpView: View {
     /// person switch apps: tried again, it would add the meal twice.
     private func add() {
         guard busy == nil else { return }
+        held = nil
         switch draft.add(day: day, slot: draft.slot ?? Slots.slotForTime(Date())) {
         case .nothing:
             return
         case .missing(let field):
+            hold(field)
+        case .refused(let words, let field):
+            held = Held(field, words)
             focus = .form(field)
         case .send(let body):
             run("Saving…") {

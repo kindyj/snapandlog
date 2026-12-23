@@ -9,9 +9,9 @@ import UIKit
 /// the plan starts. Saving a number while a plan is on ends the plan (DELETE /api/plan).
 ///
 /// What Safari checks before the page sends anything is checked first (`GoalForm.check`): an empty field
-/// gets the cursor, or its calendar opens; a value the field would refuse is said in WebKit's words above
-/// Save. The server's refusals are said there in its words, and the form stays as typed. Saved, the card
-/// starts again from the account as the server answered it.
+/// is said under its row and gets the cursor, or its calendar opens; a value the field would refuse is
+/// said in WebKit's words above Save. The server's refusals are said there in its words, and the form
+/// stays as typed. Saved, the card starts again from the account as the server answered it.
 ///
 /// Settings starts the card again each time the tab is selected (`go("settings")`); Weight's "Set a goal
 /// weight" opens it on the plan with the cursor in the goal weight (`openGoalWeight`).
@@ -27,6 +27,9 @@ struct GoalCard: View {
     private let scroller: ScrollViewProxy
     @State private var form: GoalForm
     @State private var error: String?
+    /// The empty field that holds "Save goal" back, said under its row until the next press or a change
+    /// to the form, the choice of goal included.
+    @State private var held: Held<GoalForm.Field>?
     /// The date field whose calendar is open.
     @State private var picking: GoalForm.Field?
 
@@ -55,6 +58,7 @@ struct GoalCard: View {
                     numberField(GoalForm.calorieLabel, text: $form.calorieGoal, field: .calorieGoal, id: "goal-calories", keyboard: .numberPad)
                 }
                 .id(GoalForm.Field.calorieGoal)
+                HeldLine(held, at: .calorieGoal)
             case .plan:
                 plan
             }
@@ -63,6 +67,8 @@ struct GoalCard: View {
             }
             PrimaryButton(GoalForm.save) { save() }
         }
+        .onChange(of: form) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         .onChange(of: picking) { _, open in
             // An empty day takes the day its calendar opens on (`GoalForm.opened`).
             guard let open else { return }
@@ -118,6 +124,7 @@ struct GoalCard: View {
             .frame(maxWidth: .infinity)
             .id(GoalForm.Field.birthYear)
         }
+        HeldLine(held, at: .birthYear)
         row {
             LabelledField(label: GoalForm.feetLabel) {
                 numberField(GoalForm.feetLabel, text: $form.feet, field: .feet, id: "goal-feet", keyboard: .numberPad)
@@ -130,6 +137,8 @@ struct GoalCard: View {
             .frame(maxWidth: .infinity)
             .id(GoalForm.Field.inches)
         }
+        HeldLine(held, at: .feet)
+        HeldLine(held, at: .inches)
         LabelledField(label: GoalForm.activityLabel) {
             menu(GoalForm.activityLabel, id: "goal-activity", selection: Binding(get: { form.shownActivity }, set: { form.activity = $0 })) {
                 ForEach(GoalForm.activityLevels.indices, id: \.self) { i in
@@ -149,6 +158,7 @@ struct GoalCard: View {
                 dayButton(.goalDay, label: GoalForm.goalDayLabel, day: form.goalDay, id: "goal-day")
             }
             .id(GoalForm.Field.goalDay)
+            HeldLine(held, at: .goalDay)
         }
         if let line = form.paceLine(user: user) {
             Text(line)
@@ -169,6 +179,8 @@ struct GoalCard: View {
             .frame(maxWidth: .infinity)
             .id(GoalForm.Field.startDay)
         }
+        HeldLine(held, at: .goalWeight)
+        HeldLine(held, at: .startDay)
         let suggestions = form.suggestions
         if !suggestions.isEmpty {
             Text(GoalForm.suggestionsHint)
@@ -291,9 +303,10 @@ struct GoalCard: View {
     private func save() {
         guard busy == nil else { return }
         let body: GoalBody
+        held = nil
         switch form.check(today: Days.localDay(Date())) {
         case .missing(let field):
-            error = nil
+            held = Held(field, GoalForm.words(missing: field))
             take(field)
             return
         case .refused(let words, let field):

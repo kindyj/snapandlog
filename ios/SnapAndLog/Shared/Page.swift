@@ -28,6 +28,7 @@ struct Page<Content: View>: View {
             .padding(16)
         }
         .scrollDismissesKeyboard(.interactively)
+        .modifier(BringsHeldIntoSight())
         .safeAreaInset(edge: .top, spacing: 0) {
             Color.clear
                 .frame(height: 0)

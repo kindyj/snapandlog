@@ -32,11 +32,34 @@ public struct PasswordSignUpForm: Equatable, Sendable {
 
     /// Why the form is not sent, as Safari holds the page's form back.
     public enum Hold: Equatable, Sendable {
-        /// A `required` field left empty: nothing is said, and the cursor goes to it, as every required
-        /// field in the app does (Safari would say "Fill out this field").
+        /// A `required` field left empty: its `MissingField` sentence is said, and the cursor goes to it.
         case empty(Field)
-        /// WebKit's words, and the cursor goes to the field.
+        /// These words, and the cursor goes to the field.
         case say(String, Field)
+
+        public var field: Field {
+            switch self {
+            case .empty(let field), .say(_, let field): field
+            }
+        }
+
+        /// What is said of the field. Signing in words its two empty fields as `.say` (`signInHold`).
+        public var words: String {
+            switch self {
+            case .say(let words, _): words
+            case .empty(.name): MissingField.name
+            case .empty(.password): MissingField.newPassword
+            case .empty(.email): MissingField.email
+            case .empty(.code): MissingField.inviteCode
+            }
+        }
+    }
+
+    /// What holds "Sign in" back: both fields are `required` on the page, and nothing else is checked.
+    public func signInHold() -> Hold? {
+        if name.isEmpty { return .say(MissingField.yourName, .name) }
+        if password.isEmpty { return .say(MissingField.yourPassword, .password) }
+        return nil
     }
 
     /// What holds the form back, or nil when it may be sent: the first field, in the page's order, that

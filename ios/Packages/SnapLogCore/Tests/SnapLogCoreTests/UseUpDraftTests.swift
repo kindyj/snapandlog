@@ -197,6 +197,12 @@ private func jar(
     #expect(d.add(day: "2026-12-08", slot: "lunch") == .missing(.kcal))
     d.one?.kcal = "190"
     #expect(d.add(day: "2026-12-08", slot: "lunch") == .missing(.grams))
+    // A 0 is typed, not missing: what is wrong with it is said.
+    d.one?.kcal = "0"
+    #expect(d.add(day: "2026-12-08", slot: "lunch") == .refused("This food has no calories to count.", .kcal))
+    d.one?.kcal = "190"
+    d.one?.grams = "0"
+    #expect(d.add(day: "2026-12-08", slot: "lunch") == .refused("The grams must be more than 0.", .grams))
     d.one?.grams = "32"
     guard case .send(let body) = d.add(day: "2026-12-08", slot: "lunch") else {
         Issue.record("Add sends nothing")
@@ -220,7 +226,7 @@ private func jar(
     }
     #expect(try sent(body) == #"{"day":"2026-12-08","items":[{"calories":230,"carbs_g":27.6,"fat_g":12.7,"grams":115,"name":"Cherry ice cream","portion":"115 g","protein_g":4},{"calories":270,"carbs_g":29,"fat_g":15.5,"grams":50,"name":"Nutella","portion":"50 g","protein_g":3}],"lookup_id":6,"note":"","slot":"dinner","source":"manual","title":"Cherry ice cream with Nutella"}"#)
     d.typeCalories("1")
-    #expect(d.add(day: "2026-12-08", slot: "dinner") == .missing(.caloriesToUse))
+    #expect(d.add(day: "2026-12-08", slot: "dinner") == .refused(UseUpDraft.tooFewCalories, .caloriesToUse))
     #expect(UseUpDraft(calories: 500, slot: nil).add(day: "2026-12-08", slot: "dinner") == .nothing)
 }
 

@@ -30,6 +30,9 @@ struct WeightView: View {
     @State private var answerDay = Days.localDay(Date())
     /// What the top row says (`state.error`): a refusal, a failure, or a day the server would not take.
     @State private var error: String?
+    /// The empty field that holds a weigh-in, a date or a size back, until the next press of its button
+    /// or anything typed. Not in `error`, so a log still loading stays "Loading…".
+    @State private var held: Held<WeightField>?
     /// The top row (`state.weightForm`): the day and the weight as typed.
     @State private var day = Days.localDay(Date())
     @State private var weight = ""
@@ -84,7 +87,7 @@ struct WeightView: View {
                             RoadEditorView(
                                 answer: answer, today: today, error: editError,
                                 dateForm: $dateForm, waistForm: $waistForm, shirtForm: $shirtForm,
-                                pickingDay: $pickingDateDay, focus: $focus, sending: sending,
+                                pickingDay: $pickingDateDay, focus: $focus, held: held, sending: sending,
                                 actions: RoadEditorActions(
                                     done: { closeEditor() },
                                     saveDate: { saveDate() },
@@ -116,6 +119,10 @@ struct WeightView: View {
                     }
                 }
             }
+            .onChange(of: dateForm?.typed) { held = nil }
+            .onChange(of: waistForm?.typed) { held = nil }
+            .onChange(of: shirtForm?.typed) { held = nil }
+            .dropsRefusal(for: held) { dropRefusal(at: $0) }
             // No navigation bar: `Page` covers the clock with a strip of the page's colour.
             .toolbar(.hidden, for: .navigationBar)
             .toolbar {
@@ -188,10 +195,12 @@ struct WeightView: View {
                     .accessibilityHidden(true)
                 SaveButton { save() }
             }
+            HeldLine(held, at: .weight)
             if let error {
                 ErrorLine(error)
             }
         }
+        .onChange(of: weight) { held = nil }
     }
 
     /// `.daypick`: the day as a word and "▾", which opens a calendar from Jan 1, 2000 to today.
@@ -258,12 +267,14 @@ struct WeightView: View {
 
     /// `save`: what Safari checks of the weight field first (`WeighInRow.check`), then the day, then
     /// PUT /api/weights/<day> under "Saving…"; saved, the row starts again on today and the log loads.
-    /// Nothing typed sends nothing and puts the cursor in the field.
+    /// Nothing typed sends nothing, says so under the row and puts the cursor in the field.
     private func save() {
         guard !sending else { return }
         let value: Double
+        held = nil
         switch WeighInRow.check(weight) {
         case .empty:
+            held = Held(.weight, MissingField.weight)
             focus = .weight
             return
         case .refused(let message):
@@ -389,8 +400,10 @@ struct WeightView: View {
     private func saveDate() {
         guard !sending, let form = dateForm else { return }
         let body: SpecialDateBody
+        held = nil
         switch form.check() {
         case .missing(.name):
+            held = Held(.dateName, SpecialDateForm.words(missing: .name))
             focus = .dateName
             return
         case .missing(.day):
@@ -447,9 +460,13 @@ struct WeightView: View {
     private func saveSize(_ kind: SizeKind) {
         guard !sending, let form = sizeForm(kind) else { return }
         let body: SizeBody
+        held = nil
         switch form.check() {
         case .missing(let field):
-            focus = cursor(kind, field)
+            // The shirt's size is never missing: its choice is refused in Safari's words.
+            let at = cursor(kind, field)
+            held = at.map { Held($0, SizeForm.words(missing: field)) }
+            focus = at
             return
         case .refused(let words, let field):
             changeSizeForm(kind) { $0.error = words }
@@ -531,6 +548,19 @@ struct WeightView: View {
         setSizeForm(kind, form)
     }
 
+    /// The refusal said of what holds `field`, gone once an empty field is what holds it back. A log that
+    /// never loaded keeps its failure, and with it "Try again".
+    private func dropRefusal(at field: WeightField) {
+        switch field {
+        case .weight:
+            if answer != nil { error = nil }
+        case .dateName:
+            dateForm?.error = nil
+        case .size(let kind), .sizeWeight(let kind):
+            changeSizeForm(kind) { $0.error = nil }
+        }
+    }
+
     /// Where the cursor goes for a size's field Save stopped at: into the field; the shirt's choice takes
     /// none.
     private func cursor(_ kind: SizeKind, _ field: SizeForm.Field) -> WeightField? {
@@ -552,6 +582,7 @@ struct WeightView: View {
         allOpen = false
         pickingDay = false
         error = nil
+        held = nil
         editing = false
         editError = nil
         dateForm = nil

@@ -41,8 +41,18 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertTrue(refused, "a goal below 500 was not refused")
         XCTAssertTrue(server.requests("PUT", "/api/me").isEmpty, "a goal below 500 was sent")
 
-        // Saved: the card starts again from the answer, nothing said.
+        // Emptied: it is said, the refusal before is not, and it goes once a number is typed.
+        replace(in: calories, with: "", app)
+        save(app)
+        let none = app.staticTexts["Type the calories a day."]
+        XCTAssertTrue(none.waitForExistence(timeout: 5), "an empty number was not said")
+        XCTAssertFalse(app.staticTexts["Value must be greater than or equal to 500"].exists, "the refusal before is still said")
+        snap("settings-goal-calories-empty", after: 1)
+        XCTAssertTrue(server.requests("PUT", "/api/me").isEmpty, "an empty goal was sent")
         replace(in: calories, with: "1800", app)
+        XCTAssertFalse(none.exists, "it is still said of a number that is typed")
+
+        // Saved: the card starts again from the answer, nothing said.
         save(app)
         let saved = waitFor(timeout: 15) { server.answered.contains { $0.method == "PUT" && $0.target == "/api/me" } }
         snap("settings-goal-saved", after: 1)
@@ -79,6 +89,49 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertEqual(Array(asked.prefix(4)), ["GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200", "PUT /api/me 200"])
         XCTAssertEqual(Set(asked.dropFirst(4)), ["GET /api/days/\(today) 200", "GET /api/usage 200"], "Today did not ask for its day again, or something else was sent")
         XCTAssertEqual(asked.filter { $0 == "GET /api/usage 200" }.count, 3)
+    }
+
+    /// An empty birth year on the long form, with the suggested goal weights shown: what is missing is
+    /// said where it can be seen, above the keyboard, and goes once the year is typed, or once the goal is
+    /// a number, which has no birth year.
+    @MainActor
+    func testAMissingFieldIsInSightAndGoes() throws {
+        let server = try startServer(answers, "settings-answers")
+        let today = TodayTests.day(0)
+        server.answer("GET", "/api/me", try .fixture("me-pat.json", scenario: answers))
+        server.answer("GET", "/api/days/\(today)", try .fixture("day-before.json", scenario: answers))
+        let app = launchApp(server, token: token)
+        XCTAssertTrue(app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 30), "Today did not load")
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.textFields["goal-calories"].waitForExistence(timeout: 10), "Settings has no calorie goal")
+
+        choose("Worked out from my weight", in: menu("goal-mode", "Daily calorie goal", "A number I choose", app), app)
+        let feet = app.textFields["goal-feet"]
+        XCTAssertTrue(feet.waitForExistence(timeout: 5), "the plan's fields did not show")
+        choose("Male", in: menu("goal-sex", "Sex", "Choose…", app), app)
+        replace(in: feet, with: "5", app)
+        replace(in: app.textFields["goal-inches"], with: "10", app)
+        closeKeyboard(app)
+        XCTAssertTrue(app.buttons["goal-suggestion-1"].waitForExistence(timeout: 5), "no goal weights are suggested")
+
+        save(app)
+        let birthYear = app.textFields["goal-birth-year"]
+        XCTAssertTrue(waitFor(timeout: 5) { birthYear.holdsTheCursor }, "an empty birth year did not take the cursor")
+        let words = app.staticTexts["Type your birth year."]
+        XCTAssertTrue(words.waitForExistence(timeout: 5), "an empty birth year was not said")
+        pause(1)
+        snap("settings-goal-birth-year-suggestions")
+        XCTAssertLessThan(words.frame.maxY, app.toolbars.buttons["Done"].frame.minY, "what is missing is under the keyboard")
+        XCTAssertGreaterThan(words.frame.minY, 62, "what is missing is above the screen")
+        typeAndWait("1990", into: birthYear)
+        XCTAssertFalse(words.exists, "it is still said of a year that is typed")
+
+        replace(in: birthYear, with: "", app)
+        save(app)
+        XCTAssertTrue(words.waitForExistence(timeout: 5), "an empty birth year was not said again")
+        closeKeyboard(app)
+        choose("A number I choose", in: menu("goal-mode", "Daily calorie goal", "Worked out from my weight", app), app)
+        XCTAssertTrue(waitFor { !words.exists }, "it is still said with no birth year on the form")
     }
 
     /// The calculated plan from nothing: each empty field in turn is where Save takes the person (the sex
@@ -134,6 +187,9 @@ final class GoalTests: ScreenshotTestCase {
         pause(1)
         snap("settings-goal-birth-year")
         XCTAssertTrue(asked, "an empty birth year did not take the cursor")
+        let noYear = app.staticTexts["Type your birth year."]
+        XCTAssertTrue(noYear.exists, "an empty birth year was not said")
+        XCTAssertLessThan(noYear.frame.maxY, app.toolbars.buttons["Done"].frame.minY, "what is missing is under the keyboard's Done")
         // Its label, above it, is in view too: what scrolls past the page's top, about 62 points down, is covered.
         XCTAssertGreaterThan(birthYear.frame.minY, 90, "the birth year's label is off the top of the page")
 
@@ -154,6 +210,7 @@ final class GoalTests: ScreenshotTestCase {
         // No height: the cursor in it. Typed, the goal weights for it are offered.
         save(app)
         XCTAssertTrue(waitFor(timeout: 5) { feet.holdsTheCursor }, "an empty height did not take the cursor")
+        XCTAssertTrue(app.staticTexts["Type your height in feet."].exists, "an empty height was not said")
         XCTAssertTrue(server.requests("PUT", "/api/plan").isEmpty, "a plan with no height was sent")
         typeAndWait("5", into: feet)
         let inches = app.textFields["goal-inches"]

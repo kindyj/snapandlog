@@ -126,9 +126,15 @@ final class DeleteAccountTests: ScreenshotTestCase {
         let forGood = app.buttons["Delete everything for good"]
         reach(forGood, app)
         forGood.tap()
+        XCTAssertTrue(app.staticTexts["Type your password."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("settings-delete-empty", after: 1)
+        XCTAssertTrue(waitForFocus(password), "the cursor did not go to the password")
+        // Again with the cursor already there, which moves nothing: still said, and nothing sent.
+        reach(forGood, app)
+        forGood.tap()
+        XCTAssertTrue(app.staticTexts["Type your password."].waitForExistence(timeout: 5), "it was not said again")
         pause(1)
         XCTAssertTrue(server.requests("DELETE", "/api/me").isEmpty, "an empty password was sent")
-        XCTAssertTrue(waitForFocus(password), "the cursor did not go to the password")
         typeAndWait("not-the-password", into: password)
         reach(forGood, app)
         forGood.tap()

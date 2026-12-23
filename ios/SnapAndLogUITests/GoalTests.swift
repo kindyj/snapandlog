@@ -82,9 +82,9 @@ final class GoalTests: ScreenshotTestCase {
     }
 
     /// The calculated plan from nothing: each empty field in turn is where Save takes the person (the sex
-    /// refused in Safari's words, the birth date's wheels, the cursor in the height), the goal weights
-    /// suggested for a man's height, one tapped; then saved. The birth date's wheels closed untouched
-    /// leave it empty, and Save opens them again.
+    /// refused in Safari's words, the cursor in the birth year, then in the height), a birth year still to
+    /// come refused in Safari's words, the goal weights suggested for a man's height, one tapped; then
+    /// saved.
     @MainActor
     func testAPlanFromNothing() throws {
         let server = try startServer(answers, "settings-answers")
@@ -106,7 +106,8 @@ final class GoalTests: ScreenshotTestCase {
         // By its label: a query by text longer than 128 characters throws.
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", intro)).firstMatch.exists)
         XCTAssertEqual(app.textFields["goal-weight"].label, "Goal weight (lb, optional)")
-        XCTAssertEqual(app.buttons["goal-birth-date"].value as? String, "Choose a day")
+        let birthYear = app.textFields["goal-birth-year"]
+        XCTAssertEqual(birthYear.label, "Birth year")
         XCTAssertEqual(app.buttons["goal-start-day"].value as? String, Self.written(today))
         XCTAssertTrue(shows(menu("goal-activity", "Activity", "Light: 1 to 3 days a week", app), "Light: 1 to 3 days a week"))
         XCTAssertTrue(shows(menu("goal-pace", "Pace", "Lose 0.5% a week", app), "Lose 0.5% a week"))
@@ -119,34 +120,28 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["Select an item in the list"].waitForExistence(timeout: 5), "no sex chosen was not refused")
         choose("Male", in: menu("goal-sex", "Sex", "Choose…", app), app)
 
-        // No birth date: its wheels open, on today.
+        // No birth year: the cursor in it.
         save(app)
-        let wheels = app.datePickers.firstMatch
-        let opened = wheels.waitForExistence(timeout: 5)
+        let asked = waitFor(timeout: 5) { birthYear.holdsTheCursor }
         pause(1)
-        snap("settings-goal-birth-date")
-        XCTAssertTrue(opened, "an empty birth date opened no wheels")
-        XCTAssertEqual(wheels.pickerWheels.count, 3, "not month, day and year wheels")
+        snap("settings-goal-birth-year")
+        XCTAssertTrue(asked, "an empty birth year did not take the cursor")
+        // Its label, above it, is in view too: what scrolls past the page's top, about 62 points down, is covered.
+        XCTAssertGreaterThan(birthYear.frame.minY, 90, "the birth year's label is off the top of the page")
 
-        // Closed untouched: still no birth date, where today was written before, which the server refuses
-        // for a plan; Save opens the wheels again.
-        tapOutside(wheels, app)
-        XCTAssertTrue(wheels.waitForNonExistence(timeout: 5), "a tap outside did not close the wheels")
-        let birthDate = app.buttons["goal-birth-date"]
-        reach(birthDate, app)
-        snap("settings-goal-birth-date-untouched")
-        XCTAssertEqual(birthDate.value as? String, "Choose a day", "closed untouched, the wheels wrote a day")
+        // A year still to come: Safari's words.
+        let thisYear = try XCTUnwrap(Int(today.prefix(4)))
+        typeAndWait(String(thisYear + 1), into: birthYear)
         save(app)
-        XCTAssertTrue(wheels.waitForExistence(timeout: 5), "an empty birth date did not open its wheels again")
-        XCTAssertTrue(server.requests("PUT", "/api/plan").isEmpty, "a plan with no birth date was sent")
-
-        // Turned to May 1, 1990, the year first, so no day passed is after today.
-        wheels.pickerWheels.element(boundBy: 2).adjust(toPickerWheelValue: "1990")
-        wheels.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "May")
-        wheels.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "1")
-        tapOutside(wheels, app)
-        XCTAssertTrue(wheels.waitForNonExistence(timeout: 5), "a tap outside did not close the wheels")
-        XCTAssertEqual(app.buttons["goal-birth-date"].value as? String, Self.written("1990-05-01"))
+        let why = app.staticTexts["Value must be less than or equal to \(thisYear)"]
+        let refused = why.waitForExistence(timeout: 5) && waitFor(timeout: 5) { birthYear.holdsTheCursor }
+        pause(1)
+        snap("settings-goal-birth-year-to-come")
+        XCTAssertTrue(refused, "a birth year still to come was not refused")
+        XCTAssertGreaterThan(birthYear.frame.minY, 90, "the birth year's label is off the top of the page")
+        XCTAssertLessThan(why.frame.maxY, app.toolbars.buttons["Done"].frame.minY, "why it was refused is under the keyboard's Done")
+        XCTAssertTrue(server.requests("PUT", "/api/plan").isEmpty, "a plan with no birth year was sent")
+        replace(in: birthYear, with: "1990", app)
 
         // No height: the cursor in it. Typed, the goal weights for it are offered.
         save(app)
@@ -172,9 +167,9 @@ final class GoalTests: ScreenshotTestCase {
         let put = server.waitForRequest("PUT", "/api/plan")
         XCTAssertNotNil(put, "the plan was not sent")
         let sentPlan = body(put)
-        XCTAssertEqual(Set(sentPlan.keys), ["sex", "birth_date", "height_in", "activity", "pace_pct", "goal_weight_lb", "start_day"])
+        XCTAssertEqual(Set(sentPlan.keys), ["sex", "birth_year", "height_in", "activity", "pace_pct", "goal_weight_lb", "start_day"])
         XCTAssertEqual(sentPlan["sex"] as? String, "male")
-        XCTAssertEqual(sentPlan["birth_date"] as? String, "1990-05-01")
+        XCTAssertEqual(sentPlan["birth_year"] as? Double, 1990)
         XCTAssertEqual(sentPlan["height_in"] as? Double, 70)
         XCTAssertEqual(sentPlan["activity"] as? Double, 1.375)
         XCTAssertEqual(sentPlan["pace_pct"] as? Double, 0.5)
@@ -225,7 +220,7 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertEqual(feet.value as? String, "5")
         XCTAssertEqual(app.textFields["goal-inches"].value as? String, "5.5")
         XCTAssertEqual(app.textFields["goal-weight"].value as? String, "150")
-        XCTAssertEqual(app.buttons["goal-birth-date"].value as? String, Self.written("1985-03-14"))
+        XCTAssertEqual(app.textFields["goal-birth-year"].value as? String, "1985")
         XCTAssertEqual(app.buttons["goal-start-day"].value as? String, Self.written("2026-12-01"))
         XCTAssertTrue(shows(menu("goal-sex", "Sex", "Female", app), "Female"))
         XCTAssertTrue(shows(menu("goal-activity", "Activity", "Moderate: 3 to 5 days a week", app), "Moderate: 3 to 5 days a week"))
@@ -256,10 +251,10 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertTrue(said, "the server's refusal was not said")
         XCTAssertEqual(goalDay.value as? String, Self.written(Self.day(tooSoon, calendar)), "the form was not kept")
         let first = body(server.requests("PUT", "/api/plan").first)
-        XCTAssertEqual(Set(first.keys), ["sex", "birth_date", "height_in", "activity", "goal_day", "goal_weight_lb", "start_day"])
+        XCTAssertEqual(Set(first.keys), ["sex", "birth_year", "height_in", "activity", "goal_day", "goal_weight_lb", "start_day"])
         XCTAssertEqual(first["goal_day"] as? String, Self.day(tooSoon, calendar))
         XCTAssertEqual(first["sex"] as? String, "female")
-        XCTAssertEqual(first["birth_date"] as? String, "1985-03-14")
+        XCTAssertEqual(first["birth_year"] as? Double, 1985)
         XCTAssertEqual(first["height_in"] as? Double, 65.5)
         XCTAssertEqual(first["activity"] as? Double, 1.55)
         XCTAssertEqual(first["goal_weight_lb"] as? Double, 150)
@@ -446,20 +441,13 @@ final class GoalTests: ScreenshotTestCase {
         return picker.buttons.matching(NSPredicate(format: "label == %@", formatter.string(from: date))).firstMatch
     }
 
-    /// Taps the screen away from `element`, in the half it is not in.
-    @MainActor
-    private func tapOutside(_ element: XCUIElement, _ app: XCUIApplication) {
-        let lower = element.frame.midY > app.windows.firstMatch.frame.midY
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: lower ? 0.15 : 0.85)).tap()
-    }
-
     /// "YYYY-MM-DD" for the day `date` falls on in `calendar`'s zone, as `Days.localDay` writes it.
     private static func day(_ date: Date, _ calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
     }
 
-    /// A day as the goal card writes it: the phone's abbreviated date, "May 1, 1990".
+    /// A day as the goal card writes it: the phone's abbreviated date, "May 1, 2027".
     private static func written(_ day: String) -> String {
         let parts = day.split(separator: "-").compactMap { Int($0) }
         let calendar = Calendar(identifier: .gregorian)

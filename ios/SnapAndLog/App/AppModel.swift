@@ -34,6 +34,8 @@ final class AppModel {
     private(set) var phase: Phase = .checking
     /// The person signed in, as the server last said (`publicUser` in server/app.js).
     private(set) var user: User?
+    /// The account has not agreed to the consent in force: "Before you go on" is up (`behindConsent`).
+    var needsConsent: Bool { user?.needsConsent == true }
     /// Set by an `app_too_old` answer to any request: the root shows "Update the app" over everything.
     private(set) var updateNeeded = false
     /// The oldest version the server takes, when the answer said.

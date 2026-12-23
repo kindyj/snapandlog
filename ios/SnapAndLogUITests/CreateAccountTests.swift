@@ -131,7 +131,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         XCTAssertEqual(first["familyCode"] as? String, "waffles")
         XCTAssertEqual(first["adult"] as? Bool, false)
         XCTAssertEqual(first["health_consent"] as? Bool, false)
-        XCTAssertEqual(first["consent_version"] as? String, "2026-12-06")
+        XCTAssertEqual(first["consent_version"] as? String, "2026-12-22")
 
         // The address left out: not sent. Then neither box: the server's words for the first.
         replace(email, with: "", app)

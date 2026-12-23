@@ -53,7 +53,8 @@ const state = {
   authCode: "",
   authEmail: "", // the optional email address typed when making an account (issue #5)
   authBoxes: null, // { adult, consent }: the two boxes ticked when making an account (issues #114 and #260)
-  consentForm: null, // { adult, consent }: the boxes on "Before you go on", for an account that has not agreed (#260)
+  consentForm: null, // { adult, consent, said }: the boxes on "Before you go on" and the view's own error, for an account that has not agreed (#260)
+  behindConsent: "", // the view "Before you go on" stands in front of, kept while Settings is open past it (goTab())
   config: { google: false }, // what the server offers before anyone has signed in
   signup: null, // { email, name, code }: signed in with Google, still owing a name and the invite code
   notice: null, // { text, bad }: what came of linking a Google account (Settings), or of saving a meal (Today)
@@ -291,7 +292,7 @@ function forgetAccountData() {
     weights: [], weighIns: 0, weightSummary: null, road: null, specialDates: [], weightUi: closedWeightUi(), weightForm: null,
     dateForm: null, waist: null, waistForm: null, shirt: null, shirtForm: null, planForm: null, proteinForm: null, usage: null,
     notice: null, feedback: null, feedbackList: null, deleting: null, downloadNote: "", error: "",
-    signup: null, authPassword: "", authCode: "", authEmail: "", authBoxes: null, consentForm: null, forgot: null, emailForm: null,
+    signup: null, authPassword: "", authCode: "", authEmail: "", authBoxes: null, consentForm: null, behindConsent: "", forgot: null, emailForm: null,
     nameForm: null,
   });
 }
@@ -920,16 +921,30 @@ function legalLinks(attrs = { class: "muted small center" }) {
  * the 18-or-older one too (Josh, 2026-12-06, #114), and the server checks both. Every view but
  * Settings waits for it; Settings is where the data can be downloaded or the account deleted
  * instead. Only the page waits: the server answers the account's other requests (Josh, #260).
+ *
+ * It can come up at any moment, as the account is asked for again after an AI use, so it stands in front of
+ * the view and never takes its place: `state.view` and all that view holds stay as they were, and agreeing
+ * shows them again.
  */
 function viewConsent() {
   const f = (state.consentForm ??= { adult: false, consent: false });
   const submit = (e) => {
     e.preventDefault();
+    // What the view behind said as this came up, such as the AI's refusal: run() clears it, agreeing gives it back.
+    f.said ??= state.error;
     run("Saving…", async () => {
-      state.user = (await api("POST", "/api/me/consent", signupBoxesBody(f))).user;
+      try {
+        state.user = (await api("POST", "/api/me/consent", signupBoxesBody(f))).user;
+      } catch (err) {
+        throw err.status === 409 ? new Error(await showNewConsent(f, err.message)) : err;
+      }
       state.consentForm = null;
-      state.view = "today";
-      await loadDay();
+      state.behindConsent = "";
+      state.error = f.said;
+      // Today and Weight load again. Any other view is as it was left; the camera, which render() stopped, starts.
+      if (state.view === "today") await loadDay();
+      if (state.view === "weight") await loadWeights();
+      if (state.view === "scan") startCamera();
     });
   };
   return h(
@@ -947,6 +962,20 @@ function viewConsent() {
       h("p", { class: "muted small" }, "If you do not agree, Settings is where you can download everything the app holds about you, or delete your account."),
     ),
   );
+}
+
+/**
+ * After a 409, which says the consent's wording changed since this page loaded it: the wording in force is
+ * shown and its box unticked. Reloading the page, as the server's sentence (`said`) asks, would lose what
+ * "Before you go on" stands in front of. Returns what to say, in the iPhone app's words (ConsentForm.swift).
+ */
+async function showNewConsent(f, said) {
+  const config = await api("GET", "/api/config", undefined, { anyAccount: true }).catch(() => null);
+  if (!config) return "The wording of the health data consent may have changed, and the page could not check it. Check your connection, then try again.";
+  if (config.consent?.version === state.config.consent?.version) return said;
+  state.config = config;
+  f.consent = false;
+  return "The wording of the health data consent has changed since this screen opened. Read it again, and tick the box if you agree.";
 }
 
 /** Said where the AI would be, while the account may not use it (issue #65; the server refuses too). */
@@ -5136,7 +5165,7 @@ function planFormFrom(u) {
     mode: u.plan_start_day ? "plan" : "fixed",
     calorie_goal: u.calorie_goal,
     sex: u.sex ?? "",
-    birth_date: u.birth_date ?? "",
+    birth_year: u.birth_year ?? "",
     feet: u.height_in ? Math.floor(u.height_in / 12) : "",
     inches: u.height_in ? round1(u.height_in % 12) : "",
     activity: u.activity ?? 1.375,
@@ -5314,7 +5343,7 @@ function viewSettings() {
         state.user = (
           await api("PUT", "/api/plan", {
             sex: f.sex,
-            birth_date: f.birth_date,
+            birth_year: Number(f.birth_year),
             height_in: Number(f.feet) * 12 + Number(f.inches || 0),
             activity: Number(f.activity),
             ...(byDate ? { goal_day: f.goal_day } : { pace_pct: Number(f.pace_pct) }),
@@ -5369,7 +5398,7 @@ function viewSettings() {
           "div",
           { class: "row" },
           h("label", { class: "grow" }, "Sex", select("sex", [["", "Choose…"], ["male", "Male"], ["female", "Female"]], drawSuggestions)),
-          h("label", { class: "grow" }, "Birth date", input("birth_date", { type: "date", max: localDay(new Date()), required: true })),
+          h("label", { class: "grow" }, "Birth year", input("birth_year", { type: "number", inputmode: "numeric", min: "1900", max: String(new Date().getFullYear()), step: "1", required: true })),
         ),
         h(
           "div",
@@ -5674,21 +5703,47 @@ function deleteAccountCard() {
   );
 }
 
+/** The views that are a tab's own. Every other one is reached from these, and holds something unsaved. */
+const TAB_VIEWS = ["today", "weight", "settings"];
+
+/**
+ * A tab, tapped. While "Before you go on" is up, or Settings is open past it, the view it stands in front of
+ * is kept as it was, so agreeing gives it back: Today and Weight then lead back to a meal or another entry
+ * not yet saved, not away from it, and to their own view without starting its forms again.
+ */
+function goTab(view) {
+  if (state.user?.needs_consent) {
+    if (state.view !== "settings") {
+      state.behindConsent = state.view;
+      if (state.consentForm) state.consentForm.said ??= state.error;
+    }
+    const held = state.behindConsent;
+    if (view !== "settings" && held && (held === view || !TAB_VIEWS.includes(held))) {
+      state.error = "";
+      state.view = held;
+      return render();
+    }
+    // Another view: what the last one said is not its own.
+    if (view !== "settings" && state.consentForm) state.consentForm.said = "";
+  }
+  go(view);
+}
+
 function tabs() {
   const tab = (view, label) =>
-    h("button", { class: state.view === view ? "on" : "", onclick: () => go(view) }, label);
+    h("button", { class: state.view === view ? "on" : "", onclick: () => goTab(view) }, label);
   return h("nav", { class: "tabs" }, h("div", {}, tab("today", "Today"), tab("weight", "Weight"), tab("settings", "Settings")));
 }
 
 function render() {
+  // An account with no consent to the wording in force is asked for it before anything but Settings (issue #260).
+  const askConsent = state.user?.needs_consent && state.view !== "settings";
   // However the scanner was left (back, a result, signing out), the camera goes off with it.
-  if (state.view !== "scan" || !state.user) stopCamera();
+  if (state.view !== "scan" || !state.user || askConsent) stopCamera();
   const views = {
     today: viewToday, compose: viewCompose, meal: viewMeal, again: viewAgain, finish: viewFinish,
     scan: viewScan, question: viewQuestion, product: viewProduct, label: viewLabel, weight: viewWeight, settings: viewSettings,
   };
-  // An account with no consent to the wording in force is asked for it before anything but Settings (issue #260).
-  const askConsent = state.user?.needs_consent && state.view !== "settings";
   root.replaceChildren(
     // A link from an email comes first, signed in or not.
     state.mailLink

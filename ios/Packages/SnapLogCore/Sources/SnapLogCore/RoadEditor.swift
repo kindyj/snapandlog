@@ -124,6 +124,14 @@ public struct SpecialDateForm: Equatable, Sendable {
         case send(SpecialDateBody)
     }
 
+    /// What is said when `check` answers `.missing(field)`.
+    public static func words(missing field: Field) -> String {
+        switch field {
+        case .name: MissingField.name
+        case .day: MissingField.dateDay
+        }
+    }
+
     /// What Safari checks of the page's form before `save` runs, field by field in the form's order: the
     /// name (`required`), then the day (`required`, `min` `dayMin(df)`, `max` 2100-12-31). A name of white
     /// space alone is not empty to a browser, so it is sent and the server refuses it in its words ("Give
@@ -470,6 +478,15 @@ public struct SizeForm: Equatable, Sendable {
         /// Not sent, for this reason, said in the form; the cursor goes to the field, if it takes one.
         case refused(String, Field)
         case send(SizeBody)
+    }
+
+    /// What is said when `check` answers `.missing(field)`: of the sizes only the waist can be missing,
+    /// the shirt's choice being refused in Safari's words.
+    public static func words(missing field: Field) -> String {
+        switch field {
+        case .size: MissingField.waist
+        case .weight: MissingField.weightThen
+        }
     }
 
     /// What Safari checks of the page's form before `save` runs, field by field: the size, then the

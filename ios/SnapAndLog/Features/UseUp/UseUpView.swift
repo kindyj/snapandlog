@@ -39,6 +39,8 @@ struct UseUpView: View {
 
     @Environment(AppModel.self) private var model
     @State private var error: String?
+    /// The empty field that holds "Look it up" or "Add" back, until the next press or anything typed.
+    @State private var held: Held<UseUpDraft.Field>?
     /// What the overlay says while a request is out ("" for a removal, as on the page); nil when none is.
     @State private var busy: String?
     /// Each number field's selection, set to the whole of it when it gains the cursor. Dropped when its text
@@ -93,8 +95,14 @@ struct UseUpView: View {
             }
         }
         .onChange(of: focus) { before, now in moved(from: before, to: now) }
+        .onChange(of: typedFields) { held = nil }
         // Again when the screen comes back from the camera before the list had loaded.
         .task { await loadLookups() }
+    }
+
+    /// What has been typed in the fields `held` can name.
+    private var typedFields: [String] {
+        [draft.kcal, draft.food, draft.one?.name ?? "", draft.one?.kcal ?? "", draft.one?.grams ?? ""]
     }
 
     // MARK: The cursor
@@ -137,12 +145,14 @@ struct UseUpView: View {
                 UseUp.caloriesToUseLabel, text: Binding(get: { draft.kcal }, set: { draft.typeCalories($0) }),
                 selection: selection(.form(.caloriesToUse)), field: .form(.caloriesToUse), focus: $focus, id: "use-up-calories", centred: false
             )
+            HeldLine(held, at: .caloriesToUse)
             FormTextField(
                 UseUpDraft.foodLabel, text: Binding(get: { draft.food }, set: { draft.typeFood($0) }),
                 field: .form(.food), focus: $focus, id: "use-up-food", prompt: UseUpDraft.foodPlaceholder
             )
             .submitLabel(.search)
             .onSubmit { lookUp() }
+            HeldLine(held, at: .food)
             // Side by side where both fit on one line, else one under the other.
             ViewThatFits(in: .horizontal) {
                 EqualWidthRow { lookUpButton; scanButton }
@@ -225,6 +235,7 @@ struct UseUpView: View {
                 .accessibilityIdentifier("use-up-amount")
         }
         FormTextField(UseUp.One.nameLabel, text: typed(\.name), field: .form(.name), focus: $focus, id: "use-up-name")
+        HeldLine(held, at: .name)
         HStack(alignment: .bottom, spacing: 8) {
             FormNumberField(
                 UseUp.One.kcalLabel, text: typed(\.kcal), selection: selection(.form(.kcal)), field: .form(.kcal), focus: $focus,
@@ -235,6 +246,8 @@ struct UseUpView: View {
                 id: "use-up-in-grams", centred: false
             )
         }
+        HeldLine(held, at: .kcal)
+        HeldLine(held, at: .grams)
         small(UseUp.One.labelHint)
     }
 
@@ -508,9 +521,10 @@ struct UseUpView: View {
     /// "Look it up with AI": text that matches a saved lookup is answered from it by the server, with no AI.
     private func lookUp() {
         guard busy == nil else { return }
+        held = nil
         switch draft.lookUp() {
         case .missing(let field):
-            focus = .form(field)
+            hold(field)
         case .refused(let why, let field):
             fail(why)
             focus = .form(field)
@@ -522,6 +536,12 @@ struct UseUpView: View {
                 if let refused = draft.show(answer) { fail(refused) }
             }
         }
+    }
+
+    /// Says which field is empty, under it, and puts the cursor in it.
+    private func hold(_ field: UseUpDraft.Field) {
+        held = Held(field, UseUpDraft.words(missing: field))
+        focus = .form(field)
     }
 
     /// "I have the label, so I will enter its calories".
@@ -569,11 +589,12 @@ struct UseUpView: View {
     /// person switch apps: tried again, it would add the meal twice.
     private func add() {
         guard busy == nil else { return }
+        held = nil
         switch draft.add(day: day, slot: draft.slot ?? Slots.slotForTime(Date())) {
         case .nothing:
             return
         case .missing(let field):
-            focus = .form(field)
+            hold(field)
         case .send(let body):
             run("Saving…") {
                 let saved = try await withTimeInTheBackground("Save a meal") { try await model.api.saveMeal(id: nil, body) }

@@ -63,6 +63,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         // No password: nothing is sent, and it is said.
         create(app)
         XCTAssertTrue(app.staticTexts["Type a password."].waitForExistence(timeout: 10), "an empty password was not said")
+        snap("sign-up-empty-password", after: 1)
         pause(1)
         XCTAssertTrue(server.requests("POST", "/api/register").isEmpty, "a form with no password was sent")
 
@@ -277,6 +278,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         name.tap()
         signIn.tap()
         XCTAssertTrue(app.staticTexts["Type your name."].waitForExistence(timeout: 10), "an empty name was not said")
+        snap("sign-in-empty-name", after: 1)
 
         typeAndWait("Pat", into: name)
         XCTAssertFalse(app.staticTexts["Type your name."].exists, "it is still said once typed")

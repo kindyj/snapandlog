@@ -34,7 +34,8 @@ final class EmailCardTests: ScreenshotTestCase {
 
         // Nothing typed: nothing sent, it is said, the cursor in the address.
         add.tap()
-        XCTAssertTrue(says("Enter an email address", app).waitForExistence(timeout: 10), "an empty address was not said")
+        XCTAssertTrue(says("Type your email address.", app).waitForExistence(timeout: 10), "an empty address was not said")
+        snap("settings-email-empty", after: 1)
         let address = app.textFields["email-address"]
         XCTAssertTrue(waitForFocus(address), "the cursor did not go to the address")
 

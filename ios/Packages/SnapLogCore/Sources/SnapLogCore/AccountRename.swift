@@ -28,6 +28,14 @@ public struct AccountRenameForm: Equatable, Sendable {
         return nil
     }
 
+    /// What is said under an empty field `missing` names.
+    public static func words(missing field: Field) -> String {
+        switch field {
+        case .name: MissingField.name
+        case .password: MissingField.yourPassword
+        }
+    }
+
     /// The body, as `nameCard` sends it: the name as typed (the server cleans it, `accountName`), and the
     /// password only for an account that has one.
     public func body(askingForThePassword: Bool) -> AccountRenameBody {

@@ -246,6 +246,8 @@ struct LabelFormView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// Each number field's selection, set to the whole of it when it gains the cursor.
     @State private var selections: [LabelField: TextSelection] = [:]
+    /// The empty field that holds the button back, until the next press or a change to the form.
+    @State private var held: Held<LabelForm.Field>?
 
     var body: some View {
         Text(LabelForm.checkLine)
@@ -261,13 +263,19 @@ struct LabelFormView: View {
         }
         Card {
             textField(LabelForm.nameLabel, limited(\.name), .name, id: "label-name", prompt: LabelForm.namePlaceholder)
+            HeldLine(held, at: .name)
             textField(LabelForm.brandLabel, limited(\.brand), .brand, id: "label-brand")
             textField(LabelForm.printedLabel, limited(\.servingText), .printed, id: "label-printed", prompt: LabelForm.printedPlaceholder)
             servingRow
+            HeldLine(held, at: .servingAmount)
             Text(LabelForm.perServing)
                 .font(.subheadline)
                 .foregroundStyle(Theme.ink)
             numbers
+            HeldLine(held, at: .calories)
+            HeldLine(held, at: .protein)
+            HeldLine(held, at: .carbs)
+            HeldLine(held, at: .fat)
             if let error = form.error {
                 ErrorLine(error)
             }
@@ -275,6 +283,7 @@ struct LabelFormView: View {
         }
         // Return in a text field sends the form, as Enter does in the page's.
         .onSubmit { save() }
+        .onChange(of: form) { held = nil }
         .onChange(of: focus.wrappedValue) { _, now in
             guard case .label(let field)? = now, numberText(field) != nil else { return }
             // The page's `onfocus: select()`. On the next turn of the main thread, once the field has put
@@ -359,8 +368,10 @@ struct LabelFormView: View {
     /// for every save), and with none, the food at once.
     private func save() {
         guard busy == nil else { return }
+        held = nil
         switch form.check(barcode: barcode) {
         case .missing(let field):
+            held = Held(field, LabelForm.words(missing: field, unit: form.servingUnit))
             focus.wrappedValue = .label(LabelField(field))
         case .refused(let words, let field):
             form.error = words

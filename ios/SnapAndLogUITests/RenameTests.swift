@@ -61,6 +61,8 @@ final class RenameTests: ScreenshotTestCase {
         let change = app.buttons["Change the name"]
         reach(change, app)
         change.tap()
+        XCTAssertTrue(app.staticTexts["Type a name."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("settings-rename-empty-name", after: 1)
         pause(1)
         XCTAssertTrue(server.requests("PUT", "/api/me/name").isEmpty, "an empty name was sent")
 
@@ -131,6 +133,8 @@ final class RenameTests: ScreenshotTestCase {
         let password = app.secureTextFields["rename-password"]
         XCTAssertTrue(waitForFocus(password), "Next did not go to the password")
         app.typeText("\n")
+        XCTAssertTrue(app.staticTexts["Type your password."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("settings-rename-empty-password", after: 1)
         pause(1)
         XCTAssertTrue(server.requests("PUT", "/api/me/name").isEmpty, "the name was sent without the password")
 

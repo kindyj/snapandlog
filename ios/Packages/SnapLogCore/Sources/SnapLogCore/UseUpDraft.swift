@@ -188,6 +188,17 @@ public struct UseUpDraft: Equatable, Sendable {
         case caloriesToUse, food, name, kcal, grams
     }
 
+    /// What is said when `lookUp` or `add` answers `.missing(field)`.
+    public static func words(missing field: Field) -> String {
+        switch field {
+        case .caloriesToUse: MissingField.caloriesToUse
+        case .food: MissingField.food
+        case .name: MissingField.name
+        case .kcal: MissingField.calories
+        case .grams: MissingField.grams
+        }
+    }
+
     /// What "Look it up with AI" does: the page's form, whose two fields are `required`.
     public enum LookUp: Equatable, Sendable {
         case missing(Field)

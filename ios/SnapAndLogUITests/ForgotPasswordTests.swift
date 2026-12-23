@@ -35,13 +35,16 @@ final class ForgotPasswordTests: ScreenshotTestCase {
 
         // Nothing typed: nothing sent, it is said, the cursor in the field.
         ask(app)
-        XCTAssertTrue(app.staticTexts["Enter an email address"].waitForExistence(timeout: 10), "an empty address was not said")
+        let noAddress = app.staticTexts["Type your email address."]
+        XCTAssertTrue(noAddress.waitForExistence(timeout: 10), "an empty address was not said")
+        snap("forgot-password-empty")
         pause(1)
         XCTAssertTrue(server.requests("POST", "/api/password/forgot").isEmpty, "an empty address was sent")
 
         // Not an address: Safari's words, nothing sent.
         XCTAssertTrue(waitForFocus(email), "the cursor did not go to the address")
         typeAndWait("sam", into: email)
+        XCTAssertFalse(noAddress.exists, "it is still said of an address that is typed")
         ask(app)
         XCTAssertTrue(app.staticTexts["Enter an email address"].waitForExistence(timeout: 10), "an address that is not one was not held back")
         XCTAssertTrue(server.requests("POST", "/api/password/forgot").isEmpty, "an address that is not one was sent")

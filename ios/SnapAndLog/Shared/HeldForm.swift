@@ -1,26 +1,73 @@
 import SwiftUI
 
-/// Has VoiceOver say why a form was not sent. A sentence drawn on the screen is not read by itself, and
-/// the field the cursor goes to says nothing of it, so it is announced, ahead of that field's own words.
-func sayToVoiceOver(_ words: String) {
-    var spoken = AttributedString(words)
-    spoken.accessibilitySpeechAnnouncementPriority = .high
-    AccessibilityNotification.Announcement(spoken).post()
+/// What holds a form back at an empty or refused field, shown under that field (`HeldLine`). Made when a
+/// button is pressed, which has VoiceOver say it: a sentence drawn on the screen is not read by itself,
+/// and the field the cursor goes to says nothing of it.
+///
+/// A form lets go of it once what it names changes, so that it never asks for what has been typed, or for
+/// a field the form no longer has: `.onChange(of: form) { held = nil }`. A server's refusal is not held
+/// here, and stays as each form keeps it.
+struct Held<Field: Hashable>: Equatable {
+    let field: Field
+    let words: String
+    /// New at every press, so that the same sentence is brought into sight again.
+    let press = UUID()
+
+    init(_ field: Field, _ words: String) {
+        self.field = field
+        self.words = words
+        var spoken = AttributedString(words)
+        // Ahead of the words of the field the cursor is moving to.
+        spoken.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(spoken).post()
+    }
 }
 
-/// Brings the field named by `target` (its `.id`) to the middle of the page, then clears `target`. For a
-/// form held back at a field that may be off the screen, the cursor perhaps already in it, so that
-/// moving the cursor there would scroll nothing.
-struct ScrollsToHeld<ID: Hashable>: ViewModifier {
-    @Binding var target: ID?
+/// The sentence of `held`, at its field and nowhere else. It asks the page to bring it into sight
+/// (`BringsHeldIntoSight`), since the button pressed may be far from the field, the cursor perhaps
+/// already in it.
+struct HeldLine<Field: Hashable>: View {
+    private let held: Held<Field>?
+    private let field: Field
+
+    init(_ held: Held<Field>?, at field: Field) {
+        self.held = held
+        self.field = field
+    }
+
+    var body: some View {
+        if let held, held.field == field {
+            ErrorLine(held.words)
+                .id(held.press)
+                .preference(key: HeldInSight.self, value: held.press)
+        }
+    }
+}
+
+/// The `HeldLine` on the page now.
+private nonisolated struct HeldInSight: PreferenceKey {
+    static let defaultValue: UUID? = nil
+
+    static func reduce(value: inout UUID?, nextValue: () -> UUID?) {
+        value = nextValue() ?? value
+    }
+}
+
+/// Scrolls a page to the middle of the `HeldLine` that has just appeared on it. `Page` does this for every
+/// screen, so a form has nothing to wire.
+struct BringsHeldIntoSight: ViewModifier {
+    @State private var press: UUID?
 
     func body(content: Content) -> some View {
         ScrollViewReader { scroller in
-            content.onChange(of: target) { _, next in
-                guard let next else { return }
-                withAnimation { scroller.scrollTo(next, anchor: .center) }
-                target = nil
-            }
+            content
+                .onPreferenceChange(HeldInSight.self) { next in
+                    Task { @MainActor in press = next }
+                }
+                .onChange(of: press) { _, next in
+                    guard let next else { return }
+                    withAnimation { scroller.scrollTo(next, anchor: .center) }
+                }
         }
     }
 }

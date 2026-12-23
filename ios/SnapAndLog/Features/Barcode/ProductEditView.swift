@@ -43,6 +43,8 @@ struct ProductEditView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var form: ProductEditForm
+    /// The empty field that holds Save back, until the next press or a change to the form.
+    @State private var held: Held<ProductEditForm.Field>?
     /// The form as it opened, to know whether a swipe down would lose anything.
     private let opened: ProductEditForm
     /// What the overlay says while the numbers are being saved; nil when they are not.
@@ -67,6 +69,7 @@ struct ProductEditView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Card {
                     textField(ProductEditForm.nameLabel, nameText, .name, id: "fix-name")
+                    HeldLine(held, at: .name)
                     textField(ProductEditForm.brandLabel, brandText, .brand, id: "fix-brand")
                     LabelledField(label: ProductEditForm.measuredIn) {
                         Picker(ProductEditForm.measuredIn, selection: $form.unit) {
@@ -83,6 +86,10 @@ struct ProductEditView: View {
                         .font(.subheadline)
                         .foregroundStyle(Theme.ink)
                     numbers
+                    HeldLine(held, at: .kcal)
+                    HeldLine(held, at: .protein)
+                    HeldLine(held, at: .carbs)
+                    HeldLine(held, at: .fat)
                     servingRow
                     if let error = form.error {
                         ErrorLine(error)
@@ -109,6 +116,7 @@ struct ProductEditView: View {
                 }
             }
         }
+        .onChange(of: form) { held = nil }
         .interactiveDismissDisabled(busy != nil || form.differs(from: opened))
         // Return in a text field sends the form, as Enter does in the page's.
         .onSubmit { save() }
@@ -194,8 +202,10 @@ struct ProductEditView: View {
         guard busy == nil else { return }
         let before = product
         let body: ProductEditBody
+        held = nil
         switch form.check(for: before) {
         case .missing(let field):
+            held = Held(field, ProductEditForm.words(missing: field, unit: form.unit))
             focus = Field(field)
             return
         case .refused(let words, let field):

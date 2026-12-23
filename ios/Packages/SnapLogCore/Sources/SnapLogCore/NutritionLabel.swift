@@ -317,6 +317,18 @@ public struct LabelForm: Equatable, Sendable {
         case food(Product)
     }
 
+    /// What is said when `check` answers `.missing(field)`.
+    public static func words(missing field: Field, unit: String) -> String {
+        switch field {
+        case .name: MissingField.name
+        case .servingAmount: MissingField.servingSize(unit: unit)
+        case .calories: MissingField.calories
+        case .protein: MissingField.protein
+        case .carbs: MissingField.carbs
+        case .fat: MissingField.fat
+        }
+    }
+
     /// Safari's checks of the form, field by field from the top (the name, then the five numbers), then the
     /// page's `save` in `viewLabelForm`: a serving's amount above 0, the numbers per 100 g (or ml) from the
     /// serving's, and for a food with no barcode, whose numbers never reach the server's checks, what those

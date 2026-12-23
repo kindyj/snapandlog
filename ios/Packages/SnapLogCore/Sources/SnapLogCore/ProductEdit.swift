@@ -117,6 +117,18 @@ public struct ProductEditForm: Equatable, Sendable {
         case send(ProductEditBody)
     }
 
+    /// What is said when `check` answers `.missing(field)`. The serving is not required here.
+    public static func words(missing field: Field, unit: String) -> String {
+        switch field {
+        case .name: MissingField.name
+        case .kcal: MissingField.calories
+        case .protein: MissingField.protein
+        case .carbs: MissingField.carbs
+        case .fat: MissingField.fat
+        case .servingG: MissingField.servingSize(unit: unit)
+        }
+    }
+
     /// Safari's checks of the form, field by field from the top, then `per100Problem` on the body the page
     /// builds (`save` in `viewProductEdit`). `p` is the product the form is for: a fix to a label this
     /// person photographed stays a label, and anything else is a correction.

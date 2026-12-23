@@ -10,8 +10,7 @@ public enum MissingField {
     public static let newPassword = "Type a password."
     public static let yourPassword = "Type your password."
     public static let inviteCode = "Type the invite code."
-    /// The words a value that is not an address gets too.
-    public static let email = EmailField.notAnAddress
+    public static let email = "Type your email address."
     public static let weight = "Type your weight."
     public static let calorieGoal = "Type the calories a day."
     public static let birthYear = "Type your birth year."
@@ -20,4 +19,17 @@ public enum MissingField {
     public static let goalWeight = "Type your goal weight."
     public static let goalDay = "Choose the day to reach your goal weight by."
     public static let startDay = "Choose the day the plan starts."
+    public static let dateDay = "Choose a day."
+    public static let waist = "Type your waist size."
+    public static let weightThen = "Type what you weighed then."
+    public static let calories = "Type the calories."
+    public static let protein = "Type the protein."
+    public static let carbs = "Type the carbs."
+    public static let fat = "Type the fat."
+    public static let caloriesToUse = "Type the calories to use."
+    public static let food = "Type a food."
+    public static let grams = "Type the grams."
+    public static func servingSize(unit: String) -> String {
+        "Type the \(unit == "ml" ? "millilitres" : "grams") in one serving."
+    }
 }

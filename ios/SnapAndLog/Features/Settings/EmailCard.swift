@@ -40,7 +40,7 @@ struct EmailCard: View {
     @Binding private var busy: String?
     @State private var form = EmailAddressForm()
     /// What holds "Add" or "Change" back, said under its field until the next press or anything typed.
-    @State private var held: EmailAddressForm.Hold?
+    @State private var held: Held<EmailAddressForm.Field>?
     @State private var error: String?
     @State private var done: String?
     @FocusState private var focus: EmailAddressForm.Field?
@@ -106,7 +106,7 @@ struct EmailCard: View {
                 .focused($focus, equals: .email)
                 .onSubmit { focus = .password }
         }
-        heldWords(.email)
+        HeldLine(held, at: .email)
         LabelledField(label: EmailAddressCard.password) {
             SecureField(EmailAddressCard.password, text: $form.password, prompt: Text(""))
                 .accessibilityLabel(EmailAddressCard.password)
@@ -116,16 +116,10 @@ struct EmailCard: View {
                 .focused($focus, equals: .password)
                 .onSubmit { save() }
         }
-        heldWords(.password)
+        HeldLine(held, at: .password)
         WideButton(user.email == nil ? EmailAddressCard.add : EmailAddressCard.change) { save() }
         if user.email != nil {
             WideButton(EmailAddressCard.remove) { remove() }
-        }
-    }
-
-    @ViewBuilder private func heldWords(_ field: EmailAddressForm.Field) -> some View {
-        if let held, held.field == field {
-            ErrorLine(held.words)
         }
     }
 
@@ -146,10 +140,10 @@ struct EmailCard: View {
 
     private func save() {
         guard busy == nil else { return }
-        held = form.hold()
-        if let held {
-            sayToVoiceOver(held.words)
-            focus = held.field
+        let hold = form.hold()
+        held = hold.map { Held($0.field, $0.words) }
+        if let hold {
+            focus = hold.field
             return
         }
         let body = form.changeBody

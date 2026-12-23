@@ -30,6 +30,9 @@ struct WeightView: View {
     @State private var answerDay = Days.localDay(Date())
     /// What the top row says (`state.error`): a refusal, a failure, or a day the server would not take.
     @State private var error: String?
+    /// The empty field that holds a weigh-in, a date or a size back, until the next press of its button
+    /// or anything typed. Not in `error`, so a log still loading stays "Loading…".
+    @State private var held: Held<WeightField>?
     /// The top row (`state.weightForm`): the day and the weight as typed.
     @State private var day = Days.localDay(Date())
     @State private var weight = ""
@@ -84,7 +87,7 @@ struct WeightView: View {
                             RoadEditorView(
                                 answer: answer, today: today, error: editError,
                                 dateForm: $dateForm, waistForm: $waistForm, shirtForm: $shirtForm,
-                                pickingDay: $pickingDateDay, focus: $focus, sending: sending,
+                                pickingDay: $pickingDateDay, focus: $focus, held: held, sending: sending,
                                 actions: RoadEditorActions(
                                     done: { closeEditor() },
                                     saveDate: { saveDate() },
@@ -116,6 +119,9 @@ struct WeightView: View {
                     }
                 }
             }
+            .onChange(of: dateForm) { held = nil }
+            .onChange(of: waistForm) { held = nil }
+            .onChange(of: shirtForm) { held = nil }
             // No navigation bar: `Page` covers the clock with a strip of the page's colour.
             .toolbar(.hidden, for: .navigationBar)
             .toolbar {
@@ -188,10 +194,12 @@ struct WeightView: View {
                     .accessibilityHidden(true)
                 SaveButton { save() }
             }
+            HeldLine(held, at: .weight)
             if let error {
                 ErrorLine(error)
             }
         }
+        .onChange(of: weight) { held = nil }
     }
 
     /// `.daypick`: the day as a word and "▾", which opens a calendar from Jan 1, 2000 to today.
@@ -262,10 +270,10 @@ struct WeightView: View {
     private func save() {
         guard !sending else { return }
         let value: Double
+        held = nil
         switch WeighInRow.check(weight) {
         case .empty:
-            error = MissingField.weight
-            sayToVoiceOver(MissingField.weight)
+            held = Held(.weight, MissingField.weight)
             focus = .weight
             return
         case .refused(let message):
@@ -391,8 +399,10 @@ struct WeightView: View {
     private func saveDate() {
         guard !sending, let form = dateForm else { return }
         let body: SpecialDateBody
+        held = nil
         switch form.check() {
         case .missing(.name):
+            held = Held(.dateName, SpecialDateForm.words(missing: .name))
             focus = .dateName
             return
         case .missing(.day):
@@ -449,8 +459,10 @@ struct WeightView: View {
     private func saveSize(_ kind: SizeKind) {
         guard !sending, let form = sizeForm(kind) else { return }
         let body: SizeBody
+        held = nil
         switch form.check() {
         case .missing(let field):
+            held = Held(cursor(kind, field), SizeForm.words(missing: field))
             focus = cursor(kind, field)
             return
         case .refused(let words, let field):
@@ -554,6 +566,7 @@ struct WeightView: View {
         allOpen = false
         pickingDay = false
         error = nil
+        held = nil
         editing = false
         editError = nil
         dateForm = nil

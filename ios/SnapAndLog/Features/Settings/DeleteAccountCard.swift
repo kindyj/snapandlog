@@ -35,7 +35,13 @@ struct DeleteAccountCard: View {
     @State private var askingPassword = false
     @State private var password = ""
     @State private var error: String?
+    /// "Type your password.", under the field, until the next press or anything typed.
+    @State private var held: Held<Missing>?
     @FocusState private var passwordFocused: Bool
+
+    private nonisolated enum Missing: Hashable {
+        case password
+    }
 
     init(user: User?, busy: Binding<String?>) {
         self.user = user
@@ -67,12 +73,14 @@ struct DeleteAccountCard: View {
                         .focused($passwordFocused)
                         .onSubmit { deleteWithPassword() }
                 }
+                HeldLine(held, at: .password)
                 errorLine
                 DangerButton("Delete everything for good") { deleteWithPassword() }
                 WideButton("Keep my account") {
                     askingPassword = false
                     password = ""
                     error = nil
+                    held = nil
                 }
             } else {
                 if ways.count > 1 {
@@ -86,6 +94,7 @@ struct DeleteAccountCard: View {
                 }
             }
         }
+        .onChange(of: password) { held = nil }
         // An alert, not a confirmation dialog: on iOS 26 that is a popover whose only way out is a tap
         // outside it, and this question should say plainly what each choice does.
         .alert("Delete your account?", isPresented: $confirming) {
@@ -174,8 +183,10 @@ struct DeleteAccountCard: View {
 
     private func deleteWithPassword() {
         guard busy == nil else { return }
-        // `required` on the page: nothing is sent, and the cursor goes to it.
+        // `required` on the page: nothing is sent, it is said, and the cursor goes to it.
+        held = nil
         if password.isEmpty {
+            held = Held(.password, MissingField.yourPassword)
             passwordFocused = true
             return
         }

@@ -39,9 +39,7 @@ struct SignInView: View {
     @State private var error: String?
     /// What holds the form back, said under its field until the next press of the button or anything
     /// typed, as Safari's bubble goes once something is typed.
-    @State private var held: PasswordSignUpForm.Hold?
-    /// The field to scroll into view: one held back, the cursor perhaps already in it.
-    @State private var scrollTarget: PasswordSignUpForm.Field?
+    @State private var held: Held<PasswordSignUpForm.Field>?
     /// A failure of Sign in with Apple, said under its button.
     @State private var appleError: String?
     /// A failure of Sign in with Google, said under its button.
@@ -97,7 +95,6 @@ struct SignInView: View {
 
     private var authPage: some View {
         page
-            .modifier(ScrollsToHeld(target: $scrollTarget))
             // Safari's bubble goes once something is typed.
             .onChange(of: form) { held = nil }
     }
@@ -149,8 +146,7 @@ struct SignInView: View {
                 .focused($focus, equals: .name)
                 .onSubmit { focus = .password }
         }
-        .id(PasswordSignUpForm.Field.name)
-        heldWords(.name)
+        HeldLine(held, at: .name)
         LabelledField(label: passwordLabel) {
             SecureField("Password", text: $form.password, prompt: Text(""))
                 .accessibilityLabel(passwordLabel)
@@ -161,8 +157,7 @@ struct SignInView: View {
                     if creating { focus = afterPassword } else { signIn() }
                 }
         }
-        .id(PasswordSignUpForm.Field.password)
-        heldWords(.password)
+        HeldLine(held, at: .password)
         if creating, let config, let boxes {
             signUpFields(config, boxes)
         }
@@ -195,8 +190,7 @@ struct SignInView: View {
                     .focused($focus, equals: .email)
                     .onSubmit { focus = PasswordSignUpForm.asksForTheCode(config) ? .code : nil }
             }
-            .id(PasswordSignUpForm.Field.email)
-            heldWords(.email)
+            HeldLine(held, at: .email)
             Text(verbatim: PasswordSignUpForm.emailNote(config))
                 .font(.footnote)
                 .foregroundStyle(Theme.muted)
@@ -212,29 +206,11 @@ struct SignInView: View {
                     .submitLabel(.done)
                     .focused($focus, equals: .code)
             }
-            .id(PasswordSignUpForm.Field.code)
-            heldWords(.code)
+            HeldLine(held, at: .code)
         }
         CheckBox("I am 18 or older.", isOn: adult, id: "signup-adult")
         CheckBox(boxes.wording.text, isOn: consent, id: "signup-consent")
         LegalLinks()
-    }
-
-    /// What holds the form back, under `field`, while it is the one held back.
-    @ViewBuilder private func heldWords(_ field: PasswordSignUpForm.Field) -> some View {
-        if let held, held.field == field {
-            ErrorLine(held.words)
-        }
-    }
-
-    /// Holds the form back at a field: its sentence under it and said by VoiceOver, the cursor in it and
-    /// the field in sight. Nil lets go of the last.
-    private func holdBack(_ hold: PasswordSignUpForm.Hold?) {
-        held = hold
-        guard let hold else { return }
-        sayToVoiceOver(hold.words)
-        focus = hold.field
-        scrollTarget = hold.field
     }
 
     /// Making an account before /api/config has come: what it asks is not known yet.
@@ -284,6 +260,12 @@ struct SignInView: View {
                     .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    /// Holds the form back at a field: its sentence under it, the cursor in it. Nil lets go of the last.
+    private func holdBack(_ hold: PasswordSignUpForm.Hold?) {
+        held = hold.map { Held($0.field, $0.words) }
+        if let hold { focus = hold.field }
     }
 
     /// The field after the password when making an account, as Return moves through the form.

@@ -232,6 +232,7 @@ final class WeightTests: ScreenshotTestCase {
         // Nothing typed: nothing sent (the requests are checked at the end), and it is said.
         app.buttons["Save"].tap()
         XCTAssertTrue(app.staticTexts["Type your weight."].waitForExistence(timeout: 10), "an empty weight was not said")
+        snap("weight-empty", after: 1)
         XCTAssertTrue(waitForFocus(weight), "the cursor did not go to the weight")
 
         weight.tap()
@@ -606,6 +607,8 @@ final class WeightTests: ScreenshotTestCase {
         save.tap()
         pause(1)
         XCTAssertTrue(server.requests("POST", "/api/special-dates").isEmpty, "a date with no name was sent")
+        XCTAssertTrue(app.staticTexts["Type a name."].waitForExistence(timeout: 5), "a date with no name was not said")
+        snap("weight-date-empty", after: 1)
         dismissKeyboard(app)
         reach(holiday, app)
         holiday.tap()
@@ -771,6 +774,8 @@ final class WeightTests: ScreenshotTestCase {
         saveWaist.tap()
         pause(1)
         XCTAssertTrue(server.requests("PUT", "/api/waist").isEmpty, "a form with no waist was sent")
+        XCTAssertTrue(app.staticTexts["Type your waist size."].waitForExistence(timeout: 5), "an empty waist was not said")
+        snap("weight-waist-empty", after: 1)
         reach(waist, app)
         waist.tap()
         typeAndWait("15", into: waist)

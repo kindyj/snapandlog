@@ -159,6 +159,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         // An empty code: nothing sent, said under it, the cursor in it.
         create(app)
         XCTAssertTrue(app.staticTexts["Type the invite code."].waitForExistence(timeout: 10), "an empty code was not said")
+        snap("apple-sign-up-empty-code", after: 1)
         pause(1)
         XCTAssertEqual(server.requests("POST", "/api/apple/signup").count, 1, "an empty code was sent")
         XCTAssertTrue(waitForFocus(app.textFields["signup-code"]), "the cursor did not go to the code")

@@ -166,6 +166,8 @@ final class ProductExtrasTests: ScreenshotTestCase {
         let save = app.buttons["Save my numbers"]
         tapInTheForm(save, app)
         XCTAssertTrue(waitForFocus(kcal), "Save did not put the cursor in the empty calories")
+        XCTAssertTrue(app.staticTexts["Type the calories."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("product-edit-empty-calories", after: 1)
         app.typeText("950")
         XCTAssertTrue(waitFor(timeout: 5) { kcal.value as? String == "950" }, "the calories hold \(String(describing: kcal.value))")
         putTheKeyboardAway(app)

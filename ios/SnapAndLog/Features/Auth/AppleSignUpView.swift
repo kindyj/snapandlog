@@ -20,8 +20,7 @@ struct AppleSignUpView: View {
     @State private var error: String?
     /// The empty field that holds the form back, its sentence said under it until the next "Create
     /// account" or anything typed.
-    @State private var held: AppleSignUpForm.Field?
-    @State private var scrollTarget: AppleSignUpForm.Field?
+    @State private var held: Held<AppleSignUpForm.Field>?
     @State private var busy = false
     @FocusState private var focus: AppleSignUpForm.Field?
 
@@ -68,8 +67,7 @@ struct AppleSignUpView: View {
                             .submitLabel(.done)
                             .focused($focus, equals: .code)
                     }
-                    .id(AppleSignUpForm.Field.code)
-                    heldWords(.code)
+                    HeldLine(held, at: .code)
                 }
                 CheckBox("I am 18 or older.", isOn: $form.adult, id: "signup-adult")
                 CheckBox(config.consent.text, isOn: $form.consent, id: "signup-consent")
@@ -91,18 +89,11 @@ struct AppleSignUpView: View {
                 .foregroundStyle(Theme.brand)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
-        .modifier(ScrollsToHeld(target: $scrollTarget))
         .onChange(of: form) { held = nil }
         .overlay {
             if busy {
                 BusyOverlay("Creating your account…")
             }
-        }
-    }
-
-    @ViewBuilder private func heldWords(_ field: AppleSignUpForm.Field) -> some View {
-        if held == field {
-            ErrorLine(AppleSignUpForm.words(missing: field))
         }
     }
 
@@ -115,11 +106,10 @@ struct AppleSignUpView: View {
         guard !busy else { return }
         // Empty `required` fields: nothing is sent, and the first says so, the cursor in it, as in a
         // browser.
-        held = form.missing(askingForTheCode: askCode)
-        if let held {
-            sayToVoiceOver(AppleSignUpForm.words(missing: held))
-            focus = held
-            scrollTarget = held
+        let missing = form.missing(askingForTheCode: askCode)
+        held = missing.map { Held($0, AppleSignUpForm.words(missing: $0)) }
+        if let missing {
+            focus = missing
             return
         }
         busy = true

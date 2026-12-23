@@ -98,7 +98,7 @@ final class DownloadsTests: ScreenshotTestCase {
             (try .fixture("photos-too-many.json", scenario: answers), "There are too many photos for one download.", "too-many"),
             (try .fixture("photos-unreachable.json", scenario: answers), "Your photos could not be fetched just now. Please try again in a few minutes.", "unreachable"),
             (.json(#"{"error":"Something went wrong on the server."}"#, status: 500), "Something went wrong on the server. Try again.", "failed"),
-            (cut, "The download was cut off before it finished, so nothing was kept. Try again.", "cut-off"),
+            (cut, "The download was cut off before it finished, so nothing was kept. It still counts as one of today's 3 photo downloads. Try again.", "cut-off"),
         ]
         for (answer, words, name) in refusals {
             server.answer("GET", route, answer)
@@ -132,6 +132,7 @@ final class DownloadsTests: ScreenshotTestCase {
         XCTAssertTrue(stop.waitForExistence(timeout: 10), "no way to stop the download")
         reach(stop, app)
         snap("settings-downloads-photos-under-way")
+        XCTAssertTrue(app.staticTexts["If you stop it, or it is cut off, it still counts as one of today's 3 photo downloads."].exists)
         stop.tap()
         XCTAssertTrue(stop.waitForNonExistence(timeout: 5), "the download was not stopped")
         XCTAssertTrue(photos.isEnabled)

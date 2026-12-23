@@ -38,6 +38,9 @@ private func said(_ download: AccountDownload, _ error: any Error) -> String? {
         "A file of your meals and foods, weigh-ins, goal settings, saved barcodes and AI use.",
         "A ZIP file with each meal photo as a picture. It can be big, so use Wi-Fi.",
     ])
+    #expect(AccountDownload.allCases.map(\.stopNote) == [
+        nil, "If you stop it, or it is cut off, it still counts as one of today's 3 photo downloads.",
+    ])
     #expect(AccountDownload.allCases.map(\.request) == [.get("/api/export"), .get("/api/export/photos")])
 }
 
@@ -61,6 +64,8 @@ private func said(_ download: AccountDownload, _ error: any Error) -> String? {
     #expect(said(.photos, 503, unreachable) == "Your photos could not be fetched just now. Please try again in a few minutes.")
     #expect(said(.data, 503, "<html>Unavailable</html>") == wentWrong)
     #expect(said(.data, DownloadFailure.cutOff) == "The download was cut off before it finished, so nothing was kept. Try again.")
+    #expect(said(.photos, DownloadFailure.cutOff)
+        == "The download was cut off before it finished, so nothing was kept. It still counts as one of today's 3 photo downloads. Try again.")
     #expect(said(.photos, DownloadFailure.notWritten)
         == "The file could not be saved on this phone. Check that the phone has free space, then try again.")
 }
@@ -241,9 +246,9 @@ private func exists(_ file: URL) -> Bool { FileManager.default.fileExists(atPath
     #expect(noConnection == .noConnection)
     #expect(!exists(file))
 
-    for failure: any Error in [URLError(.cannotWriteToFile), CocoaError(.fileWriteOutOfSpace)] {
-        let full = await client(FileServer(headers: named, failure: failure))
-        await #expect(throws: DownloadFailure.notWritten) { try await full.download(AccountDownload.data.request, to: file) }
+    for failure in [DownloadFailure.notWritten, .cutOff] {
+        let broken = await client(FileServer(headers: named, failure: failure))
+        await #expect(throws: failure) { try await broken.download(AccountDownload.data.request, to: file) }
         #expect(!exists(file))
     }
 

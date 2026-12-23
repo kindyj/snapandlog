@@ -87,6 +87,7 @@ targets:
       - SnapAndLogTests
       - SnapAndLog/Networking/PhotoShrink.swift
       - SnapAndLog/Networking/PhotoLoader.swift
+      - SnapAndLog/Networking/URLSessionTransport.swift
       - SnapAndLog/Shared/PhotoTestImage.swift
       - SnapAndLog/App/AppModel.swift
       - SnapAndLog/Features/Settings/AccountDownloads.swift

@@ -124,8 +124,8 @@ public actor APIClient {
 
     /// Sends the request and keeps the body of a success in a new file at `file`, for an answer too big to
     /// hold in memory: the downloads of Settings (`AccountDownload`). Gives back the name the server gives the
-    /// file. A failure is read and thrown as `send(_:as:)` does, with `DownloadFailure.notWritten` when the
-    /// phone could not write the file, and leaves nothing at `file`.
+    /// file. A failure is read and thrown as `send(_:as:)` does, with a `DownloadFailure` when the phone
+    /// could not write the file or the connection was lost part-way, and leaves nothing at `file`.
     ///
     /// Only an answer that names its file (`AccountDownload.fileName`) is one: a success without a name is
     /// something in between answering for the server, such as a Wi-Fi sign-in page.
@@ -141,13 +141,12 @@ public actor APIClient {
             response = try await transport.download(request.urlRequest(baseURL: baseURL, appVersion: appVersion, token: sent), to: file)
         } catch is CancellationError {
             throw CancellationError()
-        } catch let error where DownloadFailure.isAboutTheFile(error) {
-            throw DownloadFailure.notWritten
+        } catch let error as DownloadFailure {
+            throw error
         } catch {
             throw APIError.noConnection
         }
-        let isFile = (200..<300).contains(response.statusCode)
-        let name = isFile ? AccountDownload.fileName(response.value(forHTTPHeaderField: "Content-Disposition")) : nil
+        let name = AccountDownload.fileName(response)
         // A refusal is a line of JSON; a file is not read here at all.
         let body = name == nil ? Self.start(of: file) : Data()
         try await check(body, response, to: request, sent: sent, sentAt: sentAt)

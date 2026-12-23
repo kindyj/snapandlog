@@ -8,9 +8,10 @@ import SnapLogCore
 ///
 /// - **One at a time.** The server sends one of each kind at a time, and refuses the second.
 /// - **A file is offered only once it is whole** (`AccountDownload.isWhole`), under the server's name.
-/// - **In tmp/AccountDownloads,** which iOS never backs up. A file goes once it is saved or shared
-///   (`finished`), when the same download is made again, when the account is forgotten and at the next
-///   launch (`clear`, from `AppModel`).
+/// - **In tmp/AccountDownloads,** which iOS never backs up, from the first byte
+///   (`URLSessionTransport.download`). A file goes once it is saved or shared (`finished`), when the same
+///   download is made again, when the account is forgotten and at the next launch (`clear`, from
+///   `AppModel`). A part of one goes when the download stops or fails, and at those same times.
 ///
 /// Marked `@MainActor` though the app's code is on the main actor by default, because SnapAndLogTests
 /// compiles this file too (AccountDownloadsTests) and that target has no such default.
@@ -43,6 +44,7 @@ final class AccountDownloads {
         guard running == nil else { return nil }
         running = download
         failure = nil
+        removeAllButReady()
         // A folder for each, so the file can have the server's name whatever else is kept.
         let place = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let task = Task { [api] in try await Self.file(download, from: api, in: place) }
@@ -89,6 +91,14 @@ final class AccountDownloads {
         ready = [:]
         failure = nil
         Self.remove(folder)
+    }
+
+    /// Removes whatever is in the folder and is not a file offered: a part an earlier download left.
+    private func removeAllButReady() {
+        let kept = Set(ready.values.map { $0.deletingLastPathComponent().lastPathComponent })
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where !kept.contains(name) {
+            Self.remove(folder.appendingPathComponent(name))
+        }
     }
 
     /// Off the main actor: it reads and moves files.

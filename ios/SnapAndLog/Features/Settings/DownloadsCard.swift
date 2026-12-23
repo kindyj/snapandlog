@@ -41,6 +41,12 @@ struct DownloadsCard: View {
                         Text(download.underWay)
                             .foregroundStyle(Theme.ink)
                     }
+                    if let note = download.stopNote {
+                        Text(note)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     WideButton(AccountDownload.stop) { downloads.stop() }
                 } else if let file = downloads.ready[download] {
                     WideButton(download.save) { sharing = SharedFile(download: download, file: file) }

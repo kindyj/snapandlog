@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
-import { HEALTH_CONSENT, createApp } from "../server/app.js";
+import { HEALTH_CONSENT, LIMITS, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
 
 test("both downloads answer the iPhone app with the name and the end it checks", async () => {
@@ -54,4 +54,9 @@ test("both downloads answer the iPhone app with the name and the end it checks",
   } finally {
     server.close();
   }
+});
+
+test("the day's photo downloads are as many as the iPhone app says", () => {
+  // AccountDownload.stopNote and cutOff: "one of today's 3 photo downloads".
+  assert.equal(LIMITS.photoDownloadsPerDay, 3);
 });

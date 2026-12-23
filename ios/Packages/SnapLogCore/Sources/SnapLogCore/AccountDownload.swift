@@ -44,8 +44,20 @@ public enum AccountDownload: CaseIterable, Hashable, Sendable {
         self == .data ? "Save or share your data file" : "Save or share your photos file"
     }
 
-    /// The answer ended before the file did (`isWhole`), so nothing was kept.
-    public static let cutOff = "The download was cut off before it finished, so nothing was kept. Try again."
+    /// Said while it is under way, above `stop`. The server counts a photos download when it starts
+    /// (`takeDownload` in server/export.js), and gives the place back only when it fails itself before the
+    /// first byte. test/export-app.test.js pins the 3.
+    public var stopNote: String? {
+        self == .data ? nil : "If you stop it, or it is cut off, it still counts as one of today's 3 photo downloads."
+    }
+
+    /// The answer ended before the file did, or the connection was lost part-way: nothing was kept.
+    public var cutOff: String {
+        self == .data
+            ? "The download was cut off before it finished, so nothing was kept. Try again."
+            : "The download was cut off before it finished, so nothing was kept. It still counts as one of today's 3 photo downloads. Try again."
+    }
+
     /// iOS could not write the file.
     public static let notWritten = "The file could not be saved on this phone. Check that the phone has free space, then try again."
 
@@ -67,7 +79,7 @@ public enum AccountDownload: CaseIterable, Hashable, Sendable {
         case is StaleAnswer, is CancellationError:
             return nil
         case DownloadFailure.cutOff:
-            return Self.cutOff
+            return cutOff
         case DownloadFailure.notWritten:
             return Self.notWritten
         case let failure as APIError:
@@ -93,6 +105,17 @@ public enum AccountDownload: CaseIterable, Hashable, Sendable {
     }
 
     static let failed = "Something went wrong on the server. Try again."
+
+    /// The name of the file an answer is; nil when it is not one.
+    public static func fileName(_ response: HTTPURLResponse) -> String? {
+        guard (200..<300).contains(response.statusCode) else { return nil }
+        return fileName(response.value(forHTTPHeaderField: "Content-Disposition"))
+    }
+
+    /// Whether the server had begun to send a file.
+    public static func isFile(_ response: HTTPURLResponse) -> Bool {
+        fileName(response) != nil
+    }
 
     /// The file name in a Content-Disposition as the server writes it (`start` in server/export.js):
     /// `attachment; filename="snapandlog-export-2026-12-22.json"`. Nil for anything else, and for a name
@@ -147,20 +170,8 @@ public enum AccountDownload: CaseIterable, Hashable, Sendable {
 
 /// Why a download has no file though the server refused nothing.
 public enum DownloadFailure: Error, Equatable, Sendable {
-    /// The file has no end (`AccountDownload.isWhole`).
+    /// The file has no end (`AccountDownload.isWhole`), or the connection was lost while it was coming.
     case cutOff
     /// The phone could not write it: no space left, most likely.
     case notWritten
-
-    /// `error` when it says the file could not be written: URLSession's errors about its file, and
-    /// Foundation's own.
-    static func isAboutTheFile(_ error: any Error) -> Bool {
-        if error is CocoaError || error is DownloadFailure { return true }
-        switch (error as? URLError)?.code {
-        case .cannotCreateFile, .cannotOpenFile, .cannotCloseFile, .cannotWriteToFile, .cannotRemoveFile, .cannotMoveFile:
-            return true
-        default:
-            return false
-        }
-    }
 }

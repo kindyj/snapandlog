@@ -39,7 +39,7 @@ final class AccountDownloadsTests: XCTestCase {
         let file = await downloads.fetch(.data)
         XCTAssertNil(file)
         XCTAssertEqual(downloads.ready, [:])
-        XCTAssertEqual(downloads.failure, AccountDownload.cutOff)
+        XCTAssertEqual(downloads.failure, AccountDownload.data.cutOff)
         XCTAssertEqual(files(in: place), [])
     }
 

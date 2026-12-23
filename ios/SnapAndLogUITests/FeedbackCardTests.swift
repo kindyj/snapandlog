@@ -49,8 +49,7 @@ final class FeedbackCardTests: ScreenshotTestCase {
         let send = app.buttons["Send"]
         reach(send, app)
         reach(field, app)
-        pause(1)
-        snap("settings-feedback")
+        snap("settings-feedback", after: 1)
         XCTAssertTrue(app.staticTexts["Send feedback"].exists)
         XCTAssertTrue(app.staticTexts["Tell the people who make this app what to fix or add."].exists)
         XCTAssertEqual(field.label, "Your message")

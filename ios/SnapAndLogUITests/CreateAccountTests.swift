@@ -9,8 +9,9 @@ final class CreateAccountTests: ScreenshotTestCase {
 
     /// With the invite code asked for and email on: what is typed on sign-in carried over; what Safari
     /// would hold back held back in its words, with nothing sent (empty fields, a short password, an
-    /// address that is not one); then every refusal the server has, each in its own words, a changed
-    /// wording shown with its box unticked; and made, the account reaches Today with its token.
+    /// address that is not one); then the server's refusals of an address, of no box ticked and of a
+    /// name taken, each in its own words, and a changed wording shown with its box unticked (the refusals
+    /// that are only words are tested in SnapLogCore, PasswordSignUpTests); and made, the account reaches Today with its token.
     @MainActor
     func testAnInviteSignUpThroughEveryRefusal() throws {
         let server = try startServer(answers)
@@ -20,12 +21,9 @@ final class CreateAccountTests: ScreenshotTestCase {
             "POST", "/api/register",
             try .fixture("register-bad-email.json", scenario: answers),
             try .fixture("register-no-adult.json", scenario: answers),
-            try .fixture("register-no-consent.json", scenario: answers),
-            try .fixture("register-wrong-code.json", scenario: answers),
             try .fixture("register-name-taken.json", scenario: answers),
             try .fixture("register-old-consent.json", scenario: answers),
             try .fixture("register-no-consent.json", scenario: answers),
-            try .fixture("register-full.json", scenario: answers),
             try .fixture("register-made.json", scenario: answers)
         )
         let today = TodayTests.day(0)
@@ -36,8 +34,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         let createNew = app.buttons["Create a new account"]
         XCTAssertTrue(createNew.waitForExistence(timeout: 30), "there is no way to make an account")
         XCTAssertTrue(app.buttons["Forgot password?"].waitForExistence(timeout: 10), "Forgot password? is not offered with email on")
-        pause(1)
-        snap("sign-in-with-email")
+        snap("sign-in-with-email", after: 1)
         app.textFields["Name"].tap()
         typeAndWait("Pat", into: app.textFields["Name"])
         reach(createNew, app)
@@ -46,8 +43,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         // The form: the page's fields and words, the consent the server's.
         let password = app.secureTextFields["Password (8 or more characters)"]
         let opened = password.waitForExistence(timeout: 10)
-        pause(1)
-        snap("sign-up-form")
+        snap("sign-up-form", after: 1)
         XCTAssertTrue(opened, "the form did not open")
         XCTAssertEqual(app.textFields["Name"].value as? String, "Pat", "the name typed on sign-in was not kept")
         XCTAssertTrue(app.textFields["signup-email"].exists, "the address is not asked for with email on")
@@ -140,21 +136,14 @@ final class CreateAccountTests: ScreenshotTestCase {
         snap("sign-up-refused")
         XCTAssertNil(body(server.requests("POST", "/api/register").last)["email"], "an empty address was sent")
 
+        // Both ticked. A name taken: the wording is checked again and is the same, so the box stays ticked.
         tick("signup-adult", app)
-        create(app)
-        XCTAssertTrue(said("Tick the box to agree to the collection of your health data. The app cannot keep your meals and weight without it.", answer: 3, server, app))
-
         tick("signup-consent", app)
         create(app)
-        XCTAssertTrue(said("That invite code is not right.", answer: 4, server, app))
+        XCTAssertTrue(said("That name is taken.", answer: 3, server, app))
         let ticked = body(server.requests("POST", "/api/register").last)
         XCTAssertEqual(ticked["adult"] as? Bool, true)
         XCTAssertEqual(ticked["health_consent"] as? Bool, true)
-
-        // A name taken: the wording is checked again and is the same, so the box stays ticked.
-        replace(app.textFields["signup-code"], with: "pancakes", app)
-        create(app)
-        XCTAssertTrue(said("That name is taken.", answer: 5, server, app))
         XCTAssertTrue(waitFor { server.requests("GET", "/api/config").count == 2 }, "the wording was not checked again")
         XCTAssertEqual(checkBox("signup-consent", app).value as? String, "Ticked")
         pause(1)
@@ -162,20 +151,18 @@ final class CreateAccountTests: ScreenshotTestCase {
         // The wording changed: its new words, the box to tick again, and the app's own sentence in place of
         // the server's, which says to reload the page.
         create(app)
-        XCTAssertTrue(said("The wording of the health data consent has changed since this screen opened. Read it again, and tick the box if you agree.", answer: 6, server, app))
+        XCTAssertTrue(said("The wording of the health data consent has changed since this screen opened. Read it again, and tick the box if you agree.", answer: 4, server, app))
         XCTAssertTrue(waitFor { server.requests("GET", "/api/config").count == 3 }, "the wording was not checked again")
         XCTAssertTrue(waitFor { self.checkBox("signup-consent", app).label.hasPrefix("I agree to a new wording") }, "the new wording is not shown")
         snap("sign-up-new-wording")
         XCTAssertEqual(checkBox("signup-consent", app).value as? String, "Not ticked")
         create(app)
-        XCTAssertTrue(said("Tick the box to agree to the collection of your health data. The app cannot keep your meals and weight without it.", answer: 7, server, app))
+        XCTAssertTrue(said("Tick the box to agree to the collection of your health data. The app cannot keep your meals and weight without it.", answer: 5, server, app))
         let unticked = body(server.requests("POST", "/api/register").last)
         XCTAssertEqual(unticked["health_consent"] as? Bool, false, "the box was not unticked for the new wording")
         XCTAssertEqual(unticked["consent_version"] as? String, "2026-12-09")
 
         tick("signup-consent", app)
-        create(app)
-        XCTAssertTrue(said("Sign-ups are full for today. Try again tomorrow.", answer: 8, server, app))
 
         // Made: Today, asked with the new account's token, and nothing said of a link.
         create(app)
@@ -186,13 +173,13 @@ final class CreateAccountTests: ScreenshotTestCase {
         let last = body(server.requests("POST", "/api/register").last)
         XCTAssertEqual(last["consent_version"] as? String, "2026-12-09", "the new wording's version was not sent")
         XCTAssertEqual(last["health_consent"] as? Bool, true)
-        XCTAssertEqual(last["familyCode"] as? String, "pancakes")
+        XCTAssertEqual(last["familyCode"] as? String, "waffles")
         XCTAssertEqual(sent(server), [
             "GET /api/config 200",
-            "POST /api/register 400", "POST /api/register 400", "POST /api/register 400", "POST /api/register 403",
+            "POST /api/register 400", "POST /api/register 400",
             "POST /api/register 409", "GET /api/config 200",
             "POST /api/register 409", "GET /api/config 200",
-            "POST /api/register 400", "POST /api/register 429", "POST /api/register 201",
+            "POST /api/register 400", "POST /api/register 201",
             "GET /api/days/\(today) 200",
         ])
         XCTAssertEqual(server.requests("GET", "/api/days/\(today)").first?.header("Authorization"), "Bearer \(token)")
@@ -223,8 +210,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         createNew.tap()
         let tryAgain = app.buttons["Try again"]
         let failed = tryAgain.waitForExistence(timeout: 10)
-        pause(1)
-        snap("sign-up-no-config")
+        snap("sign-up-no-config", after: 1)
         XCTAssertTrue(failed, "a failed config offered no Try again")
         XCTAssertTrue(app.staticTexts["The server is busy. Try again in a few seconds."].exists)
         XCTAssertFalse(app.buttons["Create account"].exists, "the form was shown with no config")
@@ -235,8 +221,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         tryAgain.tap()
         let name = app.textFields["Name"]
         XCTAssertTrue(app.secureTextFields["Password (8 or more characters)"].waitForExistence(timeout: 10), "the form did not open")
-        pause(1)
-        snap("sign-up-open-larger-text")
+        snap("sign-up-open-larger-text", after: 1)
         XCTAssertFalse(app.textFields["signup-code"].exists, "open sign-up asks for an invite code")
         XCTAssertTrue(starting("Without a confirmed email address, a forgotten password cannot be reset, and the AI cannot be used. It is used only", app).exists)
 

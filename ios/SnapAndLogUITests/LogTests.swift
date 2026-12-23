@@ -170,6 +170,62 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertEqual(sent(server), ["GET /api/me 200", "GET /api/days/\(today) 200"])
     }
 
+    /// A photo that cannot be had is said where it is seen at once, with no scrolling: a file the phone cannot
+    /// open, then the camera turned off for the app. At the accessibility text sizes it is under the photo, and
+    /// at the default size in the bar at the foot.
+    @MainActor
+    func testAPhotosFailureIsSeenAtOnce() throws {
+        let server = try startServer(answers)
+        let today = TodayTests.day(0)
+        server.answer("GET", "/api/me", try .fixture("me-monthly.json", scenario: answers))
+        server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: answers))
+        let sizes: [(name: String, size: UIContentSizeCategory?)] = [
+            ("default", nil), ("accessibility-l", .accessibilityLarge), ("accessibility-xxxl", .accessibilityExtraExtraExtraLarge),
+        ]
+        let cannotOpen = "This phone could not open that photo."
+        let cameraOff = "The camera is turned off for Snap and Log. Turn it on in Settings, under Privacy & Security, Camera, or choose a photo instead."
+        for (name, size) in sizes {
+            let app = launchApp(
+                server, token: token, environment: [photoSetting: "fail"],
+                arguments: size.map { ["-UIPreferredContentSizeCategoryName", $0.rawValue] } ?? []
+            )
+            XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
+            app.buttons["Log a food"].tap()
+            let pick = app.buttons["photo-pick"]
+            XCTAssertTrue(pick.waitForExistence(timeout: 10), "the Log screen did not open")
+            let bar = app.descendants(matching: .any)["log-composebar"].firstMatch
+            for (way, words, picture) in [("Choose a photo", cannotOpen, "cannot-open"), ("Take a photo", cameraOff, "camera-off")] {
+                nudgeTo(pick, app)
+                pick.tap()
+                XCTAssertTrue(app.buttons[way].waitForExistence(timeout: 5), "the target did not ask camera or library")
+                app.buttons[way].tap()
+                let line = app.staticTexts.matching(NSPredicate(format: "label == %@", words)).firstMatch
+                let seen = waitFor { line.exists && self.isInSight(line, app) }
+                snap("log-photo-\(picture)-\(name)", after: 1)
+                XCTAssertTrue(seen, "\(words) is not on the screen at \(name): \(line.exists ? "\(line.frame)" : "not there")")
+                if let size {
+                    checkWordsAreWhole(line, at: size, app)
+                    XCTAssertGreaterThanOrEqual(line.frame.minY, pick.frame.maxY, "\(words) is not under the photo at \(name)")
+                } else {
+                    XCTAssertGreaterThanOrEqual(line.frame.minY, bar.frame.minY - 1, "\(words) is not in the bar at the foot")
+                }
+            }
+            XCTAssertFalse(app.staticTexts[cannotOpen].exists, "the first failure is still said at \(name)")
+            app.terminate()
+        }
+    }
+
+    /// Whether `line` is on the screen under the title: all of it, or, when it is nearly as tall as the space
+    /// there or taller, enough of it to fill four fifths of that space.
+    @MainActor
+    private func isInSight(_ line: XCUIElement, _ app: XCUIApplication) -> Bool {
+        let top = app.navigationBars["Log a food"].frame.maxY
+        let foot = app.windows.firstMatch.frame.maxY
+        let frame = line.frame
+        let shown = min(frame.maxY, foot) - max(frame.minY, top)
+        return shown >= min(frame.height, (foot - top) * 0.8) - 1
+    }
+
     /// The Log screen's four ways two by two: Barcode and Label in a row, over Again and Numbers in a row, of
     /// one width each, so every word has its line ("Numbers" was broken over two in a row of four).
     @MainActor

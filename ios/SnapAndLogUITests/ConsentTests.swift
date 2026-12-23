@@ -81,7 +81,7 @@ final class ConsentTests: ScreenshotTestCase {
         let neither = body(server.requests("POST", "/api/me/consent").last)
         XCTAssertEqual(neither["adult"] as? Bool, false)
         XCTAssertEqual(neither["health_consent"] as? Bool, false)
-        XCTAssertEqual(neither["consent_version"] as? String, "2026-12-06")
+        XCTAssertEqual(neither["consent_version"] as? String, "2026-12-22")
 
         tick("consent-adult", app)
         agree(app)

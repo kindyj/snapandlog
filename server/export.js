@@ -332,7 +332,7 @@ export function createExporter({
     // whether they have a password.
     const u = readsBig(
       db.prepare(
-        `SELECT id, name, role, created_at, calorie_goal, sex, birth_date, height_in, activity, pace_pct,
+        `SELECT id, name, role, created_at, calorie_goal, sex, birth_year, height_in, activity, pace_pct,
                 goal_weight_lb, protein_goal_g, goal_day, plan_start_day, waist_in, waist_weight_lb, shirt_size, shirt_weight_lb, signup_tag,
                 email, email_verified_at, open_signup, last_saved_at, (pass_hash != '') AS has_password
            FROM users WHERE id = ?`,

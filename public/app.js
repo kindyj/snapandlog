@@ -5136,7 +5136,7 @@ function planFormFrom(u) {
     mode: u.plan_start_day ? "plan" : "fixed",
     calorie_goal: u.calorie_goal,
     sex: u.sex ?? "",
-    birth_date: u.birth_date ?? "",
+    birth_year: u.birth_year ?? "",
     feet: u.height_in ? Math.floor(u.height_in / 12) : "",
     inches: u.height_in ? round1(u.height_in % 12) : "",
     activity: u.activity ?? 1.375,
@@ -5314,7 +5314,7 @@ function viewSettings() {
         state.user = (
           await api("PUT", "/api/plan", {
             sex: f.sex,
-            birth_date: f.birth_date,
+            birth_year: Number(f.birth_year),
             height_in: Number(f.feet) * 12 + Number(f.inches || 0),
             activity: Number(f.activity),
             ...(byDate ? { goal_day: f.goal_day } : { pace_pct: Number(f.pace_pct) }),
@@ -5369,7 +5369,7 @@ function viewSettings() {
           "div",
           { class: "row" },
           h("label", { class: "grow" }, "Sex", select("sex", [["", "Choose…"], ["male", "Male"], ["female", "Female"]], drawSuggestions)),
-          h("label", { class: "grow" }, "Birth date", input("birth_date", { type: "date", max: localDay(new Date()), required: true })),
+          h("label", { class: "grow" }, "Birth year", input("birth_year", { type: "number", inputmode: "numeric", min: "1900", max: String(new Date().getFullYear()), step: "1", required: true })),
         ),
         h(
           "div",

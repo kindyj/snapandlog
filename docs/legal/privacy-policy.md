@@ -1,6 +1,6 @@
 # Snap and Log privacy policy
 
-Effective date: December 19, 2026
+Effective date: December 22, 2026
 
 ## Who runs Snap and Log
 
@@ -44,7 +44,7 @@ Why: to sign you in, to keep your data apart from everyone else's, and to show t
 - **Meals:** the day, the part of the day (breakfast, lunch, dinner or snack), the time you logged it, the meal's name, your note, and each food with its amount, weight, calories, protein, carbohydrate and fat.
 - **Meal photos:** a small copy of each photo, 320 pixels on its long side. The full-size photo is never kept. A photo can show more than food, such as a face, a room or a receipt, so mind what is in the frame. The photos are kept in their own Azure storage, not in the database (see "Microsoft (Azure)" below).
 - **Weigh-ins:** the day and your weight in pounds.
-- **Goals:** your daily calorie goal and protein goal. If you use the calculated plan: your sex, birth date, height, activity level, how fast you want to lose weight, your goal weight and goal date, and the day you started the plan. If you turn the plan off, the app forgets the day you started it and keeps the other answers, so you can turn it back on. You can change all of these. You can set the protein goal back to its default, and remove your goal weight or goal date by saving the plan without them. The app cannot remove your calorie goal, sex, birth date, height, activity level or pace; they go when you delete your account.
+- **Goals:** your daily calorie goal and protein goal. If you use the calculated plan: your sex, birth year, height, activity level, how fast you want to lose weight, your goal weight and goal date, and the day you started the plan. If you turn the plan off, the app forgets the day you started it and keeps the other answers, so you can turn it back on. You can change all of these. You can set the protein goal back to its default, and remove your goal weight or goal date by saving the plan without them. The app cannot remove your calorie goal, sex, birth year, height, activity level or pace; they go when you delete your account. The app used to keep your full birth date; now it keeps only the year, and copies of the database made before that change hold the full date until they age out or are replaced.
 - **Sizes:** a waist size and the weight it fitted at, and a shirt size and the weight it fitted at, if you enter them.
 - **Special dates:** on the Weight screen, each date you add: the name you give it, the day, and whether it repeats every year. The name is whatever you type, so it can say something about your health, such as "surgery" or "doctor visit", and the app keeps it with the rest of your weight log.
 - **Packaged foods you save,** each with the time you saved it: the numbers from a nutrition label you photographed or typed, and any fix you make to them; your corrections to the numbers a food database, or another person's label, gave; and the numbers a food database gave for a store's own barcode, if you told the app "Yes, that is what I have". For a correction or a kept answer, the app also records which food database (Open Food Facts or USDA) the numbers began as, if any, so it can credit that database. For a correction saved before the app began recording this, it is the app's best guess.
@@ -229,7 +229,7 @@ The app's log records account numbers, never names: for example, which account m
 - **Your linked Apple account:** the app cannot unlink it yet; it goes with your whole account. Stopping Snap and Log's use of your Apple account in Apple's own settings does not remove it from the app; write to me, or delete your account.
 - **Your protein goal:** you can set it back to the default in the app.
 - **Your goal weight and goal date:** save the plan without them. Turning the plan off removes the day you started it.
-- **Anything else:** the app cannot yet delete your calorie goal, your other plan answers (sex, birth date, height, activity level and pace), saved packaged foods, serving-size guesses, feedback, records of AI use, when you last saved a meal or a weight, or the record of AI uses a day given to you, one at a time. They go with your whole account. To have any of them deleted without deleting your account, write to me.
+- **Anything else:** the app cannot yet delete your calorie goal, your other plan answers (sex, birth year, height, activity level and pace), saved packaged foods, serving-size guesses, feedback, records of AI use, when you last saved a meal or a weight, or the record of AI uses a day given to you, one at a time. They go with your whole account. To have any of them deleted without deleting your account, write to me.
 
 While the database makes a change, it briefly writes the old contents to a working file beside it. That file is then deleted, but not overwritten.
 

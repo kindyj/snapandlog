@@ -185,7 +185,7 @@ final class GoogleSignInTests: ScreenshotTestCase {
         XCTAssertEqual(first["adult"] as? Bool, false)
         XCTAssertEqual(first["health_consent"] as? Bool, false)
         XCTAssertEqual(first["familyCode"] as? String, "pancakes")
-        XCTAssertEqual(first["consent_version"] as? String, "2026-12-06")
+        XCTAssertEqual(first["consent_version"] as? String, "2026-12-22")
         XCTAssertEqual(first["signup_token"] as? String, "fWclnYnky4JGqH6jzIWGAddZmuOEAq6nzv7kBOOk0Ck")
         XCTAssertEqual(first.count, 6, "more than the form was sent")
 

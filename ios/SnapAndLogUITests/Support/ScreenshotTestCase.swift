@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// The launch-environment settings a Debug build of the app reads, named here once for every UI test.
@@ -26,7 +27,7 @@ enum LaunchSetting {
     static let noStrongPassword = "SNAPLOG_TEST_NO_STRONG_PASSWORD"
 }
 
-/// The base class for a UI test that feeds the app canned answers and keeps named screenshots
+/// The base class for a UI test that feeds the app canned answers and can keep named screenshots
 /// (docs/ios.md, "Writing a UI test with canned answers"):
 ///
 ///     final class TodayTests: ScreenshotTestCase {
@@ -36,13 +37,47 @@ enum LaunchSetting {
 ///             server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-empty.json", scenario: "today-answers"))
 ///             let app = launchApp(server, token: "a-made-up-token")
 ///             let shown = app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 30)
-///             snap("today-empty")
+///             snap("today-empty", after: 1)
 ///             XCTAssertTrue(shown)
 ///         }
 ///     }
 ///
 /// It keeps no XCUIApplication of its own: a test holds the one `launchApp` gives it.
 class ScreenshotTestCase: XCTestCase {
+    /// Whether this run asked for screenshots: the iOS workflow sets it from "ios-screenshots: yes" in a
+    /// pull request's description, or its "screenshots" input (docs/ios.md, "Asking for screenshots").
+    static let picturesAsked = ProcessInfo.processInfo.environment["SNAPLOG_TEST_SCREENSHOTS"] == "1"
+
+    /// The launch arguments of the look this run asked for: none for the app's own choice, dark, or Light as if
+    /// chosen in Settings, saved nowhere. The workflow sets it from "ios-look: light" in a pull request's
+    /// description, or its "look" input (docs/ios.md, "The whole suite in light").
+    static let lookArguments = ProcessInfo.processInfo.environment["SNAPLOG_TEST_LOOK"] == "light" ? ["-appearance", "light"] : []
+
+    /// Whether this test has kept the picture of its first failure.
+    private var failurePictured = false
+
+    /// At a test's first failure, keeps a picture of what was on screen, whether or not the run asked for
+    /// screenshots: "failure-<class>-<test>".
+    override func record(_ issue: XCTIssue) {
+        // An issue may be only a warning (`isFailure` false), which leaves the test passing: XCTest gives
+        // some of its own. Set first: taking the picture can itself fail, which comes back here.
+        if issue.isFailure, !failurePictured, Thread.isMainThread {
+            failurePictured = true
+            // `name` is "-[Class test]", or "-[Module.Class test]".
+            let test = name.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.suffix(2)
+            let png = MainActor.assumeIsolated { XCUIScreen.main.screenshot().pngRepresentation }
+            keep(png, as: "failure-" + test.joined(separator: "-"))
+        }
+        super.record(issue)
+    }
+
+    private func keep(_ png: Data, as name: String) {
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     /// Starts a stand-in server answering from these scenario folders of Fixtures/, searched in order.
     /// When the test ends the server stops, and the test fails once for each request it could not answer.
     @MainActor
@@ -73,25 +108,67 @@ class ScreenshotTestCase: XCTestCase {
         settings[LaunchSetting.token] = token ?? ""
         settings[LaunchSetting.noStrongPassword] = "1"
         app.launchEnvironment = settings
-        app.launchArguments = arguments
+        // The test's own come last, so a look it gives itself is the one read.
+        app.launchArguments = Self.lookArguments + arguments
         app.launch()
         return app
     }
 
-    /// Keeps a picture of the whole screen as a PNG named `name`, which the iOS workflow puts in the
-    /// ios-screenshot artifact as `<name>.png`. A name is letters, digits, ".", "-" and "_", and is unique
-    /// across the run: name it after the screen and the state, such as "today-empty". Take it before the
-    /// test's checks, so a failed run keeps a picture of what was there instead.
+    /// In a run that asked for screenshots, waits `seconds` for the screen to stop moving, then keeps a
+    /// picture of it as a PNG named `name`, which the iOS workflow puts in the ios-screenshot artifact as
+    /// `<name>.png`. In any other run it does nothing, and does not wait: so no check may lean on it, for
+    /// what it shows or for the time it takes. A name is letters, digits, ".", "-" and "_", and is unique
+    /// across the run: name it after the screen and the state, such as "today-empty".
     @MainActor
-    func snap(_ name: String) {
+    func snap(_ name: String, after seconds: TimeInterval = 0) {
         guard name.range(of: #"^[A-Za-z0-9][A-Za-z0-9._-]*$"#, options: .regularExpression) != nil else {
             XCTFail("A screenshot's name is letters, digits, \".\", \"-\" and \"_\": \(name)")
             return
         }
-        let attachment = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        guard Self.picturesAsked else { return }
+        if seconds > 0 { pause(seconds) }
+        keep(XCUIScreen.main.screenshot().pngRepresentation, as: name)
+    }
+
+    /// The height `words` take in `width` points of a text style at a text size, and that of one line.
+    /// Bold words are wider, so they may need a line more.
+    @MainActor
+    func wordsHeight(
+        _ words: String, style: UIFont.TextStyle = .body, bold: Bool = false, at size: UIContentSizeCategory, width: CGFloat
+    ) -> (height: CGFloat, line: CGFloat) {
+        var font = UIFont.preferredFont(forTextStyle: style, compatibleWith: UITraitCollection(preferredContentSizeCategory: size))
+        if bold, let heavier = font.fontDescriptor.withSymbolicTraits(.traitBold) {
+            font = UIFont(descriptor: heavier, size: 0) // 0 keeps the descriptor's size
+        }
+        let box = (words as NSString).boundingRect(
+            // A point over: a text's frame is as wide as its longest line, to a fraction of a point.
+            with: CGSize(width: width + 1, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font], context: nil
+        )
+        let lines = max(1, (box.height / font.lineHeight).rounded())
+        return (lines * font.lineHeight, font.lineHeight)
+    }
+
+    /// `element` is drawn with all its words at the text size `size`: it lies within the screen's width and
+    /// is tall enough for every line its words need in its own width, less `padding`, what the control puts
+    /// beside them. Heights are what says so: XCUITest gives a text's whole label even when it is drawn cut
+    /// short. It fails too if the app is not at `size`, or the words are in a font of a fixed size. `words`
+    /// is given where the label is not what is drawn. Half a line is allowed for rounding.
+    @MainActor
+    func checkWordsAreWhole(
+        _ element: XCUIElement, _ words: String? = nil, style: UIFont.TextStyle = .body, at size: UIContentSizeCategory,
+        padding: CGFloat = 0, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertTrue(element.exists || element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
+        let frame = element.frame
+        let screen = app.windows.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(frame.minX, screen.minX, "\(element) runs off the left: \(frame)", file: file, line: line)
+        XCTAssertLessThanOrEqual(frame.maxX, screen.maxX, "\(element) runs off the right: \(frame)", file: file, line: line)
+        let need = wordsHeight(words ?? element.label, style: style, at: size, width: frame.width - padding)
+        XCTAssertGreaterThan(
+            frame.height, need.height - need.line / 2,
+            "\(element) is cut short: \(frame), its words need \(need.height) points", file: file, line: line
+        )
     }
 
     /// Every request the stand-in received, once each has had its answer sent, as "METHOD target status".
@@ -123,23 +200,63 @@ class ScreenshotTestCase: XCTestCase {
         waitFor(timeout: timeout) { field.exists && field.hasKeyboardFocus }
     }
 
+    /// Types `keys` into `field`, which has the keyboard's focus, and returns once the field holds `text`
+    /// (by default `keys` without a closing Return). Use it for all typing that a tap or another field's
+    /// typing follows: the keys can reach the app after `typeText` has returned (docs/ios.md, "Traps"). A
+    /// secure field gives bullets for its value, so for one it is their number that is compared. A field may
+    /// drop the spaces at either end, and an emptied one may give its placeholder.
+    @MainActor
+    func typeAndWait(
+        _ keys: String, into field: XCUIElement, holding text: String? = nil,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        field.typeText(keys)
+        let wanted = text ?? keys.trimmingCharacters(in: .newlines)
+        let trimmed = wanted.trimmingCharacters(in: .whitespaces)
+        let secure = field.elementType == .secureTextField
+        let held = waitFor(timeout: 30) {
+            guard field.exists else { return false }
+            let value = field.value as? String ?? ""
+            if wanted.isEmpty { return value.isEmpty || value == field.placeholderValue }
+            if secure { return value != field.placeholderValue && value.count == wanted.count }
+            return value == wanted || (!trimmed.isEmpty && value == trimmed)
+        }
+        XCTAssertTrue(held, "\(field) holds \(String(describing: field.value)), not \(wanted)", file: file, line: line)
+    }
+
+    /// Deletes `count` characters before the cursor of `field`, types `text` in their place, and returns
+    /// once the field holds `text`.
+    @MainActor
+    func replaceText(
+        in field: XCUIElement, deleting count: Int, with text: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let keys = String(repeating: XCUIKeyboardKey.delete.rawValue, count: count) + text
+        typeAndWait(keys, into: field, holding: text, file: file, line: line)
+    }
+
     @MainActor
     func pause(_ seconds: TimeInterval) {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     }
 
-    /// Scrolls the page up or down until `element` can be tapped, clear of the tab bar when there is one:
-    /// a tap on a part of the page under the bar lands on the bar, though `isHittable` says yes.
+    /// Scrolls the page up or down until `element` can be tapped, clear of the tab bar when there is one, and
+    /// of the strip of the page's colour under the clock (`Page`): a tap on a part of the page under either
+    /// lands on the bar or the strip, though `isHittable` says yes.
     @MainActor
     func reach(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
+        // Looked at before waiting: waitForExistence first looks about a second after it is called, even at
+        // an element that is there. The loop below still checks that it can be tapped.
+        XCTAssertTrue(element.exists || element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
         let screen = app.windows.firstMatch.frame
         let tabBar = app.tabBars.firstMatch
         let floor = tabBar.exists ? tabBar.frame.minY : screen.maxY
+        let ceiling: CGFloat = 62 // the height of the clock's strip on the iPhone 17 the tests run on
         func clear() -> Bool {
-            element.isHittable && element.frame.midY < floor
+            element.isHittable && element.frame.midY < floor && element.frame.midY > ceiling
         }
-        for _ in 0..<10 where !clear() {
+        for _ in 0..<10 {
+            if clear() { break }
             if element.frame.midY < screen.midY {
                 app.swipeDown()
             } else {
@@ -147,6 +264,15 @@ class ScreenshotTestCase: XCTestCase {
             }
         }
         XCTAssertTrue(clear(), "\(element) could not be scrolled to", file: file, line: line)
+    }
+
+    /// To the home screen and back, as to the browser.
+    @MainActor
+    func awayAndBack(_ app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(waitFor { [.runningBackground, .runningBackgroundSuspended].contains(app.state) }, "the app did not go to the background")
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
     }
 
     /// A request's JSON body, as an object.

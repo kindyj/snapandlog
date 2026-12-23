@@ -1,0 +1,4 @@
+{
+  "status": 429,
+  "body": {"error":"This account has asked for 2 emails in the last 24 hours, the most it can. Try again in about 24 hours."}
+}

@@ -1,0 +1,4 @@
+{
+  "status": 429,
+  "body": {"error":"Your data is already being prepared. Wait for that download to finish."}
+}

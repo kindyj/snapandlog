@@ -10,9 +10,9 @@ final class LogTests: ScreenshotTestCase {
     private let parts = ["breakfast": "Breakfast", "lunch": "Lunch", "dinner": "Dinner", "snack": "Snacks"]
 
     /// The phone this was first tried on is set to larger text, by its screenshots one of the
-    /// accessibility sizes. The screenshots are the check that the target and the two buttons under a
-    /// photo keep their words whole: XCUITest reports a button's whole label even when it is drawn cut
-    /// short. Remove must take the photo away.
+    /// accessibility sizes. The target and the two buttons under a photo keep their words whole, which is
+    /// read from their heights: XCUITest reports a button's whole label even when it is drawn cut short.
+    /// Remove must take the photo away.
     @MainActor
     func testThePhotoAreaInLargerText() throws {
         let server = try startServer(answers)
@@ -27,19 +27,25 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
         app.buttons["Log a food"].tap()
         XCTAssertTrue(app.buttons["photo-pick"].waitForExistence(timeout: 10))
-        pause(1)
-        snap("log-empty-larger-text")
+        snap("log-empty-larger-text", after: 1)
+        // The target's two lines, in a box that adds 32 points across; down it, those, the camera's 40 and
+        // two gaps of 8.
+        let target = app.buttons["photo-pick"].frame
+        let title = wordsHeight("Take or choose a photo", bold: true, at: .accessibilityLarge, width: target.width - 32)
+        let under = wordsHeight("The whole plate, from above if you can", style: .subheadline, at: .accessibilityLarge, width: target.width - 32)
+        XCTAssertGreaterThan(target.height, title.height + under.height + 88 - under.line / 2, "the target's words are cut short: \(target)")
 
         app.buttons["photo-pick"].tap()
         XCTAssertTrue(app.buttons["Choose a photo"].waitForExistence(timeout: 5))
         app.buttons["Choose a photo"].tap()
         XCTAssertTrue(app.images["log-photo"].waitForExistence(timeout: 10), "the photo was not shown")
-        pause(1)
-        snap("log-photo-larger-text")
+        snap("log-photo-larger-text", after: 1)
         let change = app.buttons["photo-pick"]
         let remove = app.buttons["Remove the photo"]
-        XCTAssertTrue(change.isHittable)
-        XCTAssertTrue(remove.isHittable)
+        XCTAssertTrue(waitFor { change.isHittable && remove.isHittable }, "the buttons under the photo cannot be tapped")
+        // `PhotoRowButton`'s 14 points at each side of its words.
+        checkWordsAreWhole(change, "Change photo", at: .accessibilityLarge, padding: 28, app)
+        checkWordsAreWhole(remove, "Remove", at: .accessibilityLarge, padding: 28, app)
 
         remove.tap()
         XCTAssertTrue(app.staticTexts["Take or choose a photo"].waitForExistence(timeout: 5) || app.buttons["photo-pick"].label.hasPrefix("Take or choose a photo"), "Remove did not take the photo away")
@@ -49,8 +55,7 @@ final class LogTests: ScreenshotTestCase {
         // page puts them on a phone, Barcode and Label over Again and Numbers.
         let numbers = app.buttons["Numbers: enter the numbers myself"]
         reach(numbers, app)
-        pause(1)
-        snap("log-routes-larger-text")
+        snap("log-routes-larger-text", after: 1)
         twoByTwo(
             app.buttons["Barcode: scan a packaged food"], app.buttons["Label: read a Nutrition Facts label from a photo"],
             app.buttons["Again: log a past meal again"], numbers
@@ -58,8 +63,8 @@ final class LogTests: ScreenshotTestCase {
     }
 
     /// The weight row at the accessibility sizes (#365): the field and the unit menu stack, and the box
-    /// takes the height they need, so nothing runs out of it or over the heading under it. Photographed
-    /// at AccessibilityL and at the largest size, AccessibilityXXXL.
+    /// takes the height they need, so nothing runs out of it or over the heading under it. Checked at
+    /// AccessibilityL and at the largest size, AccessibilityXXXL.
     @MainActor
     func testTheWeightRowInLargerText() throws {
         let server = try startServer(answers)
@@ -98,23 +103,15 @@ final class LogTests: ScreenshotTestCase {
                 chooseUnit("oz (ounces)", app)
                 XCTAssertTrue(says(unit, "oz (ounces)"), "the unit did not go back to ounces: \(unit.label), \(String(describing: unit.value))")
             }
-            // The four ways at AccessibilityL. At the largest size `testTheLargestTextSize` looks at them.
-            if size == "AccessibilityL" {
-                nudgeTo(app.buttons["Numbers: enter the numbers myself"], app)
-                pause(1)
-                snap(name.replacingOccurrences(of: "log-weight", with: "log-routes"))
-            }
             app.terminate()
         }
     }
 
     /// The largest text size, AccessibilityXXXL. The parts of the day go one under the other, each the
-    /// width of the page (in a row of four they were cut to "Br...", "Lu..."). Nothing pinned at the foot
-    /// covers more than a quarter of the screen: "Estimate with AI" and what is left come at the end of the
-    /// page, where pinned they took about two fifths of it. Each way in is scrolled to in turn and is then
-    /// on the screen with nothing over it. The
-    /// screenshots are the check that the words are whole: XCUITest reports a button's whole label even
-    /// when it is drawn cut short.
+    /// width of the page with its word whole (in a row of four they were cut to "Br...", "Lu..."). Nothing
+    /// pinned at the foot covers more than a quarter of the screen: "Estimate with AI" and what is left come
+    /// at the end of the page, where pinned they took about two fifths of the screen. Each way in is scrolled
+    /// to in turn and is then on the screen with nothing over it.
     @MainActor
     func testTheLargestTextSize() throws {
         let server = try startServer(answers)
@@ -130,16 +127,19 @@ final class LogTests: ScreenshotTestCase {
         app.buttons["Log a food"].tap()
         let chips = ["Breakfast", "Lunch", "Dinner", "Snacks"].map { app.buttons[$0] }
         let shown = chips[0].waitForExistence(timeout: 10)
-        pause(1)
-        snap("log-largest-text-top")
+        snap("log-largest-text-top", after: 1)
         XCTAssertTrue(shown, "the Log screen did not open")
         let screen = app.windows.firstMatch.frame
+        // The frames below are read once the screen has slid all the way in.
+        XCTAssertTrue(waitFor { chips[0].isHittable && chips[0].frame.maxX <= screen.maxX }, "the Log screen did not settle: \(chips[0].frame)")
         let top = app.navigationBars["Log a food"].frame.maxY
         for (upper, lower) in zip(chips, chips.dropFirst()) {
             XCTAssertGreaterThanOrEqual(lower.frame.minY, upper.frame.maxY, "\(lower.label) is not under \(upper.label): \(lower.frame), \(upper.frame)")
         }
         for chip in chips {
             XCTAssertGreaterThan(chip.frame.width, screen.width * 0.8, "\(chip.label) is not the width of the page: \(chip.frame)")
+            // `SlotChooser`'s 6 points at each side of the word.
+            checkWordsAreWhole(chip, style: .callout, at: .accessibilityExtraExtraExtraLarge, padding: 12, app)
         }
         let bar = app.descendants(matching: .any)["log-composebar"].firstMatch
         XCTAssertTrue(bar.exists, "the foot bar was not found")
@@ -154,10 +154,7 @@ final class LogTests: ScreenshotTestCase {
         ]
         for (index, way) in ways.enumerated() {
             nudgeTo(way, app)
-            if index == 0 {
-                pause(1)
-                snap("log-largest-text-ways")
-            }
+            if index == 0 { snap("log-largest-text-ways", after: 1) }
             let floor = min(bar.frame.minY, screen.maxY)
             XCTAssertGreaterThanOrEqual(way.frame.minY, top, "\(way.label) is under the title: \(way.frame)")
             XCTAssertLessThanOrEqual(way.frame.maxY, floor, "\(way.label) cannot be scrolled clear of the foot bar: \(way.frame), the bar \(bar.frame)")
@@ -166,8 +163,7 @@ final class LogTests: ScreenshotTestCase {
         // The end of the page: "Estimate with AI" and what is left, on the screen.
         let left = app.staticTexts["3 of 3 free AI uses left this month."]
         nudgeTo(left, app)
-        pause(1)
-        snap("log-largest-text-end")
+        snap("log-largest-text-end", after: 1)
         let estimate = app.buttons["Estimate with AI"]
         XCTAssertGreaterThanOrEqual(estimate.frame.minY, top, "Estimate with AI is under the title: \(estimate.frame)")
         XCTAssertLessThanOrEqual(left.frame.maxY, screen.maxY, "what is left is below the screen: \(left.frame)")
@@ -189,13 +185,15 @@ final class LogTests: ScreenshotTestCase {
         }
     }
 
-    /// Scrolls in small slow drags until `element` can be tapped, clear of the bar at the foot, or the page
-    /// stops moving (its end: the element then stays where it is). At the largest text size the page's
-    /// window is short, and `reach`'s full swipes jump over the element and back.
+    /// Scrolls in small slow drags until `element` can be tapped, clear of a bar pinned at the foot, or the
+    /// page stops moving (its end: the element then stays where it is). Small, because at the largest text
+    /// size `reach`'s full swipes have jumped over the element and back.
     ///
     /// Each drag is made in the page's right margin, where no control takes the touch. Made down the middle
     /// of the screen at AccessibilityXXXL, the drags stopped moving the page with the weight field lying under
     /// their start, so the page's end seemed reached with the ways in still below the screen (2026-12-21).
+    /// Each moves the page about a fifth of the screen, and at that size the page is at its longest, hence up
+    /// to 25 of them.
     @MainActor
     private func nudgeTo(_ element: XCUIElement, _ app: XCUIApplication) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there")
@@ -230,8 +228,7 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
         app.buttons["Log a food"].tap()
         let shown = app.buttons["Estimate with AI"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("log-empty")
+        snap("log-empty", after: 1)
         XCTAssertTrue(shown, "the Log screen did not open")
         XCTAssertTrue(app.navigationBars["Log a food"].exists)
         XCTAssertTrue(app.staticTexts["3 of 3 free AI uses left this month."].exists, "what is left is not said")
@@ -279,7 +276,7 @@ final class LogTests: ScreenshotTestCase {
             "GET", "/api/days/\(today)",
             try .fixture("day-empty.json", scenario: answers), try .fixture("day-after-log.json", scenario: answers)
         )
-        // Held back long enough for a screenshot and two swipes while it is out.
+        // Held back long enough for two swipes while it is out.
         server.answer("POST", "/api/analyze", try .fixture("estimate-photo.json", scenario: answers).delayed(by: 9))
         server.answer("POST", "/api/meals", try .fixture("meal-saved-new.json", scenario: answers))
         let app = launchApp(server, token: token, environment: [photoSetting: "1"])
@@ -298,20 +295,17 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(app.images["log-photo"].waitForExistence(timeout: 10), "the photo was not shown")
         XCTAssertTrue(app.buttons["Remove the photo"].exists)
         XCTAssertEqual(app.buttons["photo-pick"].label, "Change photo")
-        pause(1)
-        snap("log-photo-chosen")
+        snap("log-photo-chosen", after: 1)
         type("Salmon with rice, roasted asparagus", into: field(app, "log-words"), app)
         type("14.1", into: app.textFields["log-weight"], app)
         chooseUnit("oz (ounces)", app)
         XCTAssertTrue(app.staticTexts["= 399.73 g will be sent"].waitForExistence(timeout: 5), "the grams to be sent are not said")
-        pause(1)
-        snap("log-photo-and-words")
+        snap("log-photo-and-words", after: 1)
 
         // Scrolled, the photo goes under the title bar, which is the page's own colour, so the title stays
         // readable (the review of #326: the photo showed through it).
         app.swipeUp()
-        pause(1)
-        snap("log-scrolled-photo")
+        snap("log-scrolled-photo", after: 1)
         XCTAssertTrue(app.navigationBars["Log a food"].exists)
 
         app.buttons["Estimate with AI"].tap()
@@ -321,7 +315,7 @@ final class LogTests: ScreenshotTestCase {
         snap("log-estimating")
         XCTAssertTrue(covered, "no busy screen while the estimate was out")
         let back = app.navigationBars["Log a food"].buttons.firstMatch
-        XCTAssertFalse(back.exists && back.isHittable, "Back could be pressed while the estimate was out")
+        XCTAssertTrue(waitFor { busy.exists && !(back.exists && back.isHittable) }, "Back could be pressed while the estimate was out")
         // Neither swipe back leaves while it is out.
         swipeBackFromTheEdge(app)
         swipeBackInThePage(app)
@@ -329,10 +323,9 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(app.navigationBars["Log a food"].exists, "a swipe left the Log screen while the estimate was out")
 
         let editor = app.navigationBars["Check the estimate"].waitForExistence(timeout: 15)
-        pause(1)
-        snap("log-estimate-in-editor")
+        snap("log-estimate-in-editor", after: 1)
         XCTAssertTrue(editor, "the estimate did not open in the editor")
-        XCTAssertTrue(app.images["meal-photo"].exists, "the editor does not show the photo")
+        XCTAssertTrue(waitFor { app.images["meal-photo"].exists }, "the editor does not show the photo")
         XCTAssertEqual(app.textFields["meal-title"].value as? String, "Salmon, rice and asparagus")
         XCTAssertTrue(app.staticTexts["AI confidence: medium"].exists)
         XCTAssertTrue(app.staticTexts["555 kcal · P 37 g · C 49 g · F 23 g"].exists)
@@ -342,8 +335,7 @@ final class LogTests: ScreenshotTestCase {
         app.navigationBars["Check the estimate"].buttons["Back"].tap()
         let question = app.alerts["Discard this estimate?"]
         let questionShown = question.waitForExistence(timeout: 5)
-        pause(1)
-        snap("log-discard-estimate")
+        snap("log-discard-estimate", after: 1)
         XCTAssertTrue(questionShown, "Back did not ask before throwing the estimate away")
         XCTAssertTrue(question.buttons["Discard"].exists)
         question.buttons["Keep editing"].tap()
@@ -374,8 +366,7 @@ final class LogTests: ScreenshotTestCase {
         app.buttons["Save meal"].tap()
         let saved = app.buttons["meal-1"].waitForExistence(timeout: 10)
         _ = server.waitForRequest("GET", "/api/meals/1/thumb")
-        pause(1)
-        snap("log-saved-today")
+        snap("log-saved-today", after: 1)
         XCTAssertTrue(saved, "Today does not show the new meal")
         XCTAssertTrue(app.staticTexts["555 kcal"].exists)
 
@@ -428,8 +419,7 @@ final class LogTests: ScreenshotTestCase {
 
         let said = "The AI is unavailable right now. You can still enter the meal by hand."
         let refused = app.staticTexts[said].waitForExistence(timeout: 10)
-        pause(1)
-        snap("log-refused")
+        snap("log-refused", after: 1)
         XCTAssertTrue(refused, "the refusal was not shown in the server's words")
         XCTAssertTrue(app.navigationBars["Log a food"].exists, "a refusal left the Log screen")
         XCTAssertEqual(words.value as? String, "two scrambled eggs on toast", "the words were not kept")
@@ -474,8 +464,7 @@ final class LogTests: ScreenshotTestCase {
         app.buttons["Log a food"].tap()
         let how = "It needs a confirmed email address first. In Settings, add your email address and open the link we send to it."
         let locked = app.staticTexts[how].waitForExistence(timeout: 10)
-        pause(1)
-        snap("log-ai-locked")
+        snap("log-ai-locked", after: 1)
         XCTAssertTrue(locked, "the locked notice was not shown")
         XCTAssertTrue(app.staticTexts["The AI is not on for this account yet"].exists)
         XCTAssertTrue(app.staticTexts["Meanwhile you can log by barcode, by typing the numbers, or by logging a past meal again."].exists)
@@ -483,6 +472,7 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertFalse(app.buttons["photo-pick"].exists)
         XCTAssertTrue(app.buttons["Numbers: enter the numbers myself"].exists)
 
+        XCTAssertNotNil(server.waitForRequest("GET", "/api/config"), "the config was not asked for")
         XCTAssertEqual(sent(server), ["GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/config 200"])
     }
 
@@ -500,8 +490,7 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
         app.buttons["Log a food"].tap()
         let out = app.staticTexts["No AI uses left for now"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("log-none-left")
+        snap("log-none-left", after: 1)
         XCTAssertTrue(out, "the notice for no uses left was not shown")
         let comeBack = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You have used all 10 of today's AI uses. More come on "))
         XCTAssertTrue(comeBack.firstMatch.exists, "when the uses come back is not said")
@@ -512,8 +501,7 @@ final class LogTests: ScreenshotTestCase {
 
         app.buttons["Numbers: enter the numbers myself"].tap()
         let editor = app.navigationBars["New meal"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("log-numbers-editor")
+        snap("log-numbers-editor", after: 1)
         XCTAssertTrue(editor, "Numbers did not open the editor")
         // An empty field reads as its placeholder.
         let name = app.textFields["meal-title"].value as? String ?? ""
@@ -572,7 +560,7 @@ final class LogTests: ScreenshotTestCase {
     private func type(_ text: String, into field: XCUIElement, _ app: XCUIApplication) {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no field \(field)")
         field.tap()
-        field.typeText(text)
+        typeAndWait(text, into: field)
         let done = app.toolbars.buttons["Done"]
         if done.exists { done.tap() }
     }

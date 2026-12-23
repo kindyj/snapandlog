@@ -80,14 +80,15 @@ function derive(password, salt, { ln, r, p }, length) {
 
 // Hashing runs on libuv's pool of 4 threads, which the server's file reads share. One hash runs
 // at a time and 8 more wait their turn; past that a sign-in is refused as busy, so a burst
-// queues instead of taking the core, and the queue cannot grow without bound.
+// queues instead of taking the CPU, and the queue cannot grow without bound.
 //
-// Sized on 2026-12-02 (issue #161) for a MEASURED 983 ms per hash on the live host, which has
-// ONE core shared with two other apps: two hashes at once cannot overlap there (each takes twice
-// as long, the throughput is the same, and more of the core goes to this app), and 9 places
-// are about 9 seconds of work, the longest a person should be made to wait. If HASH_COST or the
-// host changes, measure again (the "Hash timings" log lines) and size these again: about 8 to
-// 10 seconds of work in all.
+// Sized on 2026-12-02 (issue #161) for a MEASURED 983 ms per hash on the live host as it was
+// then, a B1 with ONE core shared with two other apps: two hashes at once cannot overlap on one
+// core (each takes twice as long, the throughput is the same, and more of the core goes to this
+// app), and 9 places are about 9 seconds of work, the longest a person should be made to wait.
+// The plan has had 2 cores since 2026-12-03 and these numbers are still the one-core sizing. If
+// HASH_COST or the host changes, measure again (the "Hash timings" log lines) and size these
+// again: about 8 to 10 seconds of work in all.
 const MAX_HASHING = 1;
 const MAX_WAITING = 8;
 let hashing = 0;
@@ -352,7 +353,7 @@ export function endAllSessions(db, res, userId, secure) {
 // (issue #260, table health_consents), NULL with none; open_signup is 1 on an account made with no
 // invite code (issue #65).
 const USER = `
-  SELECT u.id, u.name, u.role, u.calorie_goal, u.sex, u.birth_date, u.height_in, u.activity,
+  SELECT u.id, u.name, u.role, u.calorie_goal, u.sex, u.birth_year, u.height_in, u.activity,
          u.pace_pct, u.goal_weight_lb, u.protein_goal_g, u.goal_day, u.plan_start_day, u.waist_in, u.waist_weight_lb,
          u.shirt_size, u.shirt_weight_lb, u.email, u.email_verified_at, u.open_signup,
          (SELECT c.version FROM health_consents c WHERE c.user_id = u.id ORDER BY c.id DESC LIMIT 1) AS health_consent_version,

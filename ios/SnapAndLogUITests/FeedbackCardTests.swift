@@ -6,6 +6,40 @@ final class FeedbackCardTests: ScreenshotTestCase {
     private let answers = "settings-answers"
     private let token = "a-made-up-token-for-the-ui-tests"
 
+    /// The card under it: where to write for help, since feedback gets no reply. The link's address is
+    /// checked in the core's SupportContactTests; the simulator has no Mail to open. The button under it
+    /// says the address was copied; what the clipboard holds is not read, as iOS asks the person first.
+    @MainActor
+    func testTheSupportAddressIsUnderTheFeedback() throws {
+        let server = try startServer(answers)
+        server.answer("GET", "/api/me", try .fixture("me-sam.json", scenario: answers))
+        server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-empty.json", scenario: "today-answers"))
+        let app = launchApp(server, token: token)
+        XCTAssertTrue(app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 30), "Today did not load")
+
+        app.tabBars.buttons["Settings"].tap()
+        let address = app.descendants(matching: .any).matching(identifier: "support-email").firstMatch
+        reach(address, app)
+        snap("settings-support")
+        XCTAssertEqual(address.label, "support@snapandlog.com")
+        XCTAssertTrue(app.staticTexts["Contact support"].exists)
+        XCTAssertTrue(app.staticTexts["For help with the app, send an email to this address:"].exists)
+        XCTAssertLessThan(app.buttons["Send"].frame.minY, address.frame.minY, "the card is not under the feedback")
+
+        let copy = app.buttons["support-copy"]
+        reach(copy, app)
+        XCTAssertEqual(copy.label, "Copy address")
+        copy.tap()
+        let said = waitFor { copy.label == "Address copied" }
+        snap("settings-support-copied", after: 1)
+        XCTAssertTrue(said, "the button does not say the address was copied: \(copy.label)")
+
+        // Selected again, Settings starts the card again.
+        app.tabBars.buttons["Today"].tap()
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(waitFor { copy.exists && copy.label == "Copy address" }, "the card did not start again")
+    }
+
     /// Empty, nothing is sent; a message sent as typed, then the field empty and the thanks; another
     /// refused by the daily limit in the server's words, kept, the thanks still shown, as on the page.
     /// Selected again, Settings starts the card again.
@@ -29,8 +63,7 @@ final class FeedbackCardTests: ScreenshotTestCase {
         let send = app.buttons["Send"]
         reach(send, app)
         reach(field, app)
-        pause(1)
-        snap("settings-feedback")
+        snap("settings-feedback", after: 1)
         XCTAssertTrue(app.staticTexts["Send feedback"].exists)
         XCTAssertTrue(app.staticTexts["Tell the people who make this app what to fix or add."].exists)
         XCTAssertEqual(field.label, "Your message")

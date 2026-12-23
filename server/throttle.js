@@ -1,5 +1,6 @@
-// Slows the guessing of passwords and of the invite code. It answers two questions: whose
-// request is this, and have they (or has this name) failed too often lately. It keeps its
+// Slows the guessing of passwords and of the invite code, and shares out the work of hashing
+// passwords. It answers three questions: whose request is this, have they (or has this name)
+// failed too often lately, and have they had too many passwords hashed lately. It keeps its
 // counts in memory, so a restart forgets them.
 
 import { BlockList, isIP } from "node:net";
@@ -151,6 +152,40 @@ export function createThrottle({ now = Date.now } = {}) {
     },
     nameCleared(name) {
       names.delete(nameKey(name));
+    },
+  };
+}
+
+/**
+ * Counts the password hashes started for each visitor, whatever came of them: a hash costs the
+ * server the same whether the password was right or wrong. Kept by the visitor's key and, for
+ * IPv6, by the /48 around it, as clientAddress gives them. The 15 minutes run from the first hash
+ * counted, as for the failures by address above.
+ */
+export function createHashCount({ perVisitor, perNetwork, now = Date.now }) {
+  const counts = new Map(); // visitor key, or IPv6 /48 -> { first, n }
+  const live = (key) => {
+    const entry = counts.get(key);
+    return entry && now() - entry.first <= WINDOW_MS ? entry : null;
+  };
+  function sweep() {
+    for (const key of counts.keys()) if (!live(key)) counts.delete(key);
+  }
+  setInterval(sweep, 60 * 1000).unref();
+
+  return {
+    sweep,
+    size: () => counts.size,
+    /** True when this visitor, or the /48 they are in, may start no more hashes for now. */
+    full({ key, wide }) {
+      return (live(key)?.n ?? 0) >= perVisitor || (wide !== null && (live(wide)?.n ?? 0) >= perNetwork);
+    },
+    add({ key, wide }) {
+      for (const k of wide === null ? [key] : [key, wide]) {
+        const entry = live(k) ?? { first: now(), n: 0 };
+        entry.n += 1;
+        counts.set(k, entry);
+      }
     },
   };
 }

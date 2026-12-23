@@ -123,9 +123,13 @@ The app sends its email through Resend, an email service run by Plus Five Five, 
 
 Before the app sends a link to an email address that is not confirmed yet, its server asks the internet's domain name system (DNS) whether the address's domain, the part after the @ (such as gmail.com), can receive email, so that a mistyped address is caught at once. It asks about the domain only, never the rest of the address, and the question does not say who asked. It goes to the DNS service the app's server uses and, through it, to the servers that answer for that domain. The app keeps nothing from the answer.
 
-### Apple, only if you test the iPhone app
+### Apple, if you use the iPhone app
 
-The iPhone app is a test version, which people I invite install through Apple's TestFlight. The app itself sends what you put in it only to the app's own server, as the website does. Apple's page "TestFlight & Privacy" (read on 8 December 2026) says that Apple collects a test app's crash logs and usage information, and any feedback you send through TestFlight, and shares them with the app's maker (me), possibly with your name and email address, and that you cannot opt out of that. A screenshot you choose to send with that feedback can show what is on your screen. I use what TestFlight gives me to find and fix faults. Apple's page: https://www.apple.com/legal/privacy/data/en/test-flight/.
+The iPhone app is installed through Apple: from the App Store once it is published there, and before that, or for a test version, through Apple's TestFlight. The app itself sends what you put in it only to the app's own server, as the website does.
+
+If you install a test version through TestFlight, Apple's page "TestFlight & Privacy" (read on 23 December 2026) says that Apple collects a test app's crash logs and usage information, and any feedback you send through TestFlight, and shares them with the app's maker (me), possibly with your name and email address, and that you cannot opt out of that. A screenshot you choose to send with that feedback can show what is on your screen. I use what TestFlight gives me to find and fix faults. Apple's page: https://www.apple.com/legal/privacy/data/en/test-flight/.
+
+If you install the app from the App Store, Apple's page "App Store & Privacy" (read on 23 December 2026) says that an app's maker can see usage information from people who opt in, as totals for groups of people, which does not identify you personally: https://www.apple.com/legal/privacy/data/en/app-store/. Apple's page "App Analytics & Privacy" (read on 23 December 2026) says that you can choose not to share crash data and statistics about how you use apps with their makers, by turning off "Share With App Developers" in your phone's Settings, under Privacy & Security, then Analytics & Improvements: https://www.apple.com/legal/privacy/data/en/app-analytics/.
 
 ### Open Food Facts and USDA FoodData Central
 

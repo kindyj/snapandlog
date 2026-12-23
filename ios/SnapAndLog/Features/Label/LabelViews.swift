@@ -283,7 +283,8 @@ struct LabelFormView: View {
         }
         // Return in a text field sends the form, as Enter does in the page's.
         .onSubmit { save() }
-        .onChange(of: form) { held = nil }
+        .onChange(of: form.typed) { held = nil }
+        .dropsRefusal(for: held) { _ in form.error = nil }
         .onChange(of: focus.wrappedValue) { _, now in
             guard case .label(let field)? = now, numberText(field) != nil else { return }
             // The page's `onfocus: select()`. On the next turn of the main thread, once the field has put

@@ -119,9 +119,10 @@ struct WeightView: View {
                     }
                 }
             }
-            .onChange(of: dateForm) { held = nil }
-            .onChange(of: waistForm) { held = nil }
-            .onChange(of: shirtForm) { held = nil }
+            .onChange(of: dateForm?.typed) { held = nil }
+            .onChange(of: waistForm?.typed) { held = nil }
+            .onChange(of: shirtForm?.typed) { held = nil }
+            .dropsRefusal(for: held) { dropRefusal(at: $0) }
             // No navigation bar: `Page` covers the clock with a strip of the page's colour.
             .toolbar(.hidden, for: .navigationBar)
             .toolbar {
@@ -549,6 +550,19 @@ struct WeightView: View {
 
     /// Where the cursor goes for a size's field Save stopped at: into the field; the shirt's choice takes
     /// none.
+    /// The refusal said of what holds `field`, gone once an empty field is what holds it back. A log that
+    /// never loaded keeps its failure, and with it "Try again".
+    private func dropRefusal(at field: WeightField) {
+        switch field {
+        case .weight:
+            if answer != nil { error = nil }
+        case .dateName:
+            dateForm?.error = nil
+        case .size(let kind), .sizeWeight(let kind):
+            changeSizeForm(kind) { $0.error = nil }
+        }
+    }
+
     private func cursor(_ kind: SizeKind, _ field: SizeForm.Field) -> WeightField? {
         switch field {
         case .weight: return .sizeWeight(kind)

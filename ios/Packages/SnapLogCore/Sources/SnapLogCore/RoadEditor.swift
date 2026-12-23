@@ -44,6 +44,13 @@ public struct SpecialDateForm: Equatable, Sendable {
     public var yearly: Bool
     /// The server's refusal of the last save, said in the form (`df.error`).
     public var error: String?
+    /// The form without its refusal: what a sentence for an empty field watches, so that dropping the
+    /// refusal is not taken for typing.
+    public var typed: Self {
+        var form = self
+        form.error = nil
+        return form
+    }
 
     /// "Add a date": `{ id: null, name: "", day: "", yearly: false, error: "" }`.
     public init() {
@@ -437,6 +444,13 @@ public struct SizeForm: Equatable, Sendable {
     public var weight: String
     /// The server's refusal of the last save, said in the form (`form.error`).
     public var error: String?
+    /// The form without its refusal: what a sentence for an empty field watches, so that dropping the
+    /// refusal is not taken for typing.
+    public var typed: Self {
+        var form = self
+        form.error = nil
+        return form
+    }
 
     /// `open()`: the pair given, or for a new one no size and the 7-day average as the weight
     /// (`String(p ? p.weight_lb : state.weightSummary?.avg_lb ?? "")`).

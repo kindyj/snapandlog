@@ -189,6 +189,19 @@ final class ProductExtrasTests: ScreenshotTestCase {
         XCTAssertTrue(refused, "the server's refusal was not said")
         XCTAssertTrue(app.navigationBars["Fix the numbers"].exists, "a refusal closed the form")
 
+        // Emptied again: the sentence takes the refusal's place, and stays though the refusal left the form.
+        kcal.tap()
+        replaceText(in: kcal, deleting: 3, with: "")
+        putTheKeyboardAway(app)
+        tapInTheForm(save, app)
+        let noCalories = app.staticTexts["Type the calories."]
+        XCTAssertTrue(noCalories.waitForExistence(timeout: 5), "an emptied number was not said")
+        XCTAssertFalse(text(app, "You have saved your own numbers for 2,000 products, the most an account can.").exists, "the refusal before is still said")
+        pause(1)
+        XCTAssertTrue(noCalories.exists, "it went by itself")
+        typeAndWait("600", into: kcal)
+        putTheKeyboardAway(app)
+
         tapInTheForm(save, app)
         XCTAssertTrue(waitFor(timeout: 15) { !app.navigationBars["Fix the numbers"].exists }, "saved, the form did not close")
         let note = app.staticTexts["The serving is now 30 g, so 2 servings is 60 g."].waitForExistence(timeout: 5)

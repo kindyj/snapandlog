@@ -72,3 +72,12 @@ import Testing
         "Type the calories to use.", "Type a food.", "Type a name.", "Type the calories.", "Type the grams.",
     ])
 }
+
+@Test func aFormWithoutItsRefusalIsTheSameForm() {
+    var date = SpecialDateForm()
+    let before = date.typed
+    date.error = "Refused."
+    #expect(date != before && date.typed == before)
+    date.name = "Trip"
+    #expect(date.typed != before)
+}

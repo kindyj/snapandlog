@@ -83,6 +83,7 @@ struct GoogleSignUpView: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
         .onChange(of: form) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         .overlay {
             if busy {
                 BusyOverlay("Creating your account…")

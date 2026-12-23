@@ -116,7 +116,8 @@ struct ProductEditView: View {
                 }
             }
         }
-        .onChange(of: form) { held = nil }
+        .onChange(of: form.typed) { held = nil }
+        .dropsRefusal(for: held) { _ in form.error = nil }
         .interactiveDismissDisabled(busy != nil || form.differs(from: opened))
         // Return in a text field sends the form, as Enter does in the page's.
         .onSubmit { save() }

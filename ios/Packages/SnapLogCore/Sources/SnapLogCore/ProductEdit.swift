@@ -24,6 +24,13 @@ public struct ProductEditForm: Equatable, Sendable {
     /// What stopped the last save, said in the form: Safari's words for a field, `per100Problem`'s, or the
     /// server's refusal. Nil when nothing did.
     public var error: String?
+    /// The form without its refusal: what a sentence for an empty field watches, so that dropping the
+    /// refusal is not taken for typing.
+    public var typed: Self {
+        var form = self
+        form.error = nil
+        return form
+    }
 
     /// `openEdit`: the product's own name, brand, unit and numbers; its serving in grams when one is known
     /// that is not the AI's guess (the record's, or the weight in its printed text), else none.

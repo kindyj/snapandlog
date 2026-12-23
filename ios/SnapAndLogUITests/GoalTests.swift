@@ -41,8 +41,18 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertTrue(refused, "a goal below 500 was not refused")
         XCTAssertTrue(server.requests("PUT", "/api/me").isEmpty, "a goal below 500 was sent")
 
-        // Saved: the card starts again from the answer, nothing said.
+        // Emptied: it is said, the refusal before is not, and it goes once a number is typed.
+        replace(in: calories, with: "", app)
+        save(app)
+        let none = app.staticTexts["Type the calories a day."]
+        XCTAssertTrue(none.waitForExistence(timeout: 5), "an empty number was not said")
+        XCTAssertFalse(app.staticTexts["Value must be greater than or equal to 500"].exists, "the refusal before is still said")
+        snap("settings-goal-calories-empty", after: 1)
+        XCTAssertTrue(server.requests("PUT", "/api/me").isEmpty, "an empty goal was sent")
         replace(in: calories, with: "1800", app)
+        XCTAssertFalse(none.exists, "it is still said of a number that is typed")
+
+        // Saved: the card starts again from the answer, nothing said.
         save(app)
         let saved = waitFor(timeout: 15) { server.answered.contains { $0.method == "PUT" && $0.target == "/api/me" } }
         snap("settings-goal-saved", after: 1)

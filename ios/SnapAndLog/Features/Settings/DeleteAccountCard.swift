@@ -95,6 +95,7 @@ struct DeleteAccountCard: View {
             }
         }
         .onChange(of: password) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         // An alert, not a confirmation dialog: on iOS 26 that is a popover whose only way out is a tap
         // outside it, and this question should say plainly what each choice does.
         .alert("Delete your account?", isPresented: $confirming) {

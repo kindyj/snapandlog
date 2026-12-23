@@ -68,6 +68,7 @@ struct RenameCard: View {
             }
         }
         .onChange(of: form) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
     }
 
     /// The name as typed, kept to 30 as the sign-up's field keeps it (`AccountName.limited`).

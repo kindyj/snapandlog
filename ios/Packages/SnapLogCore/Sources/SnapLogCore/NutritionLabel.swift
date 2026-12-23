@@ -238,6 +238,13 @@ public struct LabelForm: Equatable, Sendable {
     /// What stopped the last save, said in the form: Safari's words for a field, the page's, or the
     /// server's refusal. Nil when nothing did.
     public var error: String?
+    /// The form without its refusal: what a sentence for an empty field watches, so that dropping the
+    /// refusal is not taken for typing.
+    public var typed: Self {
+        var form = self
+        form.error = nil
+        return form
+    }
 
     /// `blankLabelForm()`: "Skip the AI and type the label in myself".
     public init() {

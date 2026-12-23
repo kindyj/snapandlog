@@ -89,6 +89,7 @@ struct EmailCard: View {
                 if confirmed == true { done = nil }
             }
             .onChange(of: form) { held = nil }
+            .dropsRefusal(for: held) { _ in error = nil }
         }
     }
 

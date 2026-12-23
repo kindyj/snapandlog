@@ -49,6 +49,12 @@ final class ForgotPasswordTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["Enter an email address"].waitForExistence(timeout: 10), "an address that is not one was not held back")
         XCTAssertTrue(server.requests("POST", "/api/password/forgot").isEmpty, "an address that is not one was sent")
 
+        // Emptied: only that it is empty is said, not also what was wrong with the address before.
+        replace(email, with: "", app)
+        ask(app)
+        XCTAssertTrue(noAddress.waitForExistence(timeout: 10), "an empty address was not said again")
+        XCTAssertTrue(app.staticTexts["Enter an email address"].waitForNonExistence(timeout: 5), "the refusal before is still said")
+
         // One Safari lets through and the server does not: its words.
         replace(email, with: "sam@localhost", app)
         ask(app)

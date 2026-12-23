@@ -96,6 +96,7 @@ struct UseUpView: View {
         }
         .onChange(of: focus) { before, now in moved(from: before, to: now) }
         .onChange(of: typedFields) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         // Again when the screen comes back from the camera before the list had loaded.
         .task { await loadLookups() }
     }
@@ -595,6 +596,9 @@ struct UseUpView: View {
             return
         case .missing(let field):
             hold(field)
+        case .refused(let words, let field):
+            held = Held(field, words)
+            focus = .form(field)
         case .send(let body):
             run("Saving…") {
                 let saved = try await withTimeInTheBackground("Save a meal") { try await model.api.saveMeal(id: nil, body) }

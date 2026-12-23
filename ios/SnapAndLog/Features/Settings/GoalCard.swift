@@ -58,6 +58,7 @@ struct GoalCard: View {
                     numberField(GoalForm.calorieLabel, text: $form.calorieGoal, field: .calorieGoal, id: "goal-calories", keyboard: .numberPad)
                 }
                 .id(GoalForm.Field.calorieGoal)
+                HeldLine(held, at: .calorieGoal)
             case .plan:
                 plan
             }
@@ -67,6 +68,7 @@ struct GoalCard: View {
             PrimaryButton(GoalForm.save) { save() }
         }
         .onChange(of: form) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         .onChange(of: picking) { _, open in
             // An empty day takes the day its calendar opens on (`GoalForm.opened`).
             guard let open else { return }
@@ -304,7 +306,6 @@ struct GoalCard: View {
         held = nil
         switch form.check(today: Days.localDay(Date())) {
         case .missing(let field):
-            error = nil
             held = Held(field, GoalForm.words(missing: field))
             take(field)
             return

@@ -72,6 +72,7 @@ struct ForgotPasswordView: View {
             LinkButton("Back to sign-in") { back() }
         }
         .onChange(of: email) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         .overlay {
             if busy {
                 BusyOverlay("Sending…")

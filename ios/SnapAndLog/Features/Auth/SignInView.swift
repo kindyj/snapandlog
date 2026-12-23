@@ -97,6 +97,7 @@ struct SignInView: View {
         page
             // Safari's bubble goes once something is typed.
             .onChange(of: form) { held = nil }
+            .dropsRefusal(for: held) { _ in error = nil }
     }
 
     private var page: some View {

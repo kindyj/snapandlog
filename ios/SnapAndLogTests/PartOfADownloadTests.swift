@@ -16,14 +16,14 @@ final class PartOfADownloadTests: XCTestCase {
         let downloads = AccountDownloads(api: client(server), folder: place)
         let fetch = Task { await downloads.fetch(.photos) }
         await waitForThePart(in: place)
-        XCTAssertEqual(systemFiles(), [], "the system keeps a part of its own")
+        XCTAssertEqual(systemBytes(), 0, "the system keeps a part of its own")
 
         server.cut()
         let file = await fetch.value
         XCTAssertNil(file)
         XCTAssertEqual(downloads.failure, AccountDownload.photos.cutOff)
         XCTAssertEqual(bytes(in: place), 0)
-        XCTAssertEqual(systemFiles(), [])
+        XCTAssertEqual(systemBytes(), 0)
     }
 
     @MainActor
@@ -40,7 +40,7 @@ final class PartOfADownloadTests: XCTestCase {
         XCTAssertNil(file)
         XCTAssertNil(downloads.failure)
         XCTAssertEqual(bytes(in: place), 0)
-        XCTAssertEqual(systemFiles(), [])
+        XCTAssertEqual(systemBytes(), 0)
     }
 
     /// Signing out and deleting the account, each with a download part-way, in the app's own folder.
@@ -64,7 +64,7 @@ final class PartOfADownloadTests: XCTestCase {
             let file = await fetch.value
             XCTAssertNil(file, name)
             XCTAssertEqual(bytes(in: place), 0, name)
-            XCTAssertEqual(systemFiles(), [], name)
+            XCTAssertEqual(systemBytes(), 0, name)
         }
     }
 
@@ -90,31 +90,6 @@ final class PartOfADownloadTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "the file offered is gone")
         downloads.stop()
         _ = await fetch.value
-    }
-
-    /// TEMPORARY, to be removed: where a download task keeps what has arrived.
-    @MainActor
-    func testTemporaryWhereADownloadTaskWrites() async throws {
-        func sizes() -> [String] {
-            systemFiles().map { name in
-                let path = FileManager.default.temporaryDirectory.appendingPathComponent(name).path
-                return "\(name) \((try? FileManager.default.attributesOfItem(atPath: path)[.size]) ?? "?")"
-            }
-        }
-        for way in ["cut", "cancelled"] {
-            let server = try await HalfAFile.started()
-            print("PROBE \(way) before: \(sizes())")
-            let session = URLSessionTransport.makeSession()
-            let url = server.address.appendingPathComponent("api/export/photos")
-            let task = Task { try await session.download(from: url) }
-            try await Task.sleep(for: .seconds(3))
-            print("PROBE \(way) held: \(sizes())")
-            if way == "cut" { server.cut() } else { task.cancel() }
-            let result = await task.result
-            print("PROBE \(way) ended: \(result)")
-            print("PROBE \(way) after: \(sizes())")
-            server.cut()
-        }
     }
 
     // MARK: - Helpers
@@ -157,10 +132,16 @@ final class PartOfADownloadTests: XCTestCase {
         }
     }
 
-    /// The files a URLSession download task writes to until it is complete.
-    private func systemFiles() -> [String] {
-        ((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? [])
+    /// How much is in the files a URLSession download task writes to, which stay when it breaks or is
+    /// cancelled. (The system makes an empty one of its own accord.)
+    private func systemBytes() -> Int {
+        let tmp = FileManager.default.temporaryDirectory
+        return ((try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? [])
             .filter { $0.hasPrefix("CFNetworkDownload") }
+            .reduce(0) { sum, name in
+                let about = try? FileManager.default.attributesOfItem(atPath: tmp.appendingPathComponent(name).path)
+                return sum + (about?[.size] as? Int ?? 0)
+            }
     }
 }
 

@@ -55,8 +55,7 @@ final class DownloadsTests: ScreenshotTestCase {
         snap("settings-downloads-ready")
         XCTAssertTrue(data.isEnabled)
         save.tap()
-        let opened = shareSheet(app).waitForExistence(timeout: 15)
-        pause(1)
+        let opened = shareSheetOpens(app)
         snap("settings-downloads-share-data")
         XCTAssertTrue(opened, "the share sheet did not open: \(app.debugDescription)")
         closeShareSheet(app)
@@ -65,7 +64,7 @@ final class DownloadsTests: ScreenshotTestCase {
         XCTAssertTrue(save.exists, "a file not saved is gone")
         reach(data, app)
         data.tap()
-        XCTAssertTrue(shareSheet(app).waitForExistence(timeout: 15), "the share sheet did not open by itself")
+        XCTAssertTrue(shareSheetOpens(app), "the share sheet did not open by itself")
         XCTAssertEqual(server.requests("GET", "/api/export").count, 2)
         closeShareSheet(app)
     }
@@ -104,7 +103,8 @@ final class DownloadsTests: ScreenshotTestCase {
             server.answer("GET", route, answer)
             reach(photos, app)
             photos.tap()
-            let said = app.staticTexts[words].waitForExistence(timeout: 10)
+            // A predicate, as XCTest refuses to look up a text over 128 characters by itself.
+            let said = app.staticTexts.matching(NSPredicate(format: "label == %@", words)).firstMatch.waitForExistence(timeout: 10)
             // The others look the same but for the words, and a picture takes seconds on a slow runner.
             if name == "cut-off" { snap("settings-downloads-photos-cut-off") }
             XCTAssertTrue(said, "not said: \(words)")
@@ -144,8 +144,7 @@ final class DownloadsTests: ScreenshotTestCase {
         server.answer("GET", route, whole)
         reach(photos, app)
         photos.tap()
-        let opened = shareSheet(app).waitForExistence(timeout: 15)
-        pause(1)
+        let opened = shareSheetOpens(app)
         snap("settings-downloads-share-photos")
         XCTAssertTrue(opened, "the share sheet did not open")
         closeShareSheet(app)
@@ -200,14 +199,22 @@ final class DownloadsTests: ScreenshotTestCase {
             .matching(NSPredicate(format: "identifier == 'ActivityListView' OR label == 'Save to Files'")).firstMatch
     }
 
+    /// Whether the sheet comes up. It is there before it is drawn, and its close button after.
+    @MainActor
+    private func shareSheetOpens(_ app: XCUIApplication) -> Bool {
+        guard shareSheet(app).waitForExistence(timeout: 15), closeButton(app).waitForExistence(timeout: 15) else { return false }
+        pause(1)
+        return true
+    }
+
+    @MainActor
+    private func closeButton(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == 'header.closeButton' OR label == 'Close'")).firstMatch
+    }
+
     @MainActor
     private func closeShareSheet(_ app: XCUIApplication) {
-        let close = app.buttons.matching(NSPredicate(format: "identifier == 'header.closeButton' OR label == 'Close'")).firstMatch
-        if close.exists {
-            close.tap()
-        } else {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
-        }
+        closeButton(app).tap()
         XCTAssertTrue(shareSheet(app).waitForNonExistence(timeout: 10), "the share sheet did not close")
     }
 }

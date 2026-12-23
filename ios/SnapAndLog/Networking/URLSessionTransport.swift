@@ -39,7 +39,7 @@ nonisolated struct URLSessionTransport: HTTPTransport {
 
     /// A data task whose body is written to `file` piece by piece as it comes (`FileReceiver`), so it is
     /// never held in memory. Not a download task: that writes to a file of the system's own in tmp until the
-    /// body is complete, where nothing of the app's would remove a part of one. `file` is there from before
+    /// body is complete, and leaves it there when the connection is lost or the task is cancelled. `file` is there from before
     /// the request goes out, and is the caller's to remove, whole or not.
     ///
     /// Throws `DownloadFailure.notWritten` when the phone could not write the file, and `.cutOff` when the

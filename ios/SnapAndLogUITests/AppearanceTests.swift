@@ -122,6 +122,33 @@ final class AppearanceTests: ScreenshotTestCase {
         }
     }
 
+    /// A photo scrolled under the title bar leaves the title readable, in both looks: iOS chooses the bar's ink by
+    /// what is under it, and in light it wrote the title in white on the page's near-white.
+    @MainActor
+    func testTheTitleIsReadOverAScrolledPhoto() throws {
+        let server = try signedInServer()
+        for bar in ["none", "background", "scheme", "both", "ink"] {
+        for look in [["-appearance", "dark"], light] {
+            let app = launchApp(
+                server, token: "a-made-up-token", environment: ["SNAPLOG_TEST_PHOTO": "1", "SNAPLOG_BAR": bar], arguments: look
+            )
+            XCTAssertTrue(app.buttons["Dinner: log a food"].waitForExistence(timeout: 30), "Today did not load")
+            app.buttons["Dinner: log a food"].tap()
+            XCTAssertTrue(app.buttons["photo-pick"].waitForExistence(timeout: 10))
+            app.buttons["photo-pick"].tap()
+            XCTAssertTrue(app.buttons["Choose a photo"].waitForExistence(timeout: 5))
+            app.buttons["Choose a photo"].tap()
+            XCTAssertTrue(app.images["log-photo"].waitForExistence(timeout: 10), "the photo was not shown")
+            app.swipeUp()
+            snap("log-title-over-photo-\(look[1])-\(bar)", after: 1)
+            let title = app.navigationBars["Log a food"].staticTexts["Log a food"]
+            XCTAssertLessThan(app.images["log-photo"].frame.minY, title.frame.minY, "the photo is not under the title")
+            let ratio = contrast(in: title.frame, app)
+            XCTAssertGreaterThan(ratio, 7, "the title in \(look[1]) is \(ratio) to 1, bar \(bar)")
+        }
+        }
+    }
+
     // MARK: Helpers
 
     private enum Look { case dark, light }

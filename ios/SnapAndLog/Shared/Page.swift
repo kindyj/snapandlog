@@ -30,6 +30,37 @@ struct Page<Content: View>: View {
                 .background(Theme.background, ignoresSafeAreaEdges: .top)
         }
         .background(Theme.background.ignoresSafeArea())
+        .modifier(BarTrial())
+    }
+}
+
+/// Temporary: ways to keep the bar's title readable, tried by a UI test.
+private struct BarTrial: ViewModifier {
+    @Environment(\.colorScheme) private var look
+    private let trial = ProcessInfo.processInfo.environment["SNAPLOG_BAR"] ?? "none"
+
+    func body(content: Content) -> some View {
+        switch trial {
+        case "background":
+            content
+                .toolbarBackground(Theme.background, for: .navigationBar)
+                .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+        case "scheme":
+            content.toolbarColorScheme(look, for: .navigationBar)
+        case "both":
+            content
+                .toolbarBackground(Theme.background, for: .navigationBar)
+                .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+                .toolbarColorScheme(look, for: .navigationBar)
+        case "ink":
+            content.toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("Log a food").font(.headline).foregroundStyle(Theme.ink)
+                }
+            }
+        default:
+            content
+        }
     }
 }
 

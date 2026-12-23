@@ -148,6 +148,7 @@ com.apple.ClipServices.clipserviced
 com.apple.RemoteManagementAgent
 com.apple.StatusKitAgent
 com.apple.accessibility.axassetsd
+com.apple.announced
 com.apple.ap.adprivacyd
 com.apple.ap.promotedcontentd
 com.apple.carkitd

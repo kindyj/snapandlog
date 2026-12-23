@@ -187,9 +187,10 @@ final class EmailCardTests: ScreenshotTestCase {
         reach(password, app)
         password.tap()
         typeAndWait("longenough", into: password)
-        // The keyboard put away by a drag down the page, so it covers no button.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        // The keyboard put away by a drag down the page, so it covers no button. In the page's margin: a
+        // drag that starts on a field with the cursor moves the cursor, and scrolls nothing.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.95)))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard did not close")
         reach(remove, app)
         remove.tap()
@@ -252,9 +253,10 @@ final class EmailCardTests: ScreenshotTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         XCTAssertTrue(waitForFocus(field), "the address did not take the cursor")
         replaceText(in: field, deleting: old.count, with: new)
-        // The keyboard put away by a drag down the page, so it covers no button.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        // The keyboard put away by a drag down the page, so it covers no button. In the page's margin: a
+        // drag that starts on a field with the cursor moves the cursor, and scrolls nothing.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.95)))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard did not close")
     }
 

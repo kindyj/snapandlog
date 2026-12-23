@@ -47,8 +47,10 @@ struct HeldLine<Field: Hashable>: View {
 
 extension View {
     /// What was refused before goes once a field holds the form back, so that the two are never said
-    /// together. `drop` is given the field, where a screen has more than one refusal. A form that keeps the
-    /// refusal in the form itself lets go of `held` by its `typed`, or dropping it would read as typing.
+    /// together, except where `drop` keeps it: on Weight while its log has never loaded, what the top row
+    /// says stays, and "Try again" with it. `drop` is given the field, where a screen has more than one
+    /// refusal. A form that keeps the refusal in the form itself lets go of `held` by its `typed`, or
+    /// dropping it would read as typing.
     func dropsRefusal<Field: Hashable>(for held: Held<Field>?, _ drop: @escaping (Field) -> Void) -> some View {
         onChange(of: held?.press) {
             if let held { drop(held.field) }

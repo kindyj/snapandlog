@@ -7,7 +7,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 const root = new URL("../ios/", import.meta.url);
-/** A Swift file without its comments, so that a line or a case named only in one does not count. */
+/**
+ * A Swift file without its whole-line `//` comments, so that a line or a case named only in one of those
+ * does not count. Trailing and block comments are still read (#108).
+ */
 const read = (path) =>
   readFileSync(new URL(path, root), "utf8").replace(/\r\n/g, "\n").replace(/^\s*\/\/.*$/gm, "");
 

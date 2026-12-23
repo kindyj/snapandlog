@@ -100,7 +100,7 @@ final class LabelTests: ScreenshotTestCase {
         pause(1)
         XCTAssertTrue(app.navigationBars["Check the label"].exists, "a swipe left the form")
 
-        // The name left empty: Next only puts the cursor in it. Then the serving, then a serving of 0.
+        // The name left empty: Next puts the cursor in it and says so. Then the serving, then a serving of 0.
         let next = app.buttons["Next: how much you ate"]
         reach(next, app)
         next.tap()

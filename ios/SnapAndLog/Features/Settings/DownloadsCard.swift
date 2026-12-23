@@ -8,9 +8,9 @@ import UIKit
 /// "Save to Files".
 ///
 /// The downloads are the model's (`AccountDownloads`), so one goes on while another tab is shown. The share
-/// sheet opens by itself only while Settings is shown; otherwise, and after the sheet is closed with nothing
-/// saved, the card keeps the file with a button for it, since a photos download made again is one of the
-/// day's three.
+/// sheet opens by itself only while Settings is shown and it is not open for the other file; otherwise, and
+/// after the sheet is closed with nothing saved, the card keeps the file with a button for it, since a photos
+/// download made again is one of the day's three.
 struct DownloadsCard: View {
     @Environment(AppModel.self) private var model
     /// The tab shown.
@@ -72,7 +72,7 @@ struct DownloadsCard: View {
             let file = await withTimeInTheBackground(download.button) {
                 await downloads.fetch(download)
             }
-            if let file, tab == .settings {
+            if let file, tab == .settings, sharing == nil {
                 sharing = SharedFile(download: download, file: file)
             }
         }

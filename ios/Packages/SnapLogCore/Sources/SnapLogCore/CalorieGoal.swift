@@ -88,6 +88,9 @@ public struct GoalForm: Equatable, Sendable {
     public static let calorieLabel = "Calories a day"
     public static let planIntro = "The goal is what you burn in a day, less what it takes to lose weight at the pace you pick. "
         + "It follows your 7-day average weight, so log your weight on the Weight tab. For adults only."
+    /// From "The app is not medical advice" in the terms (docs/legal/terms-of-use.md).
+    public static let doctorLine = "This is not medical advice: talk to a doctor or dietitian before you change how you eat, above all if you are pregnant or breastfeeding, "
+        + "have or have had an eating disorder, have diabetes or another condition that food affects, or take a medicine that diet affects."
     public static let sexLabel = "Sex"
     /// The sex field's choices: "Choose…", which is none, then the two the server takes.
     public static let sexes: [(value: String, words: String)] = [("", "Choose…"), ("male", "Male"), ("female", "Female")]

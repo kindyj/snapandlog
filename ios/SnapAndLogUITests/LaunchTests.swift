@@ -36,6 +36,23 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(app.secureTextFields["Password"].exists, "the password field has no label")
     }
 
+    /// Portrait only (ios/project.yml): with the phone on its side, the app stays upright.
+    @MainActor
+    func testTheAppStaysUprightWhenThePhoneIsTurned() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["SNAPLOG_TOKEN"] = ""
+        app.launchEnvironment["SNAPLOG_BASE_URL"] = "http://127.0.0.1:9"
+        app.launch()
+        XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 30), "the sign-in screen is not on screen")
+
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        // Time for a turn to happen: nothing on screen says that none will.
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        let window = app.windows.firstMatch.frame
+        XCTAssertLessThan(window.width, window.height, "the app turned with the phone")
+    }
+
     /// A sign-in kept from before that cannot be checked at launch (no server answers) is not signed
     /// out: the app says so and offers Try again. Sign out then works with no network.
     @MainActor

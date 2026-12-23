@@ -159,6 +159,43 @@ final class DownloadsTests: ScreenshotTestCase {
         XCTAssertTrue(app.buttons["Save or share your photos file"].exists)
     }
 
+    /// The photos arrive while the data file's share sheet is open: that sheet stays, and both files are
+    /// offered in the card after it.
+    @MainActor
+    func testAFileThatArrivesLeavesTheOpenShareSheetAlone() throws {
+        let server = try signedIn()
+        let hold = StubHold()
+        let route = "/api/export/photos"
+        server.answer("GET", "/api/export", try .fixture("GET api_export.json", scenario: answers))
+        server.answer("GET", route, try .fixture("GET api_export_photos.json", scenario: answers).held(by: hold))
+        let app = openSettings(server)
+        let data = app.buttons["Download my data"]
+        reach(data, app)
+        data.tap()
+        XCTAssertTrue(shareSheetOpens(app), "the share sheet did not open by itself")
+        closeShareSheet(app)
+
+        let photos = app.buttons["Download my photos"]
+        reach(photos, app)
+        photos.tap()
+        XCTAssertNotNil(server.waitForRequest("GET", route))
+        let saveData = app.buttons["Save or share your data file"]
+        reach(saveData, app)
+        saveData.tap()
+        XCTAssertTrue(shareSheetOpens(app), "the share sheet did not open")
+        XCTAssertTrue(names("snapandlog-export", app).waitForExistence(timeout: 5), "the sheet does not name its file: \(app.debugDescription)")
+
+        hold.release()
+        XCTAssertTrue(waitFor { server.answered.contains { $0.target == route } }, "the photos were not answered")
+        pause(3)
+        snap("settings-downloads-second-file")
+        XCTAssertFalse(names("snapandlog-photos", app).exists, "the photos' share sheet replaced the open one")
+        XCTAssertTrue(names("snapandlog-export", app).exists, "the open share sheet is gone")
+        closeShareSheet(app)
+        XCTAssertTrue(saveData.exists, "the data file is no longer offered")
+        XCTAssertTrue(app.buttons["Save or share your photos file"].exists, "the photos file is not offered")
+    }
+
     /// The data's one refusal of its own.
     @MainActor
     func testMyDataAlreadyBeingPrepared() throws {
@@ -197,6 +234,12 @@ final class DownloadsTests: ScreenshotTestCase {
     private func shareSheet(_ app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'ActivityListView' OR label == 'Save to Files'")).firstMatch
+    }
+
+    /// What shows a file's name, which the share sheet does at its top.
+    @MainActor
+    private func names(_ file: String, _ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", file)).firstMatch
     }
 
     /// Whether the sheet comes up. It is there before it is drawn, and its close button after.

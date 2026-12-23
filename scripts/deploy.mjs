@@ -688,9 +688,10 @@ export async function deploy(argv, io) {
     let taken = false;
     let text = null;
     let toldAt = io.now();
-    // Why the latest look at Kudu's listing could not be read, null when it could. A wait that ends
-    // with the latest look failing because Kudu gave no answer, or a 5xx, says that (a copy of the
-    // file's bytes goes through Kudu too), not that the app did not answer.
+    // Why the latest look failed: Kudu's listing could not be read, or Kudu answered 5xx to the read
+    // of an answer it lists. Null otherwise (another error status to that read is kept in refusedRead
+    // alone). A wait that ends with the latest look failing because Kudu gave no answer, or a 5xx,
+    // says that (a copy of the file's bytes goes through Kudu too), not that the app did not answer.
     let lastLook = null;
     // The status Kudu gave the latest read of an answer it lists, null while no read was refused.
     let refusedRead = null;

@@ -48,8 +48,15 @@ enum AppTab: Hashable {
 /// Settings' busy screen is drawn here, over the tab bar as well as the page, as the page's overlay
 /// covers its whole window: while a save or a send of a Settings card is out, no tab can be selected,
 /// so Settings is never started again under it and the answer reaches the card that sent it.
+///
+/// Back from the background, whichever tab is shown, the account is asked for again
+/// (`AppModel.refreshUser`): the email's link may have been opened in the browser, or the plan changed on
+/// the website, meanwhile. Not from `.inactive` only (a glance at the app switcher), nor at launch.
 private struct SignedInView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    /// The app went to the background since it last came back.
+    @State private var wentAway = false
     @State private var tab = AppTab.today
     /// Weight's "Set a goal weight" was tapped; Settings takes it when its card starts again.
     @State private var goalWeightAsked = false
@@ -80,6 +87,29 @@ private struct SignedInView: View {
                 BusyOverlay(settingsBusy)
             }
         }
+        .environment(\.goToSettings, { tab = .settings })
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background: wentAway = true
+            case .active where wentAway:
+                wentAway = false
+                Task { await model.refreshUser() }
+            default: break
+            }
+        }
+    }
+}
+
+/// `go("settings")`: selects the Settings tab, for a screen under another tab (`AINotice`). It closes no
+/// sheet: one that offers it closes itself first (`ProductAmountView`).
+nonisolated private struct GoToSettingsKey: EnvironmentKey {
+    static let defaultValue: @MainActor () -> Void = {}
+}
+
+extension EnvironmentValues {
+    nonisolated var goToSettings: @MainActor () -> Void {
+        get { self[GoToSettingsKey.self] }
+        set { self[GoToSettingsKey.self] = newValue }
     }
 }
 

@@ -334,6 +334,161 @@ final class ConsentTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["Weight"].waitForExistence(timeout: 10))
     }
 
+    /// The consent's wording changed while the app was away, with an estimate not saved yet: back in the app
+    /// it stands in front of the editor, and once the person agrees the meal is there, and saves.
+    @MainActor
+    func testAReturnThatFindsANewConsentKeepsTheUnsavedMeal() throws {
+        let log = "log-answers"
+        let server = try startServer(log)
+        let after = try StubAnswer.fixture("me-monthly-after.json", scenario: log)
+        server.answer("GET", "/api/me", try .fixture("me-monthly.json", scenario: log), after, try after.needingConsent())
+        server.answer("GET", "/api/config", try .fixture("config-apple.json", scenario: "apple-answers"))
+        server.answer("POST", "/api/me/consent", after)
+        server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-empty.json", scenario: log))
+        server.answer("POST", "/api/analyze", try .fixture("estimate-photo.json", scenario: log))
+        server.answer("POST", "/api/meals", try .fixture("meal-saved-new.json", scenario: log))
+        let app = launchApp(server, token: token, environment: ["SNAPLOG_TEST_PHOTO": "1"])
+
+        XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
+        app.buttons["Log a food"].tap()
+        XCTAssertTrue(app.buttons["photo-pick"].waitForExistence(timeout: 10))
+        app.buttons["photo-pick"].tap()
+        XCTAssertTrue(app.buttons["Choose a photo"].waitForExistence(timeout: 5))
+        app.buttons["Choose a photo"].tap()
+        let estimate = app.buttons["Estimate with AI"]
+        reach(estimate, app)
+        XCTAssertTrue(waitFor { estimate.isEnabled })
+        estimate.tap()
+        let editor = app.navigationBars["Check the estimate"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 20), "the estimate did not open in the editor")
+        app.buttons["Lunch"].tap()
+        let title = app.textFields["meal-title"]
+        reach(title, app)
+        let estimated = try XCTUnwrap(title.value as? String)
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        replaceText(in: title, deleting: estimated.utf16.count, with: "Sunday lunch")
+        XCTAssertTrue(waitFor { server.requests("GET", "/api/me").count == 2 }, "the account was not asked for after the AI use")
+        XCTAssertFalse(checkBox("consent-health", app).exists)
+
+        awayAndBack(app)
+        let asked = checkBox("consent-health", app).waitForExistence(timeout: 15)
+        pause(1)
+        snap("consent-on-return-over-the-editor")
+        XCTAssertTrue(asked, "back in the app, the new consent is not asked for")
+        XCTAssertFalse(app.buttons["Save meal"].isHittable, "the meal can be saved behind the consent")
+        XCTAssertFalse(title.isHittable, "the editor can be reached behind the consent")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard stayed up")
+
+        tick("consent-adult", app)
+        tick("consent-health", app)
+        agree(app)
+        XCTAssertTrue(waitFor { editor.exists && title.isHittable }, "agreeing did not give the editor back")
+        XCTAssertEqual(title.value as? String, "Sunday lunch", "the name typed was not kept")
+        XCTAssertTrue(app.buttons["Lunch"].isSelected, "the part of the day was not kept")
+        let save = app.buttons["Save meal"]
+        reach(save, app)
+        save.tap()
+        XCTAssertTrue(waitFor { !server.requests("POST", "/api/meals").isEmpty }, "the meal was not sent")
+        let meal = body(server.requests("POST", "/api/meals").first)
+        XCTAssertEqual(meal["title"] as? String, "Sunday lunch")
+        XCTAssertEqual(meal["slot"] as? String, "lunch")
+        XCTAssertNotNil(meal["thumb"] as? String, "the photo was not saved")
+        XCTAssertEqual(server.requests("POST", "/api/analyze").count, 1, "the AI was asked again")
+    }
+
+    /// "Delete this meal?" is open when the new consent is found. The question belongs to the system and
+    /// stays in front of the consent; put away, it has deleted nothing, the consent can be agreed to, and
+    /// the meal is there as it was.
+    @MainActor
+    func testAReturnThatFindsANewConsentUnderAQuestion() throws {
+        let log = "log-answers"
+        let server = try startServer("today-answers", "today-signed-in")
+        let me = try StubAnswer.fixture("me-monthly.json", scenario: log)
+        server.answer("GET", "/api/me", me, try me.needingConsent())
+        server.answer("GET", "/api/config", try .fixture("config-apple.json", scenario: "apple-answers"))
+        server.answer("POST", "/api/me/consent", me)
+        server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-under.json", scenario: "today-answers"))
+        let app = launchApp(server, token: token)
+        let snack = app.buttons["meal-3"]
+        reach(snack, app)
+        snack.tap()
+        let ask = app.buttons["Delete meal"]
+        reach(ask, app)
+        ask.tap()
+        let delete = app.buttons["Delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "Delete meal did not ask first")
+
+        awayAndBack(app)
+        XCTAssertTrue(checkBox("consent-health", app).waitForExistence(timeout: 15), "the new consent is not asked for")
+        pause(1)
+        snap("consent-under-a-question")
+        XCTAssertTrue(delete.exists, "the question went")
+        // A tap outside the question, in the page's left margin, puts it away.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3)).tap()
+        XCTAssertTrue(delete.waitForNonExistence(timeout: 5), "the question could not be put away")
+        pause(1)
+        snap("consent-after-a-question")
+        XCTAssertFalse(ask.isHittable, "the meal can be deleted behind the consent")
+
+        tick("consent-adult", app)
+        tick("consent-health", app)
+        agree(app)
+        XCTAssertTrue(waitFor { app.navigationBars["Edit meal"].exists && ask.isHittable }, "agreeing did not give the editor back")
+        XCTAssertFalse(delete.exists, "the question came back")
+        XCTAssertTrue(server.requests("DELETE", "/api/meals/3").isEmpty, "the meal was deleted")
+    }
+
+    /// A barcode is being looked up when the new consent is found. The product comes, behind the consent,
+    /// and the AI is asked for its usual serving only once the person has agreed.
+    @MainActor
+    func testTheAIIsNotAskedForAServingBehindTheConsent() throws {
+        let log = "log-answers"
+        let code = "0044000001247"
+        let server = try startServer("product-answers", "barcode-answers")
+        let me = try StubAnswer.fixture("me-monthly.json", scenario: log)
+        // The third is asked for after the guess, an AI use.
+        server.answer("GET", "/api/me", me, try me.needingConsent(), me)
+        server.answer("GET", "/api/config", try .fixture("config-apple.json", scenario: "apple-answers"))
+        server.answer("POST", "/api/me/consent", me)
+        server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-empty.json", scenario: log))
+        let found = StubHold()
+        server.answer(
+            "GET", "/api/foods/barcode/\(code)",
+            try .fixture("GET api_foods_barcode_\(code).json", scenario: "barcode-answers").held(by: found)
+        )
+        let app = launchApp(server, token: token)
+        XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
+        app.buttons["Log a food"].tap()
+        let barcode = app.buttons["Barcode: scan a packaged food"]
+        reach(barcode, app)
+        barcode.tap()
+        let number = app.textFields["scan-typed"]
+        XCTAssertTrue(number.waitForExistence(timeout: 10))
+        number.tap()
+        typeAndWait(code, into: number)
+        app.toolbars.buttons["Done"].tap()
+        let lookUp = app.buttons["Look it up"]
+        reach(lookUp, app)
+        lookUp.tap()
+        XCTAssertTrue(waitFor { server.requests("GET", "/api/foods/barcode/\(code)").count == 1 }, "the number was not looked up")
+
+        awayAndBack(app)
+        XCTAssertTrue(checkBox("consent-health", app).waitForExistence(timeout: 15), "the new consent is not asked for")
+        found.release()
+        XCTAssertTrue(waitFor { server.answered.contains { $0.target == "/api/foods/barcode/\(code)" } }, "the product did not come")
+        pause(3) // for a request that must not come
+        let guess = "/api/foods/barcode/\(code)/serving-guess"
+        XCTAssertTrue(server.requests("POST", guess).isEmpty, "the AI was asked before the person agreed")
+
+        tick("consent-adult", app)
+        tick("consent-health", app)
+        agree(app)
+        XCTAssertTrue(app.navigationBars["Scanned food"].waitForExistence(timeout: 10), "agreeing did not show the product")
+        XCTAssertTrue(waitFor { server.requests("POST", guess).count == 1 }, "once agreed, the AI was not asked")
+        XCTAssertTrue(waitFor { app.textFields["amount-field"].value as? String == "1" }, "the guess was not taken")
+        XCTAssertEqual(server.requests("POST", guess).count, 1)
+    }
+
     // MARK: Helpers
 
     private func weightAnswers(_ server: StubServer) -> Int {

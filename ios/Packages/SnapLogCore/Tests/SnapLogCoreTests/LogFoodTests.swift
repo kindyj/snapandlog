@@ -398,6 +398,15 @@ private func request(_ draft: MealDraft) throws -> EstimateRequest {
     #expect(!neither.offersSettings)
 }
 
+@Test func theLockedNoticeReadsTheAppsOwnGoogleSwitch() throws {
+    // The website's Google on and the app's off: Settings in the app cannot link one.
+    let websiteOnly = LogFood.lockedNotice(try decode(Config.self, ServerAnswers.configNoGoogleApp))
+    #expect(websiteOnly == LogFood.lockedNotice(mail: false, google: false))
+    #expect(!websiteOnly.offersSettings)
+    #expect(LogFood.lockedNotice(try decode(Config.self, ServerAnswers.configGoogle)) == LogFood.lockedNotice(mail: false, google: true))
+    #expect(LogFood.lockedNotice(try decode(Config.self, ServerAnswers.configMailNoGoogle)) == LogFood.lockedNotice(mail: true, google: false))
+}
+
 @Test func theOutNoticeSaysWhenTheUsesComeBackInThePhonesTime() throws {
     let month = try #require(try user(ServerAnswers.meMonthlyOut).ai)
     #expect(month.renewsDate == Date(timeIntervalSince1970: 1_798_761_600))

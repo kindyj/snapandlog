@@ -177,13 +177,17 @@ final class LogTests: ScreenshotTestCase {
         XCTAssertEqual(parts.values.filter { app.buttons[$0].isSelected }.count, 1, "not one part of the day is pressed")
         XCTAssertFalse(app.staticTexts["saving-to-day"].exists, "a meal logged on today names its day")
 
-        // Nothing to send: the cursor goes to the words (typing with no element named lands there), and
-        // nothing is sent.
+        // Nothing to send: it is said under the words, the cursor goes to them (typing with no element
+        // named lands there), and nothing is sent.
         app.buttons["Estimate with AI"].tap()
         let words = field(app, "log-words")
+        let missing = app.staticTexts["Type what the meal was, or add a photo."]
+        assertSaidInSight(missing, app)
+        XCTAssertLessThan(missing.frame.maxY, app.buttons["Estimate with AI"].frame.minY, "it is under the foot bar")
         XCTAssertTrue(waitForFocus(words), "the words were not given the cursor")
         app.typeText("egg")
         XCTAssertTrue(waitFor { words.value as? String == "egg" }, "the words hold \(String(describing: words.value))")
+        XCTAssertTrue(waitFor { !missing.exists }, "still said of words that are typed")
         XCTAssertTrue(server.requests("POST", "/api/analyze").isEmpty, "an empty estimate was sent")
 
         app.navigationBars["Log a food"].buttons.firstMatch.tap()

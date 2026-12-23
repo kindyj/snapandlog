@@ -69,7 +69,7 @@ final class LogAgainTests: ScreenshotTestCase {
         XCTAssertTrue(row(app, "Oatmeal, cooked · 0.5 × 1 cup").exists, "the oatmeal is not shown at half a cup")
         XCTAssertTrue(row(app, "Honey · 0.5 × 1 tbsp").exists, "the honey is not shown at half a tablespoon")
 
-        // Emptied, there is nothing to add: Add sends nothing.
+        // Emptied, there is nothing to add: Add sends nothing and says so under the field.
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
         XCTAssertTrue(waitFor { app.staticTexts["again-kcal"].label == "Enter how much you had." }, "an empty field still has calories")
         XCTAssertFalse(app.staticTexts["again-detail"].exists)
@@ -78,8 +78,12 @@ final class LogAgainTests: ScreenshotTestCase {
         let add = app.buttons["Add it to today"]
         reach(add, app)
         add.tap()
-        pause(1)
+        let missing = app.staticTexts["Type how much you had."]
+        assertSaidInSight(missing, app)
         XCTAssertTrue(server.requests("POST", "/api/meals").isEmpty, "Add sent a meal with no amount")
+        XCTAssertTrue(waitForFocus(field), "Add did not put the cursor in the amount")
+        app.typeText("2")
+        XCTAssertTrue(waitFor { !missing.exists }, "still said of an amount that is typed")
 
         // Back to the list, as it was.
         putTheKeyboardAway(app)

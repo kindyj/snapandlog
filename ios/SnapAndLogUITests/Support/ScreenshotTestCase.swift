@@ -200,6 +200,18 @@ class ScreenshotTestCase: XCTestCase {
         waitFor(timeout: timeout) { field.exists && field.hasKeyboardFocus }
     }
 
+    /// `words` comes onto the screen where it can be seen: it can be tapped where it is, and it is above
+    /// the Done over the keyboard when that shows.
+    @MainActor
+    func assertSaidInSight(_ words: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(words.waitForExistence(timeout: 10), "\(words) was not said", file: file, line: line)
+        let done = app.toolbars.buttons["Done"]
+        XCTAssertTrue(
+            waitFor { words.isHittable && (!done.exists || words.frame.maxY <= done.frame.minY) },
+            "\(words) is out of sight", file: file, line: line
+        )
+    }
+
     /// Types `keys` into `field`, which has the keyboard's focus, and returns once the field holds `text`
     /// (by default `keys` without a closing Return). Use it for all typing that a tap or another field's
     /// typing follows: the keys can reach the app after `typeText` has returned (docs/ios.md, "Traps"). A

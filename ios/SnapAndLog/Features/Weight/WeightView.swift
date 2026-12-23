@@ -462,8 +462,10 @@ struct WeightView: View {
         held = nil
         switch form.check() {
         case .missing(let field):
-            held = Held(cursor(kind, field), SizeForm.words(missing: field))
-            focus = cursor(kind, field)
+            // The shirt's size is never missing: its choice is refused in Safari's words.
+            let at = cursor(kind, field)
+            held = at.map { Held($0, SizeForm.words(missing: field)) }
+            focus = at
             return
         case .refused(let words, let field):
             changeSizeForm(kind) { $0.error = words }

@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Settings, in the order of `viewSettings` in public/app.js: who is signed in, the daily calorie goal
 /// (`GoalCard`), the protein goal (`ProteinGoalCard`), the AI estimates this month (`AIUseCard`), changing
-/// the account's name (`RenameCard`), Signing in (`SigningInCard`), the email address (`EmailCard`), signing out, signing out everywhere
+/// the account's name (`RenameCard`), Signing in (`SigningInCard`), the email address (`EmailCard`),
+/// downloading the account's data and photos (`DownloadsCard`), signing out, signing out everywhere
 /// (`SignOutEverywhereCard`), feedback (`FeedbackCard`), deleting the account (`DeleteAccountCard`), the
 /// policies, the acknowledgements and the GS1 licence (`LicencesView`, from the button above the version),
 /// and the app's version. The rest of the website's Settings comes in later units of #31.
@@ -69,6 +70,8 @@ struct SettingsView: View {
                             EmailCard(user: user, loader: emailAsks, busy: $busy)
                                 .id(starts)
                         }
+                        // Not started again with the others: a download goes on, and its file waits.
+                        DownloadsCard(tab: $tab)
                     }
                     // Signs out at once, whatever the network (`AppModel.signOut`).
                     WideButton("Sign out") {

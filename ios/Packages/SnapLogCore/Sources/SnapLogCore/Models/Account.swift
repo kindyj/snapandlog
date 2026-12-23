@@ -10,7 +10,7 @@ public struct User: Decodable, Equatable, Sendable {
     /// The fixed daily goal, used whenever there is no calculated plan.
     public let calorieGoal: Int
     public let sex: String?
-    public let birthDate: String?
+    public let birthYear: Int?
     public let heightIn: Double?
     public let activity: Double?
     public let pacePct: Double?
@@ -83,7 +83,7 @@ public struct User: Decodable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, role, sex, activity, google, apple, email, ai
         case calorieGoal = "calorie_goal"
-        case birthDate = "birth_date"
+        case birthYear = "birth_year"
         case heightIn = "height_in"
         case pacePct = "pace_pct"
         case goalWeightLb = "goal_weight_lb"

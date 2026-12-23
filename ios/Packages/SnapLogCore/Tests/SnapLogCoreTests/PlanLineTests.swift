@@ -64,6 +64,10 @@ private func user(_ text: String) throws -> User {
     #expect(DayGoals(try user(ServerAnswers.goalPat)) != DayGoals(try user(ServerAnswers.goalPatPlan)))
     #expect(DayGoals(try user(ServerAnswers.goalSam)) != DayGoals(try user(ServerAnswers.goalSamFixed1800)))
     #expect(DayGoals(try user(ServerAnswers.settingsProteinNone)) != DayGoals(try user(ServerAnswers.settingsProtein120)))
+    // The birth year is in the arithmetic of a calculated goal.
+    let older = ServerAnswers.goalKimPlan.replacingOccurrences(of: #""birth_year":1985"#, with: #""birth_year":1975"#)
+    #expect(older != ServerAnswers.goalKimPlan)
+    #expect(held.answer(for: DayGoals(try user(older))) == nil)
     #expect(held.answer(for: nil) == nil)
 }
 

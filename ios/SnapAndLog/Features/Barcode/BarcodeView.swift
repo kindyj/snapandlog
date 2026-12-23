@@ -95,7 +95,7 @@ struct BarcodeView: View {
     @State private var session = 0
     /// The session whose camera is looking, which the loop watches; nil while none is.
     @State private var looking: Int?
-    /// The app went to the background with the camera on (`s.paused`).
+    /// The app went to the background, or "Before you go on" came up, with the camera on (`s.paused`).
     @State private var paused = false
     /// The line under the camera (`scanNote`).
     @State private var note = BarcodeScan.starting
@@ -195,11 +195,19 @@ struct BarcodeView: View {
             case .background where camera != .off:
                 stopCamera()
                 paused = true
-            case .active where paused:
-                paused = false
-                if stage == .scan, busy == nil { startCamera() }
+            case .active:
+                resume()
             default:
                 break
+            }
+        }
+        // Behind "Before you go on" the camera is off, as the page's is.
+        .onChange(of: model.needsConsent) { _, asks in
+            if !asks {
+                resume()
+            } else if camera != .off {
+                stopCamera()
+                paused = true
             }
         }
     }
@@ -469,6 +477,13 @@ struct BarcodeView: View {
         camera = .off
         looking = nil
         feed.codes = []
+    }
+
+    /// The camera on again, if it was stopped with the screen left as it is and nothing keeps it off now.
+    private func resume() {
+        guard paused, scenePhase != .background, !model.needsConsent else { return }
+        paused = false
+        if stage == .scan, busy == nil { startCamera() }
     }
 
     /// "Use the camera again" (`retry`).

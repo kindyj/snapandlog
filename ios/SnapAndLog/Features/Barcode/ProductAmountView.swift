@@ -136,9 +136,11 @@ struct ProductAmountView: View {
                     ProductEditView(product: product, barcode: barcode) { before, saved in
                         took(saved, before: before)
                     }
+                    .behindConsent("Close without saving") { sheet = nil }
                     .environment(model)
                 case .label:
                     LabelSheet(barcode: barcode) { saved in restart(saved) }
+                        .behindConsent("Close without saving") { sheet = nil }
                         .environment(model)
                         .environment(\.goToSettings, {
                             settingsAsked = true

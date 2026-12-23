@@ -7,8 +7,8 @@ export function openDb(path, journalMode = "WAL") {
   if (!/^(WAL|DELETE|TRUNCATE)$/.test(journalMode)) throw new Error(`Unknown journal mode: ${journalMode}`);
   const db = new DatabaseSync(path);
   db.exec(`
+    PRAGMA busy_timeout = 5000; -- first: setting the journal mode waits for a lock too
     PRAGMA journal_mode = ${journalMode};
-    PRAGMA busy_timeout = 5000;
     PRAGMA foreign_keys = ON;
     -- Added 2026-12-01 (issue #32 finding 12): what is deleted is overwritten with zeros, so a
     -- deleted account's meals, photos and weigh-ins are not left readable in the file's free space.
@@ -142,7 +142,7 @@ export function openDb(path, journalMode = "WAL") {
     -- Added 2026-12-06 (issue #109): the person's own special dates on the Weight screen's road to
     -- the goal (a holiday, a vacation's first day, a birthday): a name they typed and one day, shown
     -- to nobody else. yearly is 1 for a date that repeats every year; the screen then shows its next
-    -- day, and day may be from 1900, as a birth date may. AUTOINCREMENT, so a page holding an old id
+    -- day, and day may then be from 1900. AUTOINCREMENT, so a page holding an old id
     -- can never name a newer date.
     CREATE TABLE IF NOT EXISTS special_dates (
       id      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -422,7 +422,7 @@ export function openDb(path, journalMode = "WAL") {
   // a plan up; plan_start_day is what marks the plan as on.
   addColumns(db, "users", [
     ["sex", "TEXT"],
-    ["birth_date", "TEXT"],
+    ["birth_year", "INTEGER"], // a birth date until 2026-12-22 (keepBirthYears)
     ["height_in", "REAL"],
     ["activity", "REAL"],
     ["pace_pct", "REAL"],
@@ -492,6 +492,7 @@ export function openDb(path, journalMode = "WAL") {
   // After every column is added: the spend history is copied from them, and the rebuilt users
   // table has them all.
   let rebuilt;
+  let writtenOver;
   try {
     makeAiSpend(db);
     // Added 2026-12-06 (issue #65): ai_spend.free, copied from the call's ai_calls.free with its
@@ -527,13 +528,14 @@ export function openDb(path, journalMode = "WAL") {
     makeSignupDays(db);
     tagPhotos(db);
     keepOffApart(db);
+    writtenOver = keepBirthYears(db);
   } catch (err) {
     db.close();
     throw err;
   }
   // Once, after the rebuild: write the file over, so space freed before secure_delete was on
   // (an old photo replaced or deleted) is not left readable. Never stops the server.
-  if (rebuilt) vacuum(db);
+  if (rebuilt && !writtenOver) vacuum(db);
   return db;
 }
 
@@ -667,6 +669,30 @@ function keepOffApart(db, log = console.log) {
   if (marked) log(`Recorded that ${marked} corrections saved before began as a food database's product, the one their barcode has (issue #120).`);
 }
 
+/**
+ * Added 2026-12-22: the app keeps the year a person was born and never the date. A database that still
+ * has users.birth_date (one made before, a backup of one put back, or one the code before this ran on
+ * after a rollback, which adds the column again) is changed over in three steps, and the column goes
+ * last, so that a start stopped between any two leaves it there and the next start carries on:
+ * 1. In one transaction, each date's year is put in birth_year and the date is taken out. A date there
+ *    was given after any birth_year beside it, so its year wins; a row with no date keeps its year.
+ * 2. The file is written over (VACUUM): secure_delete zeroes the space a changed row frees, but a page
+ *    SQLite has split can keep an old copy of a row in its unused part (seen with 3,000 accounts).
+ *    When it fails, the empty column stays, and the next start tries again.
+ * 3. The column is dropped.
+ * With no such column nothing is done. Returns true when the file was written over.
+ */
+export function keepBirthYears(db, log = console.log) {
+  if (!db.prepare("PRAGMA table_info(users)").all().some((c) => c.name === "birth_date")) return false;
+  const { changes } = db
+    .prepare("UPDATE users SET birth_year = CAST(substr(birth_date, 1, 4) AS INTEGER), birth_date = NULL WHERE birth_date IS NOT NULL")
+    .run();
+  if (changes) log(`Kept only the year of ${changes} birth dates.`);
+  if (!vacuum(db, log)) return false;
+  db.exec("ALTER TABLE users DROP COLUMN birth_date");
+  return true;
+}
+
 /** The tag a photo is known by in its address: the first 16 characters of its SHA-256, in base64url. */
 export const photoTag = (bytes) => crypto.createHash("sha256").update(bytes).digest("base64url").slice(0, 16);
 
@@ -719,15 +745,17 @@ export function tagPhotos(db, batchRows = 100, log = console.log) {
 /**
  * Writes the whole file over (VACUUM), so no deleted data is left in its free space. It keeps
  * the journal mode and the id counter. A failure is logged and the server starts anyway: the
- * file is as good as it was, only not scrubbed.
+ * file is as good as it was, only not scrubbed. Returns whether it was written over.
  */
 export function vacuum(db, log = console.log) {
   try {
     const started = Date.now();
     db.exec("VACUUM");
     log(`Wrote the database file over (VACUUM) in ${Date.now() - started} ms, so nothing deleted before is left in it.`);
+    return true;
   } catch (err) {
-    log(`VACUUM failed, so space freed before 2026-12-01 may still hold deleted data: ${err.message}`);
+    log(`VACUUM failed, so the file's unused space may still hold deleted data: ${err.message}`);
+    return false;
   }
 }
 

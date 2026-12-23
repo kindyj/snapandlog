@@ -141,7 +141,7 @@ final class GoogleSignInTests: ScreenshotTestCase {
         // The code typed; run out: back to sign-in, said under the button.
         reach(app.textFields["signup-code"], app)
         app.textFields["signup-code"].tap()
-        app.typeText("pancakes\n")
+        typeAndWait("pancakes\n", into: app.textFields["signup-code"])
         create(app)
         let ranOut = app.staticTexts["That took too long. Sign in with Google again."].waitForExistence(timeout: 10)
         reach(google, app)
@@ -155,19 +155,19 @@ final class GoogleSignInTests: ScreenshotTestCase {
         XCTAssertNotEqual(app.textFields["signup-code"].value as? String, "pancakes", "the form was not new")
         reach(app.textFields["signup-code"], app)
         app.textFields["signup-code"].tap()
-        app.typeText("pancakes")
+        typeAndWait("pancakes", into: app.textFields["signup-code"])
 
         // The name emptied: nothing sent, the cursor in it, as a browser holds back an empty required field.
         reach(name, app)
         name.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        replaceText(in: name, deleting: 3, with: "")
         create(app)
         pause(1)
         XCTAssertEqual(server.requests("POST", "/api/google/signup").count, 1, "an empty name was sent")
 
         // A name of a space: sent, and the server's words.
         XCTAssertTrue(waitForFocus(name), "the cursor did not go to the name")
-        app.typeText(" ")
+        typeAndWait(" ", into: name)
         create(app)
         XCTAssertTrue(said("That name shows as blank. Use at least one letter, number, symbol or emoji.", answer: 2, server, app))
         snap("google-sign-up-blank-name")
@@ -176,7 +176,7 @@ final class GoogleSignInTests: ScreenshotTestCase {
         // A name, and neither box: the server's words for the first.
         reach(name, app)
         name.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-        name.typeText(XCUIKeyboardKey.delete.rawValue + "Pat Google")
+        replaceText(in: name, deleting: 1, with: "Pat Google")
         create(app)
         XCTAssertTrue(said("Tick the box to say you are 18 or older. Snap and Log is for adults only.", answer: 3, server, app))
         snap("google-sign-up-refused")
@@ -185,7 +185,7 @@ final class GoogleSignInTests: ScreenshotTestCase {
         XCTAssertEqual(first["adult"] as? Bool, false)
         XCTAssertEqual(first["health_consent"] as? Bool, false)
         XCTAssertEqual(first["familyCode"] as? String, "pancakes")
-        XCTAssertEqual(first["consent_version"] as? String, "2026-12-06")
+        XCTAssertEqual(first["consent_version"] as? String, "2026-12-22")
         XCTAssertEqual(first["signup_token"] as? String, "fWclnYnky4JGqH6jzIWGAddZmuOEAq6nzv7kBOOk0Ck")
         XCTAssertEqual(first.count, 6, "more than the form was sent")
 

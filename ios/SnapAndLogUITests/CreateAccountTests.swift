@@ -39,7 +39,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         pause(1)
         snap("sign-in-with-email")
         app.textFields["Name"].tap()
-        app.typeText("Pat")
+        typeAndWait("Pat", into: app.textFields["Name"])
         reach(createNew, app)
         createNew.tap()
 
@@ -72,7 +72,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         // A password of 5: Safari's words, nothing sent.
         reach(password, app)
         password.tap()
-        app.typeText("short")
+        typeAndWait("short", into: password)
         create(app)
         let tooShort = app.staticTexts["Use at least 8 characters"].waitForExistence(timeout: 10)
         snap("sign-up-short-password")
@@ -93,7 +93,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         // The password made long enough: emptied, as a password field empties when typed in again, then typed.
         reach(password, app)
         password.tap()
-        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "longenough")
+        replaceText(in: password, deleting: 5, with: "longenough")
 
         // An address that is not one: Safari's words, nothing sent.
         let email = app.textFields["signup-email"]
@@ -121,7 +121,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         pause(1)
         XCTAssertTrue(server.requests("POST", "/api/register").isEmpty, "an empty invite code was sent")
         XCTAssertTrue(waitForFocus(app.textFields["signup-code"]), "the cursor did not go to the invite code")
-        app.typeText("waffles")
+        typeAndWait("waffles", into: app.textFields["signup-code"])
         create(app)
         XCTAssertTrue(said("That is not an email address. Fix it, or leave it out.", answer: 1, server, app))
         let first = body(server.requests("POST", "/api/register").last)
@@ -131,7 +131,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         XCTAssertEqual(first["familyCode"] as? String, "waffles")
         XCTAssertEqual(first["adult"] as? Bool, false)
         XCTAssertEqual(first["health_consent"] as? Bool, false)
-        XCTAssertEqual(first["consent_version"] as? String, "2026-12-06")
+        XCTAssertEqual(first["consent_version"] as? String, "2026-12-22")
 
         // The address left out: not sent. Then neither box: the server's words for the first.
         replace(email, with: "", app)
@@ -242,11 +242,11 @@ final class CreateAccountTests: ScreenshotTestCase {
 
         reach(name, app)
         name.tap()
-        app.typeText("Kim")
+        typeAndWait("Kim", into: name)
         let password = app.secureTextFields["Password (8 or more characters)"]
         reach(password, app)
         password.tap()
-        app.typeText("longenough")
+        typeAndWait("longenough", into: password)
         // Spaces at either end, which an email field drops.
         replace(app.textFields["signup-email"], with: " kim@example.com ", app)
         tick("signup-adult", app)
@@ -309,7 +309,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         reach(field, app)
         field.tap()
         let old = (field.value as? String) ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
+        replaceText(in: field, deleting: old.count, with: text)
     }
 
     /// Waits for the `answer`th answer to POST /api/register, then for these words under the form.

@@ -166,13 +166,7 @@ final class ProteinGoalCardTests: ScreenshotTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         XCTAssertTrue(waitForFocus(field), "the cursor did not go to the protein goal")
         let held = (field.value as? String).map { $0 == field.placeholderValue ? "" : $0 } ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: held.count) + text)
-        // Emptied, the field may report its placeholder as its value.
-        let typed = waitFor {
-            let value = field.value as? String ?? ""
-            return text.isEmpty ? value.isEmpty || value == field.placeholderValue : value == text
-        }
-        XCTAssertTrue(typed, "the field holds \(String(describing: field.value)), not \(text)")
+        replaceText(in: field, deleting: held.count, with: text)
     }
 
     /// Closes the number pad with the Done over it, or, where iOS has not shown it ("Settings: the calorie

@@ -146,7 +146,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         // The code typed; run out: back to sign-in, said under the button.
         reach(app.textFields["signup-code"], app)
         app.textFields["signup-code"].tap()
-        app.typeText("pancakes\n")
+        typeAndWait("pancakes\n", into: app.textFields["signup-code"])
         create(app)
         let ranOut = app.staticTexts["That took too long. Sign in with Apple again."].waitForExistence(timeout: 10)
         snap("apple-sign-up-ran-out")
@@ -165,7 +165,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         pause(1)
         XCTAssertEqual(server.requests("POST", "/api/apple/signup").count, 1, "an empty code was sent")
         XCTAssertTrue(waitForFocus(app.textFields["signup-code"]), "the cursor did not go to the code")
-        app.typeText("pancakes\n")
+        typeAndWait("pancakes\n", into: app.textFields["signup-code"])
 
         // Neither box: the server's words for the first.
         create(app)
@@ -175,7 +175,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         XCTAssertEqual(first["adult"] as? Bool, false)
         XCTAssertEqual(first["health_consent"] as? Bool, false)
         XCTAssertEqual(first["familyCode"] as? String, "pancakes")
-        XCTAssertEqual(first["consent_version"] as? String, "2026-12-06")
+        XCTAssertEqual(first["consent_version"] as? String, "2026-12-22")
         XCTAssertEqual(first["signup_token"] as? String, "AvClkjiyuJj19i1BPuqD371Tw65oGB22eaWLvYLjb-o")
         XCTAssertEqual(first["name"] as? String, "Pat")
 

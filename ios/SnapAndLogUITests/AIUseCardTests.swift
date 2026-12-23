@@ -83,7 +83,8 @@ final class AIUseCardTests: ScreenshotTestCase {
     @MainActor
     private func showTheCardsTitle(_ app: XCUIApplication) {
         let title = app.staticTexts["AI estimates this month"]
-        for _ in 0..<4 where title.frame.minY < 70 {
+        for _ in 0..<4 {
+            if title.frame.minY >= 70 { break }
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(
                 forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
                 withVelocity: .slow, thenHoldForDuration: 0.2

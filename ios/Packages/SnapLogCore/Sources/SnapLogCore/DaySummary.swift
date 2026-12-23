@@ -89,7 +89,7 @@ public enum TodayDay {
 public struct DayGoals: Equatable, Sendable {
     private let calorieGoal: Int
     private let sex: String?
-    private let birthDate: String?
+    private let birthYear: Int?
     private let heightIn: Double?
     private let activity: Double?
     private let pacePct: Double?
@@ -101,7 +101,7 @@ public struct DayGoals: Equatable, Sendable {
     public init(_ user: User) {
         calorieGoal = user.calorieGoal
         sex = user.sex
-        birthDate = user.birthDate
+        birthYear = user.birthYear
         heightIn = user.heightIn
         activity = user.activity
         pacePct = user.pacePct

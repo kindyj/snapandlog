@@ -1,5 +1,6 @@
 import SnapLogCore
 import SwiftUI
+import UIKit
 
 /// Which screen the app shows, from `AppModel`: "Update the app" over everything once any answer says
 /// `app_too_old`; otherwise the check of a kept token, its failure, sign-in, or the signed-in tabs.
@@ -24,6 +25,12 @@ struct RootView: View {
             }
         }
         .task { await model.start() }
+        // The phone does not lock itself while a download of Settings is under way, on any tab: locked, the
+        // app gets about 30 seconds more, which a long photos download outlasts. iOS heeds this only while
+        // the app is in front.
+        .onChange(of: model.downloads.running != nil, initial: true) { _, underWay in
+            UIApplication.shared.isIdleTimerDisabled = underWay
+        }
     }
 }
 
@@ -59,22 +66,16 @@ private struct SignedInView: View {
     var body: some View {
         TabView(selection: $tab) {
             Tab("Today", systemImage: "sun.max", value: AppTab.today) {
-                if model.user?.needsConsent == true {
-                    ConsentNeededView()
-                } else {
-                    TodayView(tab: $tab)
-                }
+                TodayView(tab: $tab)
+                    .behindConsent("Go to Settings") { tab = .settings }
             }
             // Weight starts again each time it is selected, as the page's `go("weight")` does.
             Tab("Weight", systemImage: "scalemass", value: AppTab.weight) {
-                if model.user?.needsConsent == true {
-                    ConsentNeededView()
-                } else {
-                    WeightView(tab: $tab) {
-                        goalWeightAsked = true
-                        tab = .settings
-                    }
+                WeightView(tab: $tab) {
+                    goalWeightAsked = true
+                    tab = .settings
                 }
+                .behindConsent("Go to Settings") { tab = .settings }
             }
             // Settings starts its cards again each time it is selected, as `go("settings")` does.
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {

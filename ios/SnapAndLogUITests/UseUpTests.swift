@@ -80,7 +80,8 @@ final class UseUpTests: ScreenshotTestCase {
         // Moved, both foods follow. First up from the bottom of the screen: a drag that starts on the strip
         // iOS keeps for its Home gesture may go to iOS and not to the slider.
         let screen = app.windows.firstMatch.frame
-        for _ in 0..<3 where slider.frame.maxY > screen.maxY - 100 {
+        for _ in 0..<3 {
+            if slider.frame.maxY <= screen.maxY - 100 { break }
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
                 forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)),
                 withVelocity: .slow, thenHoldForDuration: 0.3
@@ -109,7 +110,7 @@ final class UseUpTests: ScreenshotTestCase {
         putTheKeyboardAway(app)
         XCTAssertTrue(waitFor { self.value(nutella) == "92" }, "left, the weight was not cut to what fits: \(value(nutella))")
         nutella.tap()
-        nutella.typeText("50")
+        typeAndWait("50", into: nutella)
         putTheKeyboardAway(app)
         expectGrams(app, "115", "50")
 
@@ -191,7 +192,7 @@ final class UseUpTests: ScreenshotTestCase {
         // The search, then the lookup found, used: no AI, and the food is brought into view.
         reach(search, app)
         search.tap()
-        search.typeText("ICE nut")
+        typeAndWait("ICE nut", into: search)
         XCTAssertTrue(waitFor { !app.buttons["lookup-use-5"].exists }, "a lookup that does not match is still shown")
         putTheKeyboardAway(app)
         tap(app.buttons["lookup-use-6"], app)
@@ -238,7 +239,7 @@ final class UseUpTests: ScreenshotTestCase {
         let food = app.textFields["use-up-food"]
         reach(food, app)
         food.tap()
-        food.typeText("Crackers")
+        typeAndWait("Crackers", into: food)
         putTheKeyboardAway(app)
         tap(app.buttons["I have the label, so I will enter its calories"], app)
         let amount = app.staticTexts["use-up-amount"]
@@ -248,7 +249,7 @@ final class UseUpTests: ScreenshotTestCase {
         tap(add, app)
         let kcal = app.textFields["use-up-kcal"]
         XCTAssertTrue(waitForFocus(kcal), "Add with no calories did not put the cursor there")
-        app.typeText("190")
+        typeAndWait("190", into: kcal)
         let inGrams = app.textFields["use-up-in-grams"]
         inGrams.tap()
         inGrams.typeText("32")
@@ -338,7 +339,8 @@ final class UseUpTests: ScreenshotTestCase {
     private func tap(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         reach(element, app, file: file, line: line)
         let bar = app.navigationBars.firstMatch
-        for _ in 0..<5 where bar.exists && element.frame.minY < bar.frame.maxY {
+        for _ in 0..<5 {
+            if !bar.exists || element.frame.minY >= bar.frame.maxY { break }
             app.swipeDown()
         }
         element.tap()

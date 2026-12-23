@@ -41,8 +41,7 @@ final class AccountRereadTests: ScreenshotTestCase {
 
         let words = app.descendants(matching: .any)["log-words"].firstMatch
         words.tap()
-        words.typeText("two eggs")
-        XCTAssertTrue(waitFor { words.value as? String == "two eggs" }, "the words are \(String(describing: words.value))")
+        typeAndWait("two eggs", into: words)
         awayAndBack(app)
         let fewer = app.staticTexts["2 of 3 free AI uses left this month."].waitForExistence(timeout: 10)
         XCTAssertTrue(fewer, "back again, the account was not asked for")
@@ -197,7 +196,7 @@ final class AccountRereadTests: ScreenshotTestCase {
         let number = app.textFields["scan-typed"]
         XCTAssertTrue(number.waitForExistence(timeout: 10))
         number.tap()
-        number.typeText("0044000001247")
+        typeAndWait("0044000001247", into: number)
         app.toolbars.buttons["Done"].tap()
         let lookUp = app.buttons["Look it up"]
         reach(lookUp, app)
@@ -206,7 +205,7 @@ final class AccountRereadTests: ScreenshotTestCase {
         let amount = app.textFields["amount-field"]
         XCTAssertTrue(amount.waitForExistence(timeout: 10), "the product was not shown")
         amount.tap()
-        amount.typeText("55")
+        typeAndWait("55", into: amount)
         app.toolbars.buttons["Done"].tap()
         let photograph = app.buttons["Photograph the label"]
         reach(photograph, app)
@@ -275,14 +274,5 @@ final class AccountRereadTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["Signed in as Kim"].waitForExistence(timeout: 10), "Settings was not shown")
         XCTAssertTrue(app.textFields["email-address"].waitForExistence(timeout: 10), "Settings has no email address to add")
         XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 5), "Settings has no tab bar")
-    }
-
-    /// To the home screen and back, as to the browser.
-    @MainActor
-    private func awayAndBack(_ app: XCUIApplication) {
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(waitFor { [.runningBackground, .runningBackgroundSuspended].contains(app.state) }, "the app did not go to the background")
-        app.activate()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
     }
 }

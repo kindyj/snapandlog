@@ -900,7 +900,7 @@ function checkBox(s, key, id, text) {
 /**
  * The privacy policy, the consumer health data privacy policy and the terms (#141), each its own
  * link: Washington's law wants the health policy as a separate, distinct link wherever personal
- * information is collected. A new tab, so nothing typed on the screen is lost.
+ * information is collected. The support page is beside them. A new tab, so nothing typed on the screen is lost.
  */
 function legalLinks(attrs = { class: "muted small center" }) {
   const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
@@ -912,6 +912,8 @@ function legalLinks(attrs = { class: "muted small center" }) {
     link("/health-data", "Consumer health data privacy policy"),
     " · ",
     link("/terms", "Terms of use"),
+    " · ",
+    link("/support", "Support"),
   );
 }
 

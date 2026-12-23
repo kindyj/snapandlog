@@ -1,5 +1,6 @@
-// Makes the three legal pages the site serves (issue #141) from their Markdown in docs/legal/, which
-// is the text people review and change. Run it after any change to those files:
+// Makes the three legal pages the site serves (issue #141) from their Markdown in docs/legal/, and
+// the support page from docs/support.md. The Markdown is the text people review and change. Run it
+// after any change to those files:
 //
 //   node scripts/legal-pages.mjs
 //
@@ -7,7 +8,7 @@
 // page is not what this makes from its Markdown, and while any placeholder ({{NAME}} or a
 // "[JOSH:" note) is left in either, so a page with a hole in it cannot pass the tests.
 //
-// It reads only the small part of Markdown the three texts use: one "# " title, "## " and "### "
+// It reads only the small part of Markdown the four texts use: one "# " title, "## " and "### "
 // headings, paragraphs, flat "- " lists, tables, **bold**, `code`, [words](/path or https://...)
 // links, and bare https addresses and email addresses, which become links. Anything else (a nested
 // list, a numbered list, a quote, a code block, raw HTML) stops it with the line number, rather
@@ -15,7 +16,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-/** The pages: where each one's text is, the file the server sends, its address, and its name. */
+/** The legal pages: where each one's text is, the file the server sends, its address, and its name. */
 export const LEGAL_PAGES = [
   { source: "docs/legal/privacy-policy.md", page: "public/privacy.html", path: "/privacy", title: "Privacy policy" },
   {
@@ -24,6 +25,9 @@ export const LEGAL_PAGES = [
   },
   { source: "docs/legal/terms-of-use.md", page: "public/terms.html", path: "/terms", title: "Terms of use" },
 ];
+
+/** Every page this makes: the legal pages, and the support page. Each links to the others at its foot. */
+export const SITE_PAGES = [...LEGAL_PAGES, { source: "docs/support.md", page: "public/support.html", path: "/support", title: "Support" }];
 
 /** Every placeholder still in a text: a {{NAME}} token, or a "[JOSH:" note. */
 export const placeholdersIn = (text) => [...text.matchAll(/\{\{[^{}\n]*\}\}|\[JOSH:[^\]\n]*\]?/g)].map((m) => m[0]);
@@ -146,9 +150,9 @@ export function markdownToHtml(md) {
   return out.join("\n");
 }
 
-/** The whole page for one of LEGAL_PAGES, from its Markdown. */
-export function legalPage(entry, md) {
-  const others = LEGAL_PAGES.filter((p) => p !== entry)
+/** The whole page for one of SITE_PAGES, from its Markdown. */
+export function sitePage(entry, md) {
+  const others = SITE_PAGES.filter((p) => p !== entry)
     .map((p) => `<a href="${p.path}">${escapeText(p.title)}</a>`)
     .join(" · ");
   return `<!doctype html>
@@ -177,9 +181,9 @@ ${markdownToHtml(md)}
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = new URL("../", import.meta.url);
   const holes = [];
-  for (const entry of LEGAL_PAGES) {
+  for (const entry of SITE_PAGES) {
     const md = readFileSync(new URL(entry.source, root), "utf8");
-    writeFileSync(new URL(entry.page, root), legalPage(entry, md));
+    writeFileSync(new URL(entry.page, root), sitePage(entry, md));
     console.log(`Wrote ${entry.page} from ${entry.source}.`);
     for (const p of placeholdersIn(md)) holes.push(`${entry.source}: ${p}`);
   }

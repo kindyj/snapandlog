@@ -45,7 +45,7 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 - Another spelling of the address (`/app%2ejs`, `//app.js`, `/vendor//x.js`, and dot segments, #150: `/./app.js`, `/vendor/%2e%2e/app.js`) is redirected (308) to the plain one, query kept, so none reaches `express.static` and its default headers. It is resolved with `path.posix.normalize`, so the target is always one of the four names and never off-site.
 - The security headers come from the earlier middleware and are unchanged. A query string does not change `script-src 'self'`.
 - `test/api.test.js` edits all four files on disk after start (in a copy of `public/`, through `publicRoot`) and checks the bytes sent are still the ones at start.
-- Not versioned, on purpose: the icons, `manifest.webmanifest`, `google-g.svg`, `licenses.html`, the three legal pages and `legal.css` keep `max-age=0` with an ETag. They change rarely, nothing breaks if a phone keeps one for 4 hours, and the page names them without a version.
+- Not versioned, on purpose: the icons, `manifest.webmanifest`, `google-g.svg`, `licenses.html`, the three legal pages, the support page and `legal.css` keep `max-age=0` with an ETag. They change rarely, nothing breaks if a phone keeps one for 4 hours, and the page names them without a version.
 - The vendored files change only when replaced (`.github/vendored.json`), and are versioned because a new reader with an old copy of its wasm would not load.
 - Cloudflare, from its documentation (nothing here was tried through Cloudflare):
   - a response whose `Cache-Control` is `no-cache`, `no-store`, `private` or `max-age=0` is not cached at the edge;
@@ -141,7 +141,12 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 - `public/legal.css` makes them dark always, with the dark palette of `style.css`. The website itself still follows the phone's setting (#226 is to make it dark by default with a light choice); a page with no script cannot read a choice made in the app, and Josh's decision is dark by default.
 - Below 640 px a table becomes one card per row, each cell headed by its column's name (`data-label`, written by the script), because the retention and sharing tables are too wide for a phone.
 - Linked, each policy on its own link (`legalLinks` in `public/app.js`), from the sign-in screen, both sign-up screens (with a password and with Google), "Before you go on" and Settings; they open in a new tab, so a half-filled form is kept. The consent box's words do not link to the health policy yet: that needs a new `HEALTH_CONSENT` version.
-- Each page links to the other two at its foot. The iPhone app links to all three on its sign-in screen, "Finish signing up" and Settings (`LegalLinks`, `docs/ios.md`).
+- **The support page** is `/support`, made from `docs/support.md` by the same script, held to it by the same test and served the same way. App Store Connect needs a support address that leads to contact information.
+  - `LEGAL_PAGES` in the script is the three legal pages; `SITE_PAGES` is those and the support page, which has no effective date.
+  - It gives support@snapandlog.com. A request about a person's data goes to the address in the privacy policy, and the page sends people there for that.
+  - It names buttons and cards of the website and the iPhone app ("Forgot password?", "Email address", "Download my data", "Download my photos", "Delete my account"): change it when one is renamed or moves. `test/legal-pages.test.js` checks that `public/app.js` still has the words.
+  - `legalLinks` links to it wherever it links to the policies.
+- Each of the four pages links to the other three at its foot. The iPhone app links to the three legal pages on its sign-in screen, "Finish signing up" and Settings (`LegalLinks`, `docs/ios.md`).
 - Seen in headless Chromium against a local server (2026-12-08), at 390x844 and 1280x900: the pages styled, no console message, the table as cards on the phone and as a table on the desktop, and the links on the sign-in screen. Not seen: Safari, an iPhone, a screen reader.
 
 ## The Log a food screen (issue #107; renamed from "Log a meal" in #204)

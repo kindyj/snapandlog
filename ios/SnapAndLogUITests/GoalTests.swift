@@ -152,10 +152,10 @@ final class GoalTests: ScreenshotTestCase {
         save(app)
         XCTAssertTrue(waitFor(timeout: 5) { feet.holdsTheCursor }, "an empty height did not take the cursor")
         XCTAssertTrue(server.requests("PUT", "/api/plan").isEmpty, "a plan with no height was sent")
-        feet.typeText("5")
+        typeAndWait("5", into: feet)
         let inches = app.textFields["goal-inches"]
         inches.tap()
-        inches.typeText("10")
+        typeAndWait("10", into: inches)
         closeKeyboard(app)
         let suggested = app.buttons["goal-suggestion-1"]
         reach(suggested, app)
@@ -383,8 +383,7 @@ final class GoalTests: ScreenshotTestCase {
         reach(field, app)
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let held = (field.value as? String) ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: held.count) + text)
-        XCTAssertTrue(waitFor { field.value as? String == text }, "the field holds \(String(describing: field.value)), not \(text)")
+        replaceText(in: field, deleting: held.count, with: text)
     }
 
     /// Closes the keyboard: the Done over it, or else a drag down the page, which puts it away.

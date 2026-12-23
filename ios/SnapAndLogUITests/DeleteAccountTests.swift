@@ -131,7 +131,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         pause(1)
         XCTAssertTrue(server.requests("DELETE", "/api/me").isEmpty, "an empty password was sent")
         XCTAssertTrue(waitForFocus(password), "the cursor did not go to the password")
-        app.typeText("not-the-password")
+        typeAndWait("not-the-password", into: password)
         reach(forGood, app)
         forGood.tap()
         let wrong = app.staticTexts["Wrong password."].waitForExistence(timeout: 10)

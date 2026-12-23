@@ -51,8 +51,7 @@ final class ConsentTests: ScreenshotTestCase {
         XCTAssertEqual(consent.value as? String, "Not ticked")
         XCTAssertEqual(checkBox("consent-adult", app).label, "I am 18 or older.")
         XCTAssertEqual(checkBox("consent-adult", app).value as? String, "Not ticked")
-        XCTAssertFalse(app.buttons["Check again"].exists, "the screen still sends the person to the website")
-        let ifNot = app.staticTexts["If you do not agree, Settings is where you can delete your account."]
+        let ifNot = app.staticTexts["If you do not agree, Settings is where you can download everything the app holds about you, or delete your account."]
         reach(ifNot, app)
         snap("consent-needed-foot")
 

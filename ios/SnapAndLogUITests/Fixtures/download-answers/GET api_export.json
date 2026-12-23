@@ -1,0 +1,9 @@
+{
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Disposition": "attachment; filename=\"snapandlog-export-2026-12-22.json\"",
+    "Cache-Control": "no-store"
+  },
+  "bodyFile": "export.json"
+}

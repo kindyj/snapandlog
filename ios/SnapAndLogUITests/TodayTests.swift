@@ -168,7 +168,7 @@ final class TodayTests: ScreenshotTestCase {
         let title = app.textFields["meal-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         title.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-        title.typeText(" on rye")
+        typeAndWait(" on rye", into: title, holding: (title.value as? String ?? "") + " on rye")
         let done = app.toolbars.buttons["Done"]
         if done.exists { done.tap() }
         swipeBackFromTheEdge(app)
@@ -278,7 +278,7 @@ final class TodayTests: ScreenshotTestCase {
         XCTAssertTrue(food.waitForExistence(timeout: 5), "+ Add a food added no food")
         scrollAboveTheTotals(food, app)
         food.tap()
-        food.typeText("Pickle")
+        typeAndWait("Pickle", into: food)
         app.buttons["Save changes"].tap()
 
         // Matched by a predicate: a query by subscript refuses a string over 128 characters.
@@ -580,7 +580,8 @@ final class TodayTests: ScreenshotTestCase {
     private func scrollAboveTheTotals(_ element: XCUIElement, _ app: XCUIApplication) {
         let totals = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " kcal · P ")).firstMatch
         XCTAssertTrue(totals.waitForExistence(timeout: 5), "the editor shows no totals")
-        for _ in 0..<5 where element.frame.maxY > totals.frame.minY - 40 {
+        for _ in 0..<5 {
+            if element.frame.maxY <= totals.frame.minY - 40 { break }
             app.swipeUp()
         }
         XCTAssertLessThan(element.frame.maxY, totals.frame.minY - 40, "\(element) is still under the totals")

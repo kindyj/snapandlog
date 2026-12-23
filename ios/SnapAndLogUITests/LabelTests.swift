@@ -151,7 +151,7 @@ final class LabelTests: ScreenshotTestCase {
             let field = app.textFields[id]
             reach(field, app)
             field.tap()
-            field.typeText(value)
+            typeAndWait(value, into: field)
             putTheKeyboardAway(app)
         }
         expectForm(app, typed)
@@ -465,7 +465,7 @@ final class LabelTests: ScreenshotTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let typed = (field.value as? String) ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count) + code)
+        replaceText(in: field, deleting: typed.count, with: code)
         putTheKeyboardAway(app)
         let button = app.buttons["Look it up"]
         reach(button, app)
@@ -492,7 +492,8 @@ final class LabelTests: ScreenshotTestCase {
     @MainActor
     private func tapInTheSheet(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
-        for _ in 0..<5 where !element.isHittable {
+        for _ in 0..<5 {
+            if element.isHittable { break }
             app.swipeUp()
         }
         element.tap()

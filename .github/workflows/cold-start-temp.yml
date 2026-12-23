@@ -1,0 +1,99 @@
+name: Cold start (temporary)
+on:
+  push:
+    branches: [ios-cold-start-and-light-look]
+permissions:
+  contents: read
+env:
+  XCODE_APP: /Applications/Xcode_26.6.app
+  SIMULATOR: iPhone 17
+jobs:
+  record:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Choose the simulator
+        id: simulator
+        run: |
+          which ffmpeg || echo "no ffmpeg"
+          sudo xcode-select --switch "$XCODE_APP"
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          runtimes=$(xcrun simctl list -j runtimes available)
+          runtime=$(printf '%s' "$runtimes" | jq -r --arg sdk "$sdk" '
+            def v: split(".") | map(tonumber);
+            [.runtimes[] | select(.identifier | startswith("com.apple.CoreSimulator.SimRuntime.iOS-"))
+              | select((.version | v | .[0:2]) <= ($sdk | v | .[0:2]))]
+            | sort_by(.version | v) | last | .identifier // empty')
+          build=$(printf '%s' "$runtimes" | jq -r --arg id "$runtime" '.runtimes[] | select(.identifier == $id) | .buildversion')
+          type=$(xcrun simctl list -j devicetypes | jq -r --arg name "$SIMULATOR" '
+            .devicetypes[] | select(.name == $name) | .identifier' | head -n 1)
+          coresim=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" /Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/Info.plist)
+          {
+            echo "runtime=$runtime"
+            echo "type=$type"
+            echo "key=ios-simulator-2-$type-$runtime-$build-coresimulator-$coresim"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/simulator-data.tar
+          key: ${{ steps.simulator.outputs.key }}
+      - name: Build the app
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip
+          echo "ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          cd ios
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+          xcodebuild build -project SnapAndLog.xcodeproj -scheme SnapAndLog -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath "$RUNNER_TEMP/DerivedData" | tail -n 30
+          swiftc -swift-version 5 -parse-as-library -version || true
+          swiftc -swift-version 5 -o "$RUNNER_TEMP/frames" cold-start/frames.swift
+      - name: Boot
+        env:
+          RUNTIME: ${{ steps.simulator.outputs.runtime }}
+          TYPE: ${{ steps.simulator.outputs.type }}
+        run: |
+          udid=$(xcrun simctl create "$SIMULATOR" "$TYPE" "$RUNTIME")
+          [ -f "$RUNNER_TEMP/simulator-data.tar" ] && tar -xf "$RUNNER_TEMP/simulator-data.tar" -C "$HOME/Library/Developer/CoreSimulator/Devices/$udid"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$udid" -b | tail -n 3
+          for i in $(seq 1 40); do
+            load=$(sysctl -n vm.loadavg | awk '{ print $2 }'); echo "load $load"
+            awk -v l="$load" 'BEGIN { exit !(l < 8) }' && break
+            sleep 10
+          done
+          xcrun simctl install "$udid" "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SnapAndLog.app"
+      - name: Record cold launches
+        run: |
+          set -m # so that a recording in the background can be interrupted
+          out="$RUNNER_TEMP/cold"; mkdir -p "$out"
+          record() { # name, the phone's look, token, flash ms, launch arguments...
+            name=$1; look=$2; token=$3; flash=$4; shift 4
+            xcrun simctl ui "$UDID" appearance "$look"
+            xcrun simctl terminate "$UDID" com.snapandlog.app 2>/dev/null || true
+            sleep 3
+            xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$out/$name.mp4" 2> "$out/$name.log" &
+            pid=$!
+            for i in $(seq 1 100); do grep -q "Recording started" "$out/$name.log" && break; sleep 0.1; done
+            sleep 1
+            SIMCTL_CHILD_SNAPLOG_BASE_URL=http://127.0.0.1:9 SIMCTL_CHILD_SNAPLOG_TOKEN="$token" SIMCTL_CHILD_SNAPLOG_TEST_FLASH_MS="$flash" \
+              xcrun simctl launch "$UDID" com.snapandlog.app "$@"
+            sleep 5
+            kill -INT "$pid"; wait "$pid" || true
+            echo "=== $name"
+            "$RUNNER_TEMP/frames" "$out/$name.mp4" "$out/$name" | tee "$out/$name.txt"
+          }
+          for i in 1 2 3 4 5; do record "default-on-light-$i" light "" 0; done
+          for i in 1 2 3; do record "default-on-light-signedin-$i" light "made-up" 0; done
+          for i in 1 2 3 4 5; do record "light-on-dark-$i" dark "" 0 -appearance light; done
+          for i in 1 2 3; do record "light-on-dark-signedin-$i" dark "made-up" 0 -appearance light; done
+          for i in 1 2; do record "default-on-dark-$i" dark "" 0; done
+          for ms in 10 20 50 200; do record "control-flash-$ms" light "" "$ms"; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: cold-start
+          path: ${{ runner.temp }}/cold/
+          retention-days: 14

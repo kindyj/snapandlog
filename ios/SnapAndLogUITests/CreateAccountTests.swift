@@ -310,6 +310,10 @@ final class CreateAccountTests: ScreenshotTestCase {
         field.tap()
         let old = (field.value as? String) ?? ""
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
+        // The keys reach the app late on a loaded runner, so the tap that follows waits for them. An email
+        // field may drop the spaces at either end.
+        let wanted = text.trimmingCharacters(in: .whitespaces)
+        XCTAssertTrue(waitFor { (field.value as? String)?.trimmingCharacters(in: .whitespaces) == wanted }, "the field holds \(String(describing: field.value))")
     }
 
     /// Waits for the `answer`th answer to POST /api/register, then for these words under the form.

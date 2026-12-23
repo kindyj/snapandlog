@@ -559,8 +559,10 @@ export function openDb(path, journalMode = "WAL") {
     throw err;
   }
   // Once, after the rebuild: write the file over, so space freed before secure_delete was on
-  // (an old photo replaced or deleted) is not left readable. Never stops the server.
-  if (rebuilt && !writtenOver) vacuum(db);
+  // (an old photo replaced or deleted) is not left readable. Never stops the server. The same after
+  // Google's addresses were blanked, by this start or by one stopped before it wrote the file over.
+  if (writtenOver) db.exec("PRAGMA user_version = 0");
+  else if (rebuilt || rewriteOwed(db)) rewriteFile(db);
   return db;
 }
 
@@ -698,14 +700,15 @@ function keepOffApart(db, log = console.log) {
  * The app keeps no Google address: every linked Google account's identities.email,
  * and every half-finished Google sign-up's pending_signups.email, is blanked to ''. In one transaction;
  * a later start finds nothing to blank, unless the code before this wrote one during a deploy's
- * overlap. Apple's rows are left as they are. Run before keepBirthYears: when that writes the file over,
- * the addresses are already out of the rows it copies.
+ * overlap. Apple's rows are left as they are. When a row was changed, the same start then writes the file
+ * over once (VACUUM): in keepBirthYears, which is why this runs before it, or else at the end of openDb.
  */
 function forgetGoogleEmails(db, log = console.log) {
   db.exec("BEGIN");
   try {
     const linked = db.prepare("UPDATE identities SET email = '' WHERE provider = 'google' AND email != ''").run().changes;
     const pending = db.prepare("UPDATE pending_signups SET email = '' WHERE provider = 'google' AND email != ''").run().changes;
+    if (linked || pending) oweRewrite(db);
     db.exec("COMMIT");
     if (linked || pending) log(`Google addresses no longer kept: blanked on ${linked} linked accounts and ${pending} half-finished sign-ups.`);
   } catch (err) {
@@ -802,6 +805,18 @@ export function vacuum(db, log = console.log) {
     log(`VACUUM failed, so the file's unused space may still hold deleted data: ${err.message}`);
     return false;
   }
+}
+
+// The file is owed a VACUUM while its user_version is 1. It is set in the transaction that takes the old
+// values out of the rows, and cleared once the file has been written over, so a start stopped between the
+// two, or a VACUUM that failed, leaves it set and the next start writes the file over. Nothing else in
+// the app uses user_version.
+export const oweRewrite = (db) => db.exec("PRAGMA user_version = 1");
+const rewriteOwed = (db) => db.prepare("PRAGMA user_version").get().user_version === 1;
+
+/** Writes the file over, and clears what was owed (oweRewrite) once that is done. */
+export function rewriteFile(db, log = console.log) {
+  if (vacuum(db, log)) db.exec("PRAGMA user_version = 0");
 }
 
 /**

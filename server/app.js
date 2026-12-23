@@ -17,7 +17,7 @@ import {
   readCookie, safeEqual, setCookie, setSeenCookie, sha, startSession, userById, verifyPassword,
 } from "./auth.js";
 import { registerBarcodes } from "./barcode-routes.js";
-import { deleteAccountRows, photoTag } from "./db.js";
+import { deleteAccountRows, oweRewrite, photoTag, rewriteFile } from "./db.js";
 import { makeSizeGuard } from "./dbsize.js";
 import { registerEmailSignedIn, registerEmailSignedOut } from "./email-routes.js";
 import { registerExport } from "./export-routes.js";
@@ -1296,14 +1296,22 @@ export function createApp({
   setInterval(sweepPendingSignups, 60 * 1000).unref();
 
   // Google's ids, kept as keyed hashes once GOOGLE_ID_KEY is set (server/google-ids.js). At start with
-  // the key, every id still kept as Google gave it is hashed, in one transaction; a second start finds
-  // none. BEGIN IMMEDIATE, so a process still running beside this one (a restart's overlap) writes
-  // nothing between the read and the writes. A row is left as Google gave it only where it links a
+  // the key, every id still kept as Google gave it is hashed, in one transaction, and the database file
+  // is then written over once (rewriteFile in db.js); a second start finds none. BEGIN IMMEDIATE, so a
+  // process still running beside this one (a restart's overlap) writes nothing between the read and the
+  // writes. A row is left as Google gave it only where it links a
   // Google account a second time, beside its hashed row, as code from before the hashing does after a
   // rollback (convertAll); each is said here by account numbers only, at every start while it stays.
   const googleIds = makeGoogleIds(googleIdKey);
-  const googleIdsHashed = transaction(() => googleIds.convertAll(db), "BEGIN IMMEDIATE");
-  if (googleIdsHashed.changed) console.log(`GOOGLE_ID_KEY: ${googleIdsHashed.changed} Google ids kept as Google gave them are now kept as keyed hashes.`);
+  const googleIdsHashed = transaction(() => {
+    const done = googleIds.convertAll(db);
+    if (done.changed) oweRewrite(db);
+    return done;
+  }, "BEGIN IMMEDIATE");
+  if (googleIdsHashed.changed) {
+    console.log(`GOOGLE_ID_KEY: ${googleIdsHashed.changed} Google ids kept as Google gave them are now kept as keyed hashes.`);
+    rewriteFile(db);
+  }
   for (const { account, holder } of googleIdsHashed.left) {
     console.error(
       `GOOGLE_ID_KEY: account ${account}'s Google id is still kept as Google gave it, and was not hashed: account ${holder} is linked to the same ` +

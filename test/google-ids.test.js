@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { nonceClaim } from "../server/apple.js";
@@ -234,6 +235,65 @@ test("with the key, the first start hashes every Google id once, a second start 
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM identities WHERE provider = 'google' AND substr(subject, 1, 5) != 'hmac:'").get().n, 0);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users").get().n, 4, "Pat, Pam, Ann and Neo: nobody was made twice");
   });
+});
+
+test("the start that hashes the Google ids leaves none as Google gave it anywhere in the database file, and writes the file over once", async () => {
+  const file = path.join(tmpDir, `split-${++files}.db`);
+  openDb(file, "DELETE").close();
+  // 1,500 accounts whose addresses were given in turn, one in 18 then made much longer, which splits the
+  // full pages they are on, and all blanked since, so openDb has nothing to do. The same rows in the same
+  // order each time, so the pages split at the same places each time.
+  const raw = new DatabaseSync(file);
+  raw.exec("PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; BEGIN");
+  const user = raw.prepare("INSERT INTO users (id, name, pass_hash) VALUES (?, ?, '')");
+  const link = raw.prepare("INSERT INTO identities (provider, subject, user_id, email) VALUES ('google', ?, ?, ?)");
+  const change = raw.prepare("UPDATE identities SET email = ? WHERE user_id = ?");
+  const address = (i, length) => `p${i}.${"x".repeat(length)}@gmail.com`;
+  const subjects = [];
+  for (let i = 1; i <= 1500; i++) {
+    user.run(i, `u${i}`);
+    subjects.push(`1${String((i * 7919) % 1000003).padStart(20, "0")}${"7".repeat((i * 13) % 14)}`);
+    link.run(subjects.at(-1), i, address(i, (i * 7) % 14));
+  }
+  for (let i = 1; i <= 1500; i += 18) change.run(address(i, 220), i);
+  raw.exec("UPDATE identities SET email = ''; COMMIT");
+  raw.close();
+  const left = (name) => {
+    const bytes = fs.readFileSync(name, "latin1");
+    return subjects.filter((s) => bytes.includes(s)).length;
+  };
+  // On a copy, the rows hashed and the file not written over: the accounts above are a case where that matters.
+  const copy = `${file}.copy`;
+  fs.copyFileSync(file, copy);
+  const only = new DatabaseSync(copy);
+  only.exec("PRAGMA secure_delete = ON; BEGIN");
+  makeGoogleIds(KEY).convertAll(only);
+  only.exec("COMMIT");
+  only.close();
+  assert.ok(left(copy) > 0, "the pages were not split as this test needs");
+
+  const starts = [];
+  const { log } = console;
+  for (let i = 0; i < 2; i++) {
+    const said = [];
+    console.log = (line) => said.push(line);
+    try {
+      const db = openDb(file, "DELETE");
+      createApp({
+        db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
+        familyCode: "pancakes", google, publicUrl: "https://app.example", googleIdKey: KEY,
+      });
+      db.close();
+    } finally {
+      console.log = log;
+    }
+    starts.push(said.filter((line) => /VACUUM|GOOGLE_ID_KEY/.test(line)));
+  }
+  assert.equal(left(file), 0);
+  assert.equal(starts[0].length, 2, starts[0].join("\n"));
+  assert.match(starts[0][0], /^GOOGLE_ID_KEY: 1500 Google ids/);
+  assert.match(starts[0][1], /^Wrote the database file over \(VACUUM\)/);
+  assert.deepEqual(starts[1], [], "the next start writes nothing over");
 });
 
 test("a start stopped half-way through hashing leaves every id as it was, and the next start hashes them all", async () => {

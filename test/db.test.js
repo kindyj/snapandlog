@@ -14,7 +14,7 @@ import { Worker } from "node:worker_threads";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { deletionRecordName, makeDeletionRecords, readDeletionRecordName } from "../server/backup.js";
-import { deleteAccountRows, keepBirthYears, openDb, photoTag, setAdmins, tagPhotos, vacuum } from "../server/db.js";
+import { deleteAccountRows, keepBirthYears, openDb, oweRewrite, photoTag, rewriteFile, setAdmins, tagPhotos, vacuum } from "../server/db.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -313,6 +313,76 @@ test("a VACUUM that fails is logged, and the server starts anyway", () => {
   const said = [];
   vacuum({ exec: () => { throw new Error("database is locked"); } }, (line) => said.push(line));
   assert.deepEqual(said, ["VACUUM failed, so the file's unused space may still hold deleted data: database is locked"]);
+});
+
+// ---------- no Google address in the file ----------
+
+/**
+ * Fills `file`, already opened once by openDb, with 1,500 Google accounts whose addresses were given in
+ * turn and one in 18 then made much longer, which splits the full pages they are on. The same rows in the
+ * same order each time, so the pages split at the same places each time.
+ */
+function splitByAddresses(file) {
+  openDb(file, "DELETE").close();
+  const db = new DatabaseSync(file);
+  db.exec("PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; BEGIN");
+  const user = db.prepare("INSERT INTO users (id, name, pass_hash) VALUES (?, ?, '')");
+  const link = db.prepare("INSERT INTO identities (provider, subject, user_id, email) VALUES ('google', ?, ?, ?)");
+  const change = db.prepare("UPDATE identities SET email = ? WHERE user_id = ?");
+  const address = (i, length) => `p${i}.${"x".repeat(length)}@gmail.com`;
+  for (let i = 1; i <= 1500; i++) {
+    user.run(i, `u${i}`);
+    link.run(`1${String((i * 7919) % 1000003).padStart(20, "0")}${"7".repeat((i * 13) % 14)}`, i, address(i, (i * 7) % 14));
+  }
+  for (let i = 1; i <= 1500; i += 18) change.run(address(i, 220), i);
+  db.exec("COMMIT");
+  return db;
+}
+const addressesIn = (file) => new Set(fs.readFileSync(file, "latin1").match(/p\d+\.x*@gmail\.com/g)).size;
+const BLANKED = "Google addresses no longer kept: blanked on 1500 linked accounts and 0 half-finished sign-ups.";
+
+test("a start that blanks Google addresses leaves none anywhere in the database file, and writes the file over once", () => {
+  const file = newFile();
+  splitByAddresses(file).close();
+  // On a copy, the rows blanked and the file not written over: the accounts above are a case where that matters.
+  const copy = `${file}.copy`;
+  fs.copyFileSync(file, copy);
+  const only = new DatabaseSync(copy);
+  only.exec("PRAGMA secure_delete = ON; UPDATE identities SET email = ''");
+  only.close();
+  assert.ok(addressesIn(copy) > 0, "the pages were not split as this test needs");
+
+  const said = quietly(() => openDb(file, "DELETE").close());
+  assert.equal(addressesIn(file), 0);
+  assert.equal(said[0], BLANKED);
+  assert.match(said[1], /^Wrote the database file over \(VACUUM\)/);
+  assert.equal(said.length, 2, said.join("\n"));
+  assert.deepEqual(quietly(() => openDb(file, "DELETE").close()), [], "the next start writes nothing over");
+});
+
+test("a start stopped after blanking the Google addresses and before writing the file over is finished by the next one", () => {
+  const file = newFile();
+  const old = splitByAddresses(file);
+  // As that start leaves it: the rows blanked, and the file marked as owed a VACUUM in the same transaction.
+  old.exec("BEGIN; UPDATE identities SET email = ''; PRAGMA user_version = 1; COMMIT");
+  old.close();
+  assert.ok(addressesIn(file) > 0);
+  const said = quietly(() => openDb(file, "DELETE").close());
+  assert.equal(said.length, 1, said.join("\n"));
+  assert.match(said[0], /^Wrote the database file over \(VACUUM\)/);
+  assert.equal(addressesIn(file), 0);
+  assert.deepEqual(quietly(() => openDb(file, "DELETE").close()), []);
+});
+
+test("when the VACUUM fails, the file is still marked as owed one, and a VACUUM that works clears the mark", () => {
+  const db = openDb(":memory:");
+  const owed = () => db.prepare("PRAGMA user_version").get().user_version;
+  oweRewrite(db);
+  rewriteFile({ exec: (sql) => { if (sql === "VACUUM") throw new Error("disk full"); return db.exec(sql); } }, () => {});
+  assert.equal(owed(), 1);
+  rewriteFile(db, () => {});
+  assert.equal(owed(), 0);
+  db.close();
 });
 
 // ---------- the birth year in place of the birth date (2026-12-22) ----------

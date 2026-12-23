@@ -70,9 +70,9 @@ final class DownloadsTests: ScreenshotTestCase {
         closeShareSheet(app)
     }
 
-    /// The photos: each refusal in the page's words, one stopped, one cut off, then the file.
+    /// The photos: each refusal in the page's words, and one cut off, which is never offered.
     @MainActor
-    func testEachRefusalOfThePhotosThenTheFile() throws {
+    func testEachRefusalOfThePhotos() throws {
         let server = try signedIn()
         let route = "/api/export/photos"
         let whole = try StubAnswer.fixture("GET api_export_photos.json", scenario: answers)
@@ -93,7 +93,7 @@ final class DownloadsTests: ScreenshotTestCase {
         snap("settings-downloads-photos-used-up")
         XCTAssertTrue(capped, "the day's cap was not said")
 
-        let refusals: [(StubAnswer, String, String)] = [
+        let refusals: [(answer: StubAnswer, words: String, name: String)] = [
             (try .fixture("photos-busy.json", scenario: answers), "Your photos are already being prepared. Wait for that download to finish.", "busy"),
             (try .fixture("photos-too-many.json", scenario: answers), "There are too many photos for one download.", "too-many"),
             (try .fixture("photos-unreachable.json", scenario: answers), "Your photos could not be fetched just now. Please try again in a few minutes.", "unreachable"),
@@ -105,12 +105,23 @@ final class DownloadsTests: ScreenshotTestCase {
             reach(photos, app)
             photos.tap()
             let said = app.staticTexts[words].waitForExistence(timeout: 10)
-            snap("settings-downloads-photos-\(name)")
+            // The others look the same but for the words, and a picture takes seconds on a slow runner.
+            if name == "cut-off" { snap("settings-downloads-photos-cut-off") }
             XCTAssertTrue(said, "not said: \(words)")
             XCTAssertFalse(usedUp.exists, "the refusal before is still said")
             XCTAssertFalse(app.buttons["Save or share your photos file"].exists, "a file is offered after: \(words)")
             XCTAssertFalse(shareSheet(app).exists)
         }
+    }
+
+    /// The photos stopped, downloaded and handed to the share sheet, and asked for with no server.
+    @MainActor
+    func testThePhotosStoppedThenDownloaded() throws {
+        let server = try signedIn()
+        let route = "/api/export/photos"
+        let whole = try StubAnswer.fixture("GET api_export_photos.json", scenario: answers)
+        let app = openSettings(server)
+        let photos = app.buttons["Download my photos"]
 
         // Stopped: nothing said, nothing kept, and it can be started again.
         let hold = StubHold()
@@ -124,7 +135,7 @@ final class DownloadsTests: ScreenshotTestCase {
         stop.tap()
         XCTAssertTrue(stop.waitForNonExistence(timeout: 5), "the download was not stopped")
         XCTAssertTrue(photos.isEnabled)
-        XCTAssertFalse(app.staticTexts[refusals[4].1].exists, "the refusal before is still said")
+        XCTAssertFalse(app.staticTexts["No connection to the server."].exists, "stopping it was said to be a failure")
         hold.release()
         pause(1)
         XCTAssertFalse(app.buttons["Save or share your photos file"].exists, "a stopped download left a file")

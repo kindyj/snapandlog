@@ -10,12 +10,28 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  KUDU_READ_MS, TIMING, aclIsPrivate, checkBackupPath, checkClock, readBackupAnswer, readBlobList, requestId, chooseOurs, checkDeployments, checkGit, checkQuiet, checkSite, classifyHostFiles,
+  KUDU_READ_MS, NO_GOING_BACK_PAST, TIMING, aclIsPrivate, checkBackupPath, checkClock, readBackupAnswer, readBlobList, requestId, chooseOurs, checkDeployments, checkGit, checkQuiet, checkSite, classifyHostFiles,
   copiesToDelete, copyName, copyWasQuiet, ended, firstBuild, inProgress, isTemporary, judgeBuild, judgeObserved, lookSince, sinceOurSend, sinceSend, judgeSite, lockIsStale, parseArgs, parseTime,
-  describeRecord, fetchErrorText, isLocalFetchFault, kuduNotAnswering, pickOurDeployment, printable, redact, resendProblems, sendVerdict, siteDistance, thisMachineFault, withoutAges,
+  describeRecord, fetchErrorText, isLocalFetchFault, kuduNotAnswering, pickOurDeployment, printable, redact, resendProblems, sendVerdict, siteDistance, siteDownAdvice, thisMachineFault, withoutAges,
 } from "../scripts/deploy-rules.mjs";
 
 const at = (s) => Date.parse(s);
+
+test("a site that does not come up is told to go back only to a commit that can run on the database", () => {
+  const back = /To go back, check out the previous commit/;
+  assert.match(siteDownAdvice({ head: true, running: true }), back);
+  // A rollback being deployed: the commit before it is the newer one.
+  assert.match(siteDownAdvice({ head: false, running: true }), back);
+  assert.match(siteDownAdvice({ head: false, running: false }), back);
+  const forward = siteDownAdvice({ head: true, running: false });
+  assert.doesNotMatch(forward, back);
+  assert.match(forward, /Do not go back to a commit without keepBirthYears in server\/db\.js.*Fix the fault in a new commit and deploy that\./);
+  // What the rule looks for is really in the code, and the doc it names says why.
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  assert.ok(fs.readFileSync(path.join(root, NO_GOING_BACK_PAST.file), "utf8").includes(NO_GOING_BACK_PAST.word));
+  assert.match(fs.readFileSync(path.join(root, "docs/deploy.md"), "utf8"), new RegExp(`Do not roll back past.*${NO_GOING_BACK_PAST.word}`));
+});
+
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 

@@ -242,11 +242,11 @@ export const LIMITS = {
 // consumer health data policy (issue #141) is not published yet, so the text cannot link to it; the
 // link goes in when it is.
 export const HEALTH_CONSENT = {
-  version: "2026-12-06",
+  version: "2026-12-22",
   text:
     "I agree that Snap and Log collects and keeps my health data: the meals and foods I log and their photos, " +
     "my weight and the special dates I add, my goals and the body details I give (such as height, sizes, sex, " +
-    "birth date and activity), the packaged foods and food lookups I save, the feedback I send, and a record of " +
+    "birth year and activity), the packaged foods and food lookups I save, the feedback I send, and a record of " +
     "each AI request made for me. It is used to track my calories, weight and goals for me, to hold my AI use to " +
     "its limits and know what it costs, and to fix and improve the app. The numbers from a food label I save for " +
     "a barcode no food database knows can be shown to other people who scan that barcode, without my name. " +
@@ -444,7 +444,7 @@ export function createApp({
   // createApp is kept in app-helpers.js, and the area imports it from there; one that only one area
   // uses goes to that area's module when the area moves, unless app-helpers.js makes another helper
   // from it or from the same rule: bytesMatchType and LooseDay, which ImageDataUrl and Day are made
-  // from, and BirthDate, made as Day is), and never kept at module level by a module, as every app a
+  // from, and YearlyDay, made as Day is), and never kept at module level by a module, as every app a
   // process builds (the tests build many) would then share it. `many` went from createApp to
   // app-helpers.js in an earlier step; that is no precedent for a helper declared in createApp, which
   // follows the cases below.
@@ -592,7 +592,7 @@ export function createApp({
     role: u.role ?? "user",
     calorie_goal: u.calorie_goal, // the fixed goal, used whenever there is no plan
     sex: u.sex ?? null,
-    birth_date: u.birth_date ?? null,
+    birth_year: u.birth_year ?? null,
     height_in: u.height_in ?? null,
     activity: u.activity ?? null,
     pace_pct: u.pace_pct ?? null,

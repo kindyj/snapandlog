@@ -502,7 +502,7 @@ kind("the downloads of the data and the photos", async (t, same) => {
 // ---------- the goal ----------
 
 const DAY = "2026-12-09";
-const KIM = { sex: "female", birth_date: "1985-03-14", height_in: 65.5, activity: 1.55, pace_pct: 0.5, goal_weight_lb: 150, start_day: "2026-12-01" };
+const KIM = { sex: "female", birth_year: 1985, height_in: 65.5, activity: 1.55, pace_pct: 0.5, goal_weight_lb: 150, start_day: "2026-12-01" };
 
 kind("the calorie goal, the plan and the protein goal", async (t, same) => {
   const env = await start(t);
@@ -751,7 +751,7 @@ kind("a day under a calculated plan", async (t, same) => {
 
 // ---------- the weight log ----------
 
-const LOSING = { sex: "male", birth_date: "1985-03-14", height_in: 70, activity: 1.375, pace_pct: 0.5, goal_weight_lb: 170, start_day: "2026-11-25" };
+const LOSING = { sex: "male", birth_year: 1985, height_in: 70, activity: 1.375, pace_pct: 0.5, goal_weight_lb: 170, start_day: "2026-11-25" };
 const WEIGHTS = `/api/weights?today=${DAY}`;
 
 kind("the weight log, the sizes and the special dates", async (t, same) => {

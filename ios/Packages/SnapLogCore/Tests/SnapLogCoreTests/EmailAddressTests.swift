@@ -10,7 +10,7 @@ private func account(
     email: String = "null", hasPassword: Bool = true, role: String = "user", aiNeedsEmail: Bool = false
 ) throws -> User {
     let text = """
-    {"user":{"id":1,"name":"Sam","role":"\(role)","calorie_goal":2000,"sex":null,"birth_date":null,"height_in":null,\
+    {"user":{"id":1,"name":"Sam","role":"\(role)","calorie_goal":2000,"sex":null,"birth_year":null,"height_in":null,\
     "activity":null,"pace_pct":null,"goal_weight_lb":null,"protein_goal_g":null,"goal_day":null,"plan_start_day":null,\
     "waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":\(hasPassword),\
     "google":null,"apple":null,"can_unlink_google":false,"email":\(email),\

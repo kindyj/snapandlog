@@ -97,7 +97,7 @@ export function checkGit({ dirty, head, originMain, behind, ahead }, flags = {})
       : ahead ? `${ahead} ahead of` : behind ? `${behind} behind` : "different from";
     problems.push(
       `HEAD (${head.slice(0, 7)}) is ${where} origin/main (${originMain.slice(0, 7)}). The live site runs what ` +
-      `main has. Check out origin/main, or pass --allow-other-commit (to roll back, for one).`,
+      `main has. Check out origin/main, or pass --allow-other-commit (to roll back, for one; read "Do not roll back" in docs/deploy.md first).`,
     );
   }
   return problems;
@@ -469,6 +469,27 @@ export function siteDistance({ running, known, ahead = 0, behind = 0 }) {
   return `HEAD and what the site runs (${running}) have parted: HEAD has ${n(ahead)} that commit lacks, and lacks ${n(behind)} of its.`;
 }
 
+/**
+ * A change to the database that code from before it cannot run on. A commit has it when `file` names
+ * `word`: docs/deploy.md, "Do not roll back past the birth year". When another such change comes, it
+ * takes this one's place.
+ */
+export const NO_GOING_BACK_PAST = { file: "server/db.js", word: "keepBirthYears" };
+
+/**
+ * What to do when the site does not come up on the new commit. head and running: whether each commit has
+ * NO_GOING_BACK_PAST, running being the one the site named before this deploy (false when it named none, or
+ * one this clone does not have). Going back is offered only when it does not cross that change.
+ */
+export function siteDownAdvice({ head, running }) {
+  const look = "Look at the app's log first (LogFiles/*_default_docker.log through Kudu, docs/hosting.md).";
+  if (!head || running) return `${look} To go back, check out the previous commit and run this script again with --allow-other-commit.`;
+  return (
+    `${look} Do not go back to a commit without ${NO_GOING_BACK_PAST.word} in ${NO_GOING_BACK_PAST.file}: this deploy may have changed the ` +
+    "database in a way older code cannot run on (docs/deploy.md). The commit the site ran before is one, or could not be checked. Fix the fault in a new commit and deploy that."
+  );
+}
+
 /** Our build's record among Kudu's records: the newest build record since the send. */
 export function pickOurDeployment(records, knownIds, sentAt) {
   return sinceSend(records, knownIds, sentAt)[0] ?? null;
@@ -749,7 +770,7 @@ export const USAGE = `Deploys the commit at HEAD to the live site, https://snapa
 
   --dry-run                 Make every check and say what would be done; copy nothing, send nothing.
   --allow-dirty             Deploy although tracked files have uncommitted changes (they are not deployed).
-  --allow-other-commit      Deploy although HEAD is not origin/main (to roll back, for one).
+  --allow-other-commit      Deploy although HEAD is not origin/main (to roll back, for one; read "Do not roll back" in docs/deploy.md first).
   --site-down-ok            Deploy although the site is not answering 200 and the app keeps restarting
                             (when the deploy is the fix).
   --unknown-config-time-ok  Deploy although Azure does not say when the app's configuration last changed.

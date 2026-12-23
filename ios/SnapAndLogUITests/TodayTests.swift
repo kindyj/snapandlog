@@ -221,6 +221,11 @@ final class TodayTests: ScreenshotTestCase {
         XCTAssertTrue(opened, "the editor did not open")
         XCTAssertTrue(app.navigationBars["Edit meal"].exists)
         XCTAssertEqual(title.value as? String, "Turkey sandwich and an apple")
+        // The photo whole, 320 by 240 pixels at the width of the page, not cropped to a square.
+        let photo = app.images["meal-photo"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 5), "the editor does not show the photo")
+        XCTAssertEqual(photo.frame.width / photo.frame.height, 4.0 / 3, accuracy: 0.02, "the photo is cropped: \(photo.frame)")
+        XCTAssertGreaterThan(photo.frame.width, app.windows.firstMatch.frame.width * 0.85, "the photo is not the width of the page")
         XCTAssertTrue(app.staticTexts["451 kcal · P 34 g · C 55 g · F 11 g"].exists)
         XCTAssertTrue(app.buttons["Lunch"].isSelected, "the meal's part of the day is not the one pressed")
 

@@ -232,6 +232,110 @@ private enum EstimateAnswerForTests {
     #expect(!body.contains("picked_model"))
 }
 
+// ---- "Ask the AI again": askAgain in viewMeal
+
+/// The photo's estimate as the Log screen opens it: 14.1 oz typed, 399.73 g sent.
+private func photoDraft(_ answer: String = ServerAnswers.estimatePhoto) throws -> MealDraft {
+    MealDraft(
+        estimate: try decode(EstimateAnswer.self, answer), day: "2026-12-08", slot: "dinner", thumb: thumb,
+        note: "Salmon with rice, roasted asparagus ", weightG: 399.73, image: Data([0xFF, 0xD8, 0xFF, 0xE0]), weight: "14.1", unit: "oz"
+    )
+}
+
+/// The request `askAgain()` would send.
+private func request(_ draft: MealDraft) throws -> EstimateRequest {
+    guard case .send(let request)? = draft.askAgain() else {
+        Issue.record("nothing would be sent")
+        throw CancellationError()
+    }
+    return request
+}
+
+@Test func askingAgainSendsTheSamePhotoWithTheWordsAndTheWeightAsTheyAreNow() throws {
+    var draft = try photoDraft()
+    #expect(try sent(try request(draft))
+        == #"{"image":"data:image/jpeg;base64,/9j/4A==","note":"Salmon with rice, roasted asparagus","weight_g":399.73}"#)
+    // The words go as typed, and the weight in the unit chosen now. Changes to the name and the foods are not sent.
+    draft.note = "It is trout "
+    draft.weight = "12"
+    draft.title = "Fish"
+    draft.items.removeLast()
+    #expect(try sent(try request(draft)) == #"{"image":"data:image/jpeg;base64,/9j/4A==","note":"It is trout ","weight_g":340.19}"#)
+    draft.weightUnit = "g"
+    #expect(try request(draft).weightG == 12)
+    // The weight taken out: none is sent.
+    draft.weight = " "
+    #expect(try sent(try request(draft)) == #"{"image":"data:image/jpeg;base64,/9j/4A==","note":"It is trout "}"#)
+}
+
+@Test func askingAgainAboutWordsAloneSendsNoPhoto() throws {
+    var draft = MealDraft(
+        estimate: try decode(EstimateAnswer.self, ServerAnswers.estimateWords), day: "2026-12-08", slot: "breakfast", thumb: nil,
+        note: "two scrambled eggs on toast", weightG: nil
+    )
+    #expect(try sent(try request(draft)) == #"{"image":null,"note":"two scrambled eggs on toast"}"#)
+    // With nothing left to ask about the page still sends it, and shows the server's refusal.
+    draft.note = ""
+    #expect(try sent(try request(draft)) == #"{"image":null,"note":""}"#)
+}
+
+@Test func aWeightThatIsNotOneIsSaidAndNothingIsSent() throws {
+    var draft = try photoDraft()
+    draft.weight = "about 12"
+    #expect(draft.askAgain() == .refuse(FoodWeight.notANumber))
+    draft.weight = "0"
+    #expect(draft.askAgain() == .refuse(FoodWeight.outOfRange))
+}
+
+@Test func onlyAnUnsavedEstimateCanBeAskedAboutAgain() throws {
+    var draft = try photoDraft()
+    draft.id = 4
+    #expect(draft.askAgain() == nil)
+    #expect(MealDraft.numbers(day: "2026-12-08", slot: "snack", note: "a banana").askAgain() == nil)
+}
+
+@Test func theNewEstimateTakesThePlaceOfTheOldOne() throws {
+    var draft = try photoDraft(ServerAnswers.estimateAdmin)
+    #expect(draft.comparison != nil)
+    draft.slot = "lunch"
+    draft.title = "Fish"
+    draft.items[0].calories = "1"
+    draft.note = "two scrambled eggs on toast "
+    draft.weight = "12"
+    let again = draft.estimatedAgain(try decode(EstimateAnswer.self, ServerAnswers.estimateWords), to: try request(draft))
+    // The new estimate's: the name, the foods, what the AI said, and no comparison, as it came with none.
+    #expect(again.title == "Scrambled eggs on toast")
+    #expect(again.items.map(\.calories) == ["182", "80"])
+    #expect(again.ai?.confidence == "high")
+    #expect(again.comparison == nil)
+    // The person's: the part of the day, the words as typed, the weight, and the photo, still a photo's meal.
+    #expect(again.id == nil)
+    #expect(again.day == "2026-12-08")
+    #expect(again.slot == "lunch")
+    #expect(again.note == "two scrambled eggs on toast ")
+    #expect(again.weight == "12")
+    #expect(again.weightUnit == "oz")
+    #expect(again.weightG == 340.19)
+    #expect(again.source == .photo)
+    #expect(again.photo == .jpeg(thumb))
+    #expect(again.image == draft.image)
+    // So it can be asked about once more, with the same photo.
+    #expect(try request(again) == request(draft))
+
+    // No food seen this time: one blank food, and the photo and words are still there.
+    let none = draft.estimatedAgain(try decode(EstimateAnswer.self, ServerAnswers.estimateNotFood), to: try request(draft))
+    #expect(none.title == "")
+    #expect(none.items.map(\.name) == [""])
+    #expect(none.canAskAgain)
+    #expect(none.image == draft.image)
+}
+
+@Test func theAIsCopyOfThePhotoIsNeverSavedWithTheMeal() throws {
+    let body = try sent(try #require(try photoDraft().body()))
+    #expect(body.contains(#""thumb":"data:image/jpeg;base64,THUMB""#))
+    #expect(!body.contains("/9j/4A=="))
+}
+
 @Test func numbersOpensAnEmptyMealOnThatDayAndPart() throws {
     var draft = MealDraft.numbers(day: "2026-12-07", slot: "snack", note: "  half a banana \n")
     #expect(draft.id == nil)

@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// The launch-environment settings a Debug build of the app reads, named here once for every UI test.
@@ -26,7 +27,7 @@ enum LaunchSetting {
     static let noStrongPassword = "SNAPLOG_TEST_NO_STRONG_PASSWORD"
 }
 
-/// The base class for a UI test that feeds the app canned answers and keeps named screenshots
+/// The base class for a UI test that feeds the app canned answers and can keep named screenshots
 /// (docs/ios.md, "Writing a UI test with canned answers"):
 ///
 ///     final class TodayTests: ScreenshotTestCase {
@@ -36,13 +37,41 @@ enum LaunchSetting {
 ///             server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-empty.json", scenario: "today-answers"))
 ///             let app = launchApp(server, token: "a-made-up-token")
 ///             let shown = app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 30)
-///             snap("today-empty")
+///             snap("today-empty", after: 1)
 ///             XCTAssertTrue(shown)
 ///         }
 ///     }
 ///
 /// It keeps no XCUIApplication of its own: a test holds the one `launchApp` gives it.
 class ScreenshotTestCase: XCTestCase {
+    /// Whether this run asked for screenshots: the iOS workflow sets it from "ios-screenshots: yes" in a
+    /// pull request's description, or its "screenshots" input (docs/ios.md, "Asking for screenshots").
+    static let picturesAsked = ProcessInfo.processInfo.environment["SNAPLOG_TEST_SCREENSHOTS"] == "1"
+
+    /// Whether this test has kept the picture of its first failure.
+    private var failurePictured = false
+
+    /// At a test's first failure, keeps a picture of what was on screen, whether or not the run asked for
+    /// screenshots: "failure-<class>-<test>".
+    override func record(_ issue: XCTIssue) {
+        // Set first: taking the picture can itself fail, which comes back here.
+        if !failurePictured, Thread.isMainThread {
+            failurePictured = true
+            // `name` is "-[Class test]", or "-[Module.Class test]".
+            let test = name.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.suffix(2)
+            let png = MainActor.assumeIsolated { XCUIScreen.main.screenshot().pngRepresentation }
+            keep(png, as: "failure-" + test.joined(separator: "-"))
+        }
+        super.record(issue)
+    }
+
+    private func keep(_ png: Data, as name: String) {
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     /// Starts a stand-in server answering from these scenario folders of Fixtures/, searched in order.
     /// When the test ends the server stops, and the test fails once for each request it could not answer.
     @MainActor
@@ -78,20 +107,57 @@ class ScreenshotTestCase: XCTestCase {
         return app
     }
 
-    /// Keeps a picture of the whole screen as a PNG named `name`, which the iOS workflow puts in the
-    /// ios-screenshot artifact as `<name>.png`. A name is letters, digits, ".", "-" and "_", and is unique
-    /// across the run: name it after the screen and the state, such as "today-empty". Take it before the
-    /// test's checks, so a failed run keeps a picture of what was there instead.
+    /// In a run that asked for screenshots, waits `seconds` for the screen to stop moving, then keeps a
+    /// picture of it as a PNG named `name`, which the iOS workflow puts in the ios-screenshot artifact as
+    /// `<name>.png`. In any other run it does nothing, and does not wait: so no check may lean on it, for
+    /// what it shows or for the time it takes. A name is letters, digits, ".", "-" and "_", and is unique
+    /// across the run: name it after the screen and the state, such as "today-empty".
     @MainActor
-    func snap(_ name: String) {
+    func snap(_ name: String, after seconds: TimeInterval = 0) {
         guard name.range(of: #"^[A-Za-z0-9][A-Za-z0-9._-]*$"#, options: .regularExpression) != nil else {
             XCTFail("A screenshot's name is letters, digits, \".\", \"-\" and \"_\": \(name)")
             return
         }
-        let attachment = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        guard Self.picturesAsked else { return }
+        if seconds > 0 { pause(seconds) }
+        keep(XCUIScreen.main.screenshot().pngRepresentation, as: name)
+    }
+
+    /// The height `words` take in `width` points of a text style at a text size, and that of one line.
+    @MainActor
+    func wordsHeight(
+        _ words: String, style: UIFont.TextStyle = .body, at size: UIContentSizeCategory, width: CGFloat
+    ) -> (height: CGFloat, line: CGFloat) {
+        let font = UIFont.preferredFont(forTextStyle: style, compatibleWith: UITraitCollection(preferredContentSizeCategory: size))
+        let box = (words as NSString).boundingRect(
+            // A point over: a text's frame is as wide as its longest line, to a fraction of a point.
+            with: CGSize(width: width + 1, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font], context: nil
+        )
+        let lines = max(1, (box.height / font.lineHeight).rounded())
+        return (lines * font.lineHeight, font.lineHeight)
+    }
+
+    /// `element` is drawn with all its words at the text size `size`: it lies within the screen's width and
+    /// is tall enough for every line its words need in its own width, less `padding`, what the control puts
+    /// beside them. Heights are what says so: XCUITest gives a text's whole label even when it is drawn cut
+    /// short. It fails too if the app is not at `size`, or the words are in a font of a fixed size. `words`
+    /// is given where the label is not what is drawn. Half a line is allowed for rounding.
+    @MainActor
+    func checkWordsAreWhole(
+        _ element: XCUIElement, _ words: String? = nil, style: UIFont.TextStyle = .body, at size: UIContentSizeCategory,
+        padding: CGFloat = 0, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertTrue(element.exists || element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
+        let frame = element.frame
+        let screen = app.windows.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(frame.minX, screen.minX, "\(element) runs off the left: \(frame)", file: file, line: line)
+        XCTAssertLessThanOrEqual(frame.maxX, screen.maxX, "\(element) runs off the right: \(frame)", file: file, line: line)
+        let need = wordsHeight(words ?? element.label, style: style, at: size, width: frame.width - padding)
+        XCTAssertGreaterThan(
+            frame.height, need.height - need.line / 2,
+            "\(element) is cut short: \(frame), its words need \(need.height) points", file: file, line: line
+        )
     }
 
     /// Every request the stand-in received, once each has had its answer sent, as "METHOD target status".

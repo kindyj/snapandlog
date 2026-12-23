@@ -35,8 +35,7 @@ final class LogAgainTests: ScreenshotTestCase {
         openTheList(app)
         let stirFry = app.buttons["again-meal-2"]
         let listed = stirFry.waitForExistence(timeout: 10)
-        pause(1)
-        snap("again-list")
+        snap("again-list", after: 1)
         XCTAssertTrue(listed, "the list was not shown")
         XCTAssertTrue(app.navigationBars["Log a meal again"].exists)
         XCTAssertTrue(text(app, "Pick a meal you saved before. You can change how much of it you had.").exists)
@@ -51,8 +50,7 @@ final class LogAgainTests: ScreenshotTestCase {
         app.buttons["again-meal-3"].tap()
         let field = app.textFields["again-amount"]
         let opened = field.waitForExistence(timeout: 10)
-        pause(1)
-        snap("again-amount-share")
+        snap("again-amount-share", after: 1)
         XCTAssertTrue(opened, "the amount screen did not open")
         XCTAssertTrue(app.navigationBars["Log it again"].exists)
         XCTAssertEqual(field.value as? String, "1")
@@ -76,8 +74,7 @@ final class LogAgainTests: ScreenshotTestCase {
         XCTAssertTrue(waitFor { app.staticTexts["again-kcal"].label == "Enter how much you had." }, "an empty field still has calories")
         XCTAssertFalse(app.staticTexts["again-detail"].exists)
         putTheKeyboardAway(app)
-        pause(1)
-        snap("again-amount-empty")
+        snap("again-amount-empty", after: 1)
         let add = app.buttons["Add it to today"]
         reach(add, app)
         add.tap()
@@ -93,8 +90,7 @@ final class LogAgainTests: ScreenshotTestCase {
         stirFry.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         XCTAssertTrue(waitFor { field.value as? String == "399" }, "the field holds \(String(describing: field.value))")
-        pause(1)
-        snap("again-amount-weighed")
+        snap("again-amount-weighed", after: 1)
         XCTAssertTrue(text(app, "Last time it weighed 399 g and came to 484 kcal.").exists)
         XCTAssertEqual(field.label, "What it weighs this time, in grams")
         XCTAssertEqual(app.staticTexts["again-kcal"].label, "484 kcal")
@@ -108,8 +104,7 @@ final class LogAgainTests: ScreenshotTestCase {
         XCTAssertTrue(row(app, "Chicken breast · 113 g").exists, "the chicken is not shown at its new weight")
         XCTAssertTrue(row(app, "White rice, cooked · 119 g").exists, "the rice is not shown at its new weight")
         putTheKeyboardAway(app)
-        pause(1)
-        snap("again-amount-300")
+        snap("again-amount-300", after: 1)
 
         let dinner = app.buttons["Dinner"]
         reach(dinner, app)
@@ -118,8 +113,7 @@ final class LogAgainTests: ScreenshotTestCase {
         reach(add, app)
         add.tap()
         let back = app.buttons["meal-4"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("again-saved-today")
+        snap("again-saved-today", after: 1)
         XCTAssertTrue(back, "added, the screen did not close back to Today with the meal on it")
         XCTAssertTrue(waitFor { server.requests("GET", "/api/days/\(today)").count == 2 }, "back on Today, the day was not loaded again")
 
@@ -151,8 +145,7 @@ final class LogAgainTests: ScreenshotTestCase {
         openTheList(app)
         let search = app.textFields["again-search"]
         let offered = search.waitForExistence(timeout: 10)
-        pause(1)
-        snap("again-list-many")
+        snap("again-list-many", after: 1)
         XCTAssertTrue(offered, "a hundred meals were not given a search")
         XCTAssertTrue(app.buttons["again-meal-8"].exists, "the newest meal is not shown")
         XCTAssertEqual(search.label, "Find a meal")
@@ -161,12 +154,10 @@ final class LogAgainTests: ScreenshotTestCase {
         search.typeText("stew")
         let empty = app.staticTexts["again-empty"]
         XCTAssertTrue(waitFor { empty.exists && empty.label == "Looking…" }, "no meal in the list matches, and \"Looking…\" was not said")
-        pause(0.5)
-        snap("again-search-looking")
+        snap("again-search-looking", after: 0.5)
         let stew = app.buttons["again-meal-5"]
         let found = stew.waitForExistence(timeout: 10)
-        pause(1)
-        snap("again-search-found")
+        snap("again-search-found", after: 1)
         XCTAssertTrue(found, "the meal the server found was not shown")
         XCTAssertTrue(stew.label.contains("Beef stew"), stew.label)
         XCTAssertFalse(app.buttons["again-meal-8"].exists, "a meal that does not match is still shown")
@@ -186,8 +177,7 @@ final class LogAgainTests: ScreenshotTestCase {
         search.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "pie")
         let failed = waitFor { empty.exists && empty.label == "Could not search. Try again." }
-        pause(0.5)
-        snap("again-search-failed")
+        snap("again-search-failed", after: 0.5)
         XCTAssertTrue(failed, "a failed search was not said: \(empty.exists ? empty.label : "nothing")")
 
         // However fast the typing, every search asked for is a start of what was typed, and the last of
@@ -220,14 +210,12 @@ final class LogAgainTests: ScreenshotTestCase {
         XCTAssertTrue(app.textFields["meal-title"].waitForExistence(timeout: 10), "the editor did not open")
         let logAgain = app.buttons["Log this again in a different amount"]
         scrollAboveTheTotals(logAgain, app)
-        pause(1)
-        snap("again-editor-button")
+        snap("again-editor-button", after: 1)
         logAgain.tap()
 
         let field = app.textFields["again-amount"]
         let opened = field.waitForExistence(timeout: 10)
-        pause(1)
-        snap("again-from-editor")
+        snap("again-from-editor", after: 1)
         XCTAssertTrue(opened, "the amount screen did not open")
         XCTAssertEqual(field.value as? String, "399")
         XCTAssertTrue(text(app, "Last time it weighed 399 g and came to 484 kcal.").exists)
@@ -240,8 +228,7 @@ final class LogAgainTests: ScreenshotTestCase {
         reach(add, app)
         add.tap()
         let refused = text(app, "Meal not found.").waitForExistence(timeout: 10)
-        pause(1)
-        snap("again-refused")
+        snap("again-refused", after: 1)
         XCTAssertTrue(refused, "the refusal was not said")
         XCTAssertTrue(app.navigationBars["Log it again"].exists, "a refusal left the amount screen")
         let post = try XCTUnwrap(server.requests("POST", "/api/meals").first)
@@ -256,8 +243,7 @@ final class LogAgainTests: ScreenshotTestCase {
         change.tap()
         let title = app.textFields["meal-title"]
         let editing = title.waitForExistence(timeout: 10)
-        pause(1)
-        snap("again-change-foods")
+        snap("again-change-foods", after: 1)
         XCTAssertTrue(editing, "the editor did not open")
         XCTAssertTrue(app.navigationBars["New meal"].exists, "not a new meal")
         XCTAssertEqual(title.value as? String, "Chicken stir fry")

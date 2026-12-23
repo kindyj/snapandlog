@@ -18,14 +18,16 @@ final class ProductExtrasTests: ScreenshotTestCase {
         let server = try startServer(answers, "barcode-answers")
         let today = TodayTests.day(0)
         answerTheAccount(server, today)
-        // Each held back long enough for a picture of the screen while it is out.
+        // Each out until the test has looked at the screen meanwhile.
+        let guessing = StubHold()
+        let keeping = StubHold()
         server.answer(
             "POST", "/api/foods/barcode/0044000001247/serving-guess",
-            try .fixture("POST api_foods_barcode_0044000001247_serving-guess.json", scenario: answers).delayed(by: 5)
+            try .fixture("POST api_foods_barcode_0044000001247_serving-guess.json", scenario: answers).held(by: guessing)
         )
         server.answer(
             "PUT", "/api/foods/barcode/0044000001247",
-            try .fixture("PUT api_foods_barcode_0044000001247.json", scenario: answers).delayed(by: 4)
+            try .fixture("PUT api_foods_barcode_0044000001247.json", scenario: answers).held(by: keeping)
         )
         let app = launchApp(server, token: token)
 
@@ -33,17 +35,16 @@ final class ProductExtrasTests: ScreenshotTestCase {
         lookUp("0044000001247", app)
         XCTAssertTrue(app.navigationBars["Scanned food"].waitForExistence(timeout: 10), "the product was not shown")
         let line = app.staticTexts["amount-serving"]
-        let asking = waitFor(timeout: 3) { line.exists && line.label == "No serving size is known for this product. Asking the AI for the usual one…" }
-        pause(1)
-        snap("product-asking")
+        let asking = waitFor { line.exists && line.label == "No serving size is known for this product. Asking the AI for the usual one…" }
+        snap("product-asking", after: 1)
         XCTAssertTrue(asking, "the AI being asked was not said")
         XCTAssertTrue(app.buttons["Type the serving size"].exists, "no Type the serving size while the AI was asked")
         XCTAssertEqual(app.staticTexts["amount-kcal"].label, "Enter how much you ate.")
+        guessing.release()
 
         let guess = "This serving size is the AI's guess, not what is printed: 1/2 cup (40g). Check it against the package, or give the real one."
         let guessed = waitFor(timeout: 15) { line.label == guess }
-        pause(1)
-        snap("product-guess")
+        snap("product-guess", after: 1)
         XCTAssertTrue(guessed, "the guess was not said")
         expectStep(app, amount: "1", unit: "Servings", note: "1 serving is 40 g", kcal: "150 kcal", detail: "40 g. Protein 5 g, carbs 27 g, fat 2.5 g.")
 
@@ -51,8 +52,7 @@ final class ProductExtrasTests: ScreenshotTestCase {
         reach(typeTheServing, app)
         typeTheServing.tap()
         let form = app.navigationBars["Fix the numbers"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("product-fix-serving")
+        snap("product-fix-serving", after: 1)
         XCTAssertTrue(form, "Type the serving size did not open the form")
         expectForm(app, [
             ("fix-name", "Rolled Oats"), ("fix-brand", "Bob's Red Mill"), ("fix-kcal", "375"), ("fix-protein", "12.5"),
@@ -66,14 +66,14 @@ final class ProductExtrasTests: ScreenshotTestCase {
         typeAndWait("1/2 cup (40g)", into: app.textFields["fix-printed"])
         putTheKeyboardAway(app)
         tapInTheForm(app.buttons["Save my numbers"], app)
-        let saving = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Saving")).firstMatch.waitForExistence(timeout: 3)
+        let saving = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Saving")).firstMatch.waitForExistence(timeout: 10)
         snap("product-fix-saving")
         XCTAssertTrue(saving, "the busy screen was not shown")
-        XCTAssertFalse(app.navigationBars["Fix the numbers"].buttons["Back"].exists, "Back could be pressed while saving")
+        XCTAssertTrue(waitFor { !app.navigationBars["Fix the numbers"].buttons["Back"].exists }, "Back could be pressed while saving")
+        keeping.release()
 
         XCTAssertTrue(waitFor(timeout: 15) { !app.navigationBars["Fix the numbers"].exists }, "saved, the form did not close")
-        pause(1)
-        snap("product-fixed-serving")
+        snap("product-fixed-serving", after: 1)
         for words in ["Numbers from your own correction of Open Food Facts.", "Per 100 g: 375 kcal, protein 12.5 g, carbs 67.5 g, fat 6.3 g. Serving: 1/2 cup (40g)."] {
             XCTAssertTrue(text(app, words).exists, "not shown: \(words)")
         }
@@ -120,12 +120,10 @@ final class ProductExtrasTests: ScreenshotTestCase {
 
         let wrong = app.buttons["These numbers are wrong"]
         reach(wrong, app)
-        pause(1)
-        snap("product-numbers-wrong")
+        snap("product-numbers-wrong", after: 1)
         wrong.tap()
         let form = app.navigationBars["Fix the numbers"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("product-fix")
+        snap("product-fix", after: 1)
         XCTAssertTrue(form, "These numbers are wrong did not open the form")
         let filled: [(String, String)] = [
             ("fix-name", "Creamy Peanut Butter"), ("fix-brand", "Jif"), ("fix-kcal", "588"), ("fix-protein", "22"), ("fix-carbs", "22"),
@@ -173,8 +171,7 @@ final class ProductExtrasTests: ScreenshotTestCase {
         putTheKeyboardAway(app)
         tapInTheForm(save, app)
         let tooMany = text(app, "That is 950 calories in 100 g, more than any food has. Check the calories and the serving size.").waitForExistence(timeout: 5)
-        pause(1)
-        snap("product-fix-refused")
+        snap("product-fix-refused", after: 1)
         XCTAssertTrue(tooMany, "950 kcal was not refused in the page's words")
         XCTAssertTrue(server.requests("PUT", "/api/foods/barcode/0051500255162").isEmpty, "numbers the page refuses were sent")
 
@@ -186,16 +183,14 @@ final class ProductExtrasTests: ScreenshotTestCase {
         putTheKeyboardAway(app)
         tapInTheForm(save, app)
         let refused = text(app, "You have saved your own numbers for 2,000 products, the most an account can.").waitForExistence(timeout: 10)
-        pause(1)
-        snap("product-fix-server-refused")
+        snap("product-fix-server-refused", after: 1)
         XCTAssertTrue(refused, "the server's refusal was not said")
         XCTAssertTrue(app.navigationBars["Fix the numbers"].exists, "a refusal closed the form")
 
         tapInTheForm(save, app)
         XCTAssertTrue(waitFor(timeout: 15) { !app.navigationBars["Fix the numbers"].exists }, "saved, the form did not close")
         let note = app.staticTexts["The serving is now 30 g, so 2 servings is 60 g."].waitForExistence(timeout: 5)
-        pause(1)
-        snap("product-fixed")
+        snap("product-fixed", after: 1)
         XCTAssertTrue(note, "the new weight of the servings was not said")
         expectStep(app, amount: "2", unit: "Servings", note: "1 serving is 30 g", kcal: "360 kcal", detail: "60 g. Protein 13.2 g, carbs 13.2 g, fat 30 g.")
         for words in ["Numbers from your own correction of Open Food Facts.", "Per 100 g: 600 kcal, protein 22 g, carbs 22 g, fat 50 g. Serving: 2 tbsp (32 g)."] {

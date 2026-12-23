@@ -22,8 +22,7 @@ final class DownloadsTests: ScreenshotTestCase {
         let photos = app.buttons["Download my photos"]
         let signOut = app.buttons["Sign out"]
         reach(signOut, app)
-        pause(1)
-        snap("settings-downloads")
+        snap("settings-downloads", after: 1)
         XCTAssertTrue(app.staticTexts["Your data"].exists)
         XCTAssertTrue(app.staticTexts["A file of your meals and foods, weigh-ins, goal settings, saved barcodes and AI use."].exists)
         XCTAssertTrue(app.staticTexts["A ZIP file with each meal photo as a picture. It can be big, so use Wi-Fi."].exists)

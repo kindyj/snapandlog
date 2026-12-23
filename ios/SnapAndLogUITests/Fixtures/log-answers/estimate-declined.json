@@ -1,5 +1,0 @@
-{
-  "status": 422,
-  "headers": { "Cache-Control": "no-store" },
-  "body": {"error":"The AI declined to estimate that. You can enter the meal by hand."}
-}

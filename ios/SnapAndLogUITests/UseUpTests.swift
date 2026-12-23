@@ -17,8 +17,9 @@ final class UseUpTests: ScreenshotTestCase {
         let today = TodayTests.day(0)
         try answerTheAccount(server, today)
         server.answer("GET", "/api/foods/lookups", try .fixture("lookups-none.json", scenario: answers))
-        // Held back long enough for a picture of the screen while it is out.
-        server.answer("POST", "/api/foods/lookup", try .fixture("lookup-two.json", scenario: answers).delayed(by: 4))
+        // Out until the test has looked at the screen meanwhile.
+        let looking = StubHold()
+        server.answer("POST", "/api/foods/lookup", try .fixture("lookup-two.json", scenario: answers).held(by: looking))
         server.answer(
             "POST", "/api/meals",
             try .fixture("meal-day-full.json", scenario: "barcode-answers"), try .fixture("meal-saved.json", scenario: answers)
@@ -27,16 +28,14 @@ final class UseUpTests: ScreenshotTestCase {
 
         let button = app.buttons["Use up the 2,000 left"]
         let offered = button.waitForExistence(timeout: 30)
-        pause(1)
-        snap("use-up-today")
+        snap("use-up-today", after: 1)
         XCTAssertTrue(offered, "Today does not offer the calories left")
         button.tap()
         let opened = app.navigationBars["Use up what's left"].waitForExistence(timeout: 10)
         let note = app.staticTexts["lookups-note"]
         let empty = "Foods you look up with the AI are kept here, so the same food again uses no AI."
         let listed = waitFor { note.exists && note.label == empty }
-        pause(1)
-        snap("use-up-open")
+        snap("use-up-open", after: 1)
         XCTAssertTrue(opened, "the screen did not open")
         XCTAssertTrue(listed, "the empty list was not said")
         XCTAssertEqual(app.textFields["use-up-calories"].value as? String, "2000")
@@ -53,10 +52,11 @@ final class UseUpTests: ScreenshotTestCase {
         putTheKeyboardAway(app)
         tap(app.buttons["Look it up with AI"], app)
         let busy = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Looking it up")).firstMatch
-        let covered = busy.waitForExistence(timeout: 3)
+        let covered = busy.waitForExistence(timeout: 10)
         snap("use-up-looking")
         XCTAssertTrue(covered, "the busy screen was not shown")
         swipeBackFromTheEdge(app)
+        looking.release()
 
         // The slider opens at the two weights shown, not in the middle, and nothing is kept.
         let ice = app.textFields["use-up-grams-0"]
@@ -66,8 +66,7 @@ final class UseUpTests: ScreenshotTestCase {
         XCTAssertFalse(app.buttons["I have the label, so I will enter its calories"].exists)
         let slider = app.sliders["use-up-slider"]
         reach(slider, app)
-        pause(1)
-        snap("use-up-two-foods")
+        snap("use-up-two-foods", after: 1)
         expectGrams(app, "463", "198")
         XCTAssertEqual(slider.normalizedSliderPosition, 0.3, accuracy: 0.02, "the slider did not open at the split")
         XCTAssertEqual(slider.label, "Split between Cherry ice cream and Nutella")
@@ -119,8 +118,7 @@ final class UseUpTests: ScreenshotTestCase {
         XCTAssertEqual(keepIce.label, "Keep Cherry ice cream at this weight")
         keepIce.tap()
         XCTAssertTrue(waitFor { self.keepWords(app) == [true, true] }, "Keep did not hold the ice cream")
-        pause(1)
-        snap("use-up-two-foods-kept")
+        snap("use-up-two-foods-kept", after: 1)
         expectGrams(app, "115", "50")
 
         // Refused, then saved, at dinner.
@@ -129,10 +127,9 @@ final class UseUpTests: ScreenshotTestCase {
         tap(add, app)
         let error = app.staticTexts["use-up-error"]
         let refused = error.waitForExistence(timeout: 10)
-        pause(1)
-        snap("use-up-refused")
+        snap("use-up-refused", after: 1)
         XCTAssertTrue(refused, "the refusal was not said")
-        XCTAssertTrue(error.isHittable, "the refusal is out of sight")
+        XCTAssertTrue(waitFor { error.isHittable }, "the refusal is out of sight")
         expectGrams(app, "115", "50")
         tap(add, app)
         XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 10), "added, the screen did not close to Today")
@@ -167,8 +164,7 @@ final class UseUpTests: ScreenshotTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 10), "six lookups were not given a search")
         XCTAssertTrue(app.staticTexts["use-up-ai"].label.hasSuffix(" A food you looked up before still needs no AI."), app.staticTexts["use-up-ai"].label)
         XCTAssertTrue(app.staticTexts["lookup-used-6"].label.hasPrefix("Used "), app.staticTexts["lookup-used-6"].label)
-        pause(1)
-        snap("use-up-lookups")
+        snap("use-up-lookups", after: 1)
 
         // Not a food, then the cap: each said, with nothing on the screen changed.
         let food = app.textFields["use-up-food"]
@@ -180,8 +176,7 @@ final class UseUpTests: ScreenshotTestCase {
         let error = app.staticTexts["use-up-error"]
         tap(app.buttons["Look it up with AI"], app)
         XCTAssertTrue(waitFor { error.exists && error.label == "Granite is a rock, not a food." }, "not a food was not said")
-        pause(1)
-        snap("use-up-not-a-food")
+        snap("use-up-not-a-food", after: 1)
         XCTAssertFalse(app.buttons["Add it to today"].exists)
         tap(app.buttons["Look it up with AI"], app)
         XCTAssertTrue(
@@ -198,11 +193,10 @@ final class UseUpTests: ScreenshotTestCase {
         tap(app.buttons["lookup-use-6"], app)
         let reused = app.staticTexts["use-up-reused"]
         let used = reused.waitForExistence(timeout: 10)
-        pause(1.5)
-        snap("use-up-reused")
+        snap("use-up-reused", after: 1.5)
         XCTAssertTrue(used, "the saved lookup was not said to be one")
         XCTAssertEqual(reused.label, "From your recent lookup “cherry ice cream with nutella”, so no AI was used.")
-        XCTAssertTrue(reused.isHittable, "the food was not brought into view")
+        XCTAssertTrue(waitFor { reused.isHittable }, "the food was not brought into view")
         XCTAssertFalse(error.exists, "the last refusal stayed")
         XCTAssertEqual(value(food), "cherry ice cream with nutella")
 
@@ -256,8 +250,7 @@ final class UseUpTests: ScreenshotTestCase {
         XCTAssertTrue(waitFor { amount.label == "336 g of Crackers" }, "190 kcal in 32 g: \(amount.label)")
         XCTAssertEqual(app.staticTexts["use-up-detail"].label, "That is 1,995 kcal, about 11.9 oz.")
         putTheKeyboardAway(app)
-        pause(1)
-        snap("use-up-label")
+        snap("use-up-label", after: 1)
 
         // The camera's screen and Back: as it was.
         openTheCamera(app)
@@ -271,8 +264,7 @@ final class UseUpTests: ScreenshotTestCase {
         XCTAssertTrue(instead.waitForExistence(timeout: 10), "the label screen does not offer to name the food")
         XCTAssertFalse(app.buttons["No label? Estimate it from a photo instead"].exists)
         reach(instead, app)
-        pause(1)
-        snap("use-up-no-label")
+        snap("use-up-no-label", after: 1)
         instead.tap()
         XCTAssertTrue(waitFor { amount.exists && amount.label == "336 g of Crackers" }, "No label? was not the way back")
 
@@ -281,8 +273,7 @@ final class UseUpTests: ScreenshotTestCase {
         lookUp("051500255162", app)
         let filled = waitFor(timeout: 15) { amount.exists && amount.label == "340 g of Creamy Peanut Butter" }
         reach(amount, app)
-        pause(1)
-        snap("use-up-product")
+        snap("use-up-product", after: 1)
         XCTAssertTrue(filled, "the product did not fill the screen: \(amount.exists ? amount.label : "no amount")")
         XCTAssertEqual(
             app.staticTexts["use-up-detail"].label,

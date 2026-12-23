@@ -130,8 +130,7 @@ final class EmailCardTests: ScreenshotTestCase {
         let noteGone = note.waitForNonExistence(timeout: 5)
         // The whole card, to where its note was.
         reach(app.buttons["Sign out"], app)
-        pause(1)
-        snap("settings-email-confirmed")
+        snap("settings-email-confirmed", after: 1)
         XCTAssertTrue(shown, "coming back did not show the address confirmed: \(status.label)")
         XCTAssertFalse(again.exists, "a confirmed address still offers to send its link")
         XCTAssertTrue(noteGone, "a confirmed address still says its link is on the way")
@@ -169,11 +168,10 @@ final class EmailCardTests: ScreenshotTestCase {
         change.tap()
         let status = app.staticTexts["email-status"]
         let changed = waitFor { status.label.hasPrefix("sam.lee@example.com: not confirmed yet.") }
-        pause(1)
-        snap("settings-email-changed")
+        snap("settings-email-changed", after: 1)
         XCTAssertTrue(changed, "the new address is not shown: \(status.label)")
         XCTAssertFalse(says("That is already this account's confirmed address.", app).exists)
-        XCTAssertEqual(address.value as? String ?? "", "", "what was typed is still there")
+        XCTAssertTrue(waitFor { (address.value as? String ?? "").isEmpty }, "what was typed is still there: \(String(describing: address.value))")
 
         // Remove with no password: sent as the page sends it, and refused.
         let remove = app.buttons["Remove the address"]
@@ -194,10 +192,9 @@ final class EmailCardTests: ScreenshotTestCase {
         reach(remove, app)
         remove.tap()
         let gone = says("The address is removed.", app).waitForExistence(timeout: 10)
-        pause(1)
-        snap("settings-email-removed")
+        snap("settings-email-removed", after: 1)
         XCTAssertTrue(gone, "the removal was not said")
-        XCTAssertEqual(status.label, "None.")
+        XCTAssertTrue(waitFor { status.label == "None." }, "the address is still shown: \(status.label)")
         XCTAssertFalse(remove.exists)
         XCTAssertTrue(app.buttons["Add the address"].exists)
 

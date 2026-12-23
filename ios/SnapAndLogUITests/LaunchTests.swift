@@ -1,9 +1,7 @@
 import XCTest
 
-final class LaunchTests: XCTestCase {
-    /// Launches the app signed out, photographs the sign-in screen and checks the app's name is on it.
-    /// The photos are kept in the result bundle even when the test passes; the iOS workflow takes them
-    /// out as PNGs.
+final class LaunchTests: ScreenshotTestCase {
+    /// Launches the app signed out and checks the sign-in screen and the app's name are on it.
     @MainActor
     func testLaunchShowsAppName() throws {
         let app = XCUIApplication()
@@ -18,18 +16,16 @@ final class LaunchTests: XCTestCase {
         let signIn = app.buttons["Sign in"].waitForExistence(timeout: 30)
         let shown = app.staticTexts["Snap and Log"].exists
 
-        // Taken before the checks, so a failed run keeps a picture of what was on screen instead.
-        keep(XCUIScreen.main.screenshot(), as: "launch-screen")
+        snap("launch-screen")
 
         XCTAssertTrue(signIn, "the sign-in screen is not on screen")
         XCTAssertTrue(shown, "the app's name is not on screen")
 
         // Pressed with both fields empty, Sign in sends nothing and puts the cursor in Name, as a browser
-        // does with `required`. The picture shows the fields with the keyboard up, unless the simulator
-        // takes a hardware keyboard.
+        // does with `required`.
         app.buttons["Sign in"].tap()
-        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
-        keep(XCUIScreen.main.screenshot(), as: "sign-in-keyboard")
+        if Self.picturesAsked { _ = app.keyboards.firstMatch.waitForExistence(timeout: 5) }
+        snap("sign-in-keyboard")
 
         // The labels VoiceOver reads, the visible ones above the fields being hidden from it.
         XCTAssertTrue(app.textFields["Name"].exists, "the name field has no label")
@@ -46,19 +42,11 @@ final class LaunchTests: XCTestCase {
         app.launch()
 
         let retry = app.buttons["Try again"].waitForExistence(timeout: 30)
-        keep(XCUIScreen.main.screenshot(), as: "check-failed")
+        snap("check-failed")
         XCTAssertTrue(retry, "a failed check at launch did not offer Try again")
         XCTAssertTrue(app.staticTexts["No connection to the server."].exists, "the failure is not said")
 
         app.buttons["Sign out"].tap()
         XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 10), "signing out with no network did not show sign-in")
-    }
-
-    @MainActor
-    private func keep(_ screenshot: XCUIScreenshot, as name: String) {
-        let attachment = XCTAttachment(data: screenshot.pngRepresentation, uniformTypeIdentifier: "public.png")
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 }

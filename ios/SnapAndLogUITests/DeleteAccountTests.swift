@@ -30,8 +30,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         app.tabBars.buttons["Settings"].tap()
         let delete = app.buttons["Delete my account…"]
         reach(delete, app)
-        pause(1)
-        snap("settings-delete-apple")
+        snap("settings-delete-apple", after: 1)
         XCTAssertTrue(app.staticTexts["Backup copies of the database still hold it for up to about 120 days. Then it is gone from those too."].exists)
         XCTAssertFalse(app.secureTextFields.firstMatch.exists, "an Apple account is asked for a password")
 
@@ -66,10 +65,9 @@ final class DeleteAccountTests: ScreenshotTestCase {
         app.alerts["Delete your account?"].buttons["Delete"].tap()
         let goodbye = app.staticTexts["Your account was deleted, with everything in it."].waitForExistence(timeout: 10)
         XCTAssertTrue(waitFor { server.requests("GET", "/api/config").count == 1 }, "the sign-in screen did not ask for the config")
-        pause(1)
-        snap("deleted-goodbye")
+        snap("deleted-goodbye", after: 1)
         XCTAssertTrue(goodbye, "sign-in does not say the account was deleted")
-        XCTAssertTrue(app.buttons["apple-sign-in"].exists)
+        XCTAssertTrue(waitFor { app.buttons["apple-sign-in"].exists }, "the sign-in screen has no Apple button")
 
         XCTAssertEqual(sent(server), [
             "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200",
@@ -135,8 +133,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         reach(forGood, app)
         forGood.tap()
         let wrong = app.staticTexts["Wrong password."].waitForExistence(timeout: 10)
-        pause(1)
-        snap("delete-password-wrong")
+        snap("delete-password-wrong", after: 1)
         XCTAssertTrue(wrong, "a wrong password was not said")
         XCTAssertTrue(app.tabBars.buttons["Settings"].exists, "a wrong password signed out")
 

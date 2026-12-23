@@ -35,8 +35,7 @@ final class AskAgainTests: ScreenshotTestCase {
         app.buttons["Estimate with AI"].tap()
         let editor = app.navigationBars["Check the estimate"]
         XCTAssertTrue(editor.waitForExistence(timeout: 20), "the estimate did not open in the editor")
-        pause(1)
-        snap("ask-again-photo")
+        snap("ask-again-photo", after: 1)
         checkThePhotoIsWhole(app)
         app.buttons["Lunch"].tap()
 
@@ -67,14 +66,13 @@ final class AskAgainTests: ScreenshotTestCase {
 
         let ask = app.buttons["Ask the AI again"]
         bring(ask, app)
-        pause(1)
-        snap("ask-again-ready")
+        snap("ask-again-ready", after: 1)
         ask.tap()
         let busy = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Estimating again")).firstMatch
         let covered = busy.waitForExistence(timeout: 10)
         snap("ask-again-busy")
         XCTAssertTrue(covered, "no busy screen while the estimate was out")
-        XCTAssertFalse(editor.buttons["Back"].exists, "Back could be pressed while the estimate was out")
+        XCTAssertTrue(waitFor { !editor.buttons["Back"].exists }, "Back could be pressed while the estimate was out")
         second.release()
 
         XCTAssertTrue(waitFor(timeout: 20) { title.value as? String == "Grilled trout, rice and green beans" }, "the new estimate is not shown: \(String(describing: title.value))")
@@ -82,8 +80,7 @@ final class AskAgainTests: ScreenshotTestCase {
         XCTAssertEqual(note.value as? String, "Salmon with rice, roasted asparagus, but it is trout", "the words were not kept")
         XCTAssertEqual(weight.value as? String, "12", "the weight was not kept")
         bring(app.staticTexts["AI confidence: high"], app)
-        pause(1)
-        snap("ask-again-answered")
+        snap("ask-again-answered", after: 1)
         XCTAssertTrue(app.images["meal-photo"].exists, "the photo was not kept")
         XCTAssertTrue(app.buttons["Lunch"].isSelected, "the part of the day was not kept")
 
@@ -116,27 +113,20 @@ final class AskAgainTests: ScreenshotTestCase {
     }
 
     /// An estimate from words, asked about again: a weight that is not one is said and nothing is sent; then
-    /// each refusal in the server's words, with the estimate and everything typed kept. Words alone stay
-    /// words alone.
+    /// a refusal in the server's words, with the estimate and everything typed kept. Words alone stay words
+    /// alone. One refusal, the longest: the app shows them all alike, and what it makes of each is tested in
+    /// SnapLogCore (APIErrorTests, LogFoodTests).
     @MainActor
     func testARefusalKeepsTheEstimate() throws {
         let server = try startServer(answers)
         let today = TodayTests.day(0)
         server.answer("GET", "/api/me", try .fixture("me-admin.json", scenario: answers))
         server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: answers))
-        // The monthly uses, the daily cap, an account the AI is not on for, the AI's own refusal, the AI out
-        // of reach, and the server about to restart.
-        let refusals = [
-            ("estimate-month-out", "You have used all 3 free AI uses for this month. They come back on January 1 (midnight UTC). Enter the meal by hand."),
-            ("estimate-day-cap", "You have used all 20 AI estimates for today. Enter the meal by hand."),
-            ("estimate-needs-email", "The AI needs a confirmed email address first. In Settings, add your email address and open the link we send to it. Until then you can log by barcode, by typing the numbers, or by logging a past meal again."),
-            ("estimate-declined", "The AI declined to estimate that. You can enter the meal by hand."),
-            ("estimate-spend-limit", "The AI is unavailable right now. You can still enter the meal by hand."),
-            ("estimate-restarting", "The server is restarting. Try again in a minute. Enter the meal by hand."),
-        ]
-        let first = try StubAnswer.fixture("estimate-words.json", scenario: answers)
-        let refused = try refusals.map { try StubAnswer.fixture("\($0.0).json", scenario: answers) }
-        server.answer("POST", "/api/analyze", first, refused[0], refused[1], refused[2], refused[3], refused[4], refused[5])
+        let refusal = "The AI needs a confirmed email address first. In Settings, add your email address and open the link we send to it. Until then you can log by barcode, by typing the numbers, or by logging a past meal again."
+        server.answer(
+            "POST", "/api/analyze",
+            try .fixture("estimate-words.json", scenario: answers), try .fixture("estimate-needs-email.json", scenario: answers)
+        )
         let app = launchApp(server, token: token, arguments: ["-weightUnit", "g"])
 
         openLog(app)
@@ -162,27 +152,22 @@ final class AskAgainTests: ScreenshotTestCase {
         replaceText(in: weight, deleting: 1, with: "")
         done(app)
 
-        for (name, words) in refusals {
-            bring(ask, app)
-            ask.tap()
-            let shown = said(words, app).firstMatch.waitForExistence(timeout: 10)
-            if name == "estimate-needs-email" {
-                pause(1)
-                snap("ask-again-refused")
-            }
-            XCTAssertTrue(shown, "\(name) was not shown in the server's words")
-            XCTAssertTrue(app.navigationBars["Check the estimate"].exists, "\(name) left the editor")
-            XCTAssertEqual(title.value as? String, "Scrambled eggs on toast", "\(name) lost the estimate")
-        }
+        bring(ask, app)
+        ask.tap()
+        let shown = said(refusal, app).firstMatch.waitForExistence(timeout: 10)
+        snap("ask-again-refused", after: 1)
+        XCTAssertTrue(shown, "the refusal was not shown in the server's words")
+        XCTAssertTrue(app.navigationBars["Check the estimate"].exists, "a refusal left the editor")
+        XCTAssertEqual(title.value as? String, "Scrambled eggs on toast", "a refusal lost the estimate")
         XCTAssertEqual(field(app, "meal-note").value as? String, "two scrambled eggs on toast")
         XCTAssertTrue(app.staticTexts["262 kcal · P 16 g · C 16 g · F 15 g"].exists, "the foods were not kept")
         let bodies = server.requests("POST", "/api/analyze").map(\.bodyText)
-        XCTAssertEqual(bodies, Array(repeating: #"{"image":null,"note":"two scrambled eggs on toast"}"#, count: 7))
+        XCTAssertEqual(bodies, Array(repeating: #"{"image":null,"note":"two scrambled eggs on toast"}"#, count: 2))
     }
 
-    /// The editor of a photo's estimate at the largest text size: the photo is whole, and the weight field
-    /// and "Ask the AI again" can be scrolled clear of the totals at the foot. The screenshots are the check
-    /// that the words are whole.
+    /// The editor of a photo's estimate at the largest text size: the photo is whole; the AI's words, the
+    /// weight field with its unit under it, and "Ask the AI again" can be scrolled clear of the totals at the
+    /// foot, and their words are drawn whole.
     @MainActor
     func testTheLargestTextSize() throws {
         let server = try startServer(answers)
@@ -201,16 +186,27 @@ final class AskAgainTests: ScreenshotTestCase {
         reach(estimate, app)
         estimate.tap()
         XCTAssertTrue(app.navigationBars["Check the estimate"].waitForExistence(timeout: 20), "the estimate did not open in the editor")
-        pause(1)
-        snap("ask-again-largest-text-photo")
+        snap("ask-again-largest-text-photo", after: 1)
         checkThePhotoIsWhole(app)
+        let largest = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
+        checkWordsAreWhole(app.staticTexts["AI confidence: medium"], style: .subheadline, at: largest, app)
+        checkWordsAreWhole(said("The salmon looks about 5 oz beside the fork. A teaspoon of oil is counted for the asparagus, which looks roasted.", app).firstMatch, style: .subheadline, at: largest, app)
+
         let weight = app.textFields["meal-weight"]
         bring(weight, app)
-        pause(1)
-        snap("ask-again-largest-text-weight")
-        bring(app.buttons["Ask the AI again"], app)
-        pause(1)
-        snap("ask-again-largest-text-button")
+        snap("ask-again-largest-text-weight", after: 1)
+        checkWordsAreWhole(weight, "14.1", at: largest, app)
+        let unit = app.descendants(matching: .any)["meal-unit"].firstMatch
+        bring(unit, app)
+        XCTAssertGreaterThan(unit.frame.minY, weight.frame.maxY - 1, "the unit menu is not under the field")
+        checkWordsAreWhole(unit, "oz (ounces)", at: largest, app)
+        let ask = app.buttons["Ask the AI again"]
+        bring(ask, app)
+        snap("ask-again-largest-text-button", after: 1)
+        XCTAssertGreaterThan(ask.frame.minY, unit.frame.maxY - 1, "the unit menu runs over Ask the AI again")
+        // `WideButton`'s 14 points at each side of its words.
+        checkWordsAreWhole(ask, at: largest, padding: 28, app)
+        XCTAssertTrue(ask.isHittable, "Ask the AI again cannot be tapped")
     }
 
     // MARK: Helpers
@@ -236,7 +232,7 @@ final class AskAgainTests: ScreenshotTestCase {
     @MainActor
     private func checkThePhotoIsWhole(_ app: XCUIApplication) {
         let photo = app.images["meal-photo"]
-        XCTAssertTrue(photo.exists, "the editor does not show the photo")
+        XCTAssertTrue(photo.exists || photo.waitForExistence(timeout: 10), "the editor does not show the photo")
         XCTAssertEqual(photo.frame.height, 320, accuracy: 1, "\(photo.frame)")
         XCTAssertEqual(photo.frame.width, 240, accuracy: 1, "the photo is cropped: \(photo.frame)")
     }

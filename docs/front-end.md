@@ -117,6 +117,7 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 ## The sign-up boxes and the consent screen (issues #114, #260 and #65)
 
 - Both sign-up screens draw the two boxes with `signupBoxes` in `public/app.js`, and so does "Before you go on" for an account whose newest consent is not to the wording in force (`viewConsent`, drawn by `render()` in place of every view but Settings while `needs_consent` is true; the tabs stay).
+- "Before you go on" can come up in the middle of something, as `api()` asks for the account again after each AI use. It stands in front of the view and never takes its place: `state.view` and what the view holds stay, and agreeing shows them again. `goTab` keeps the view in `state.behindConsent` while Settings is open past it, and leads Today and Weight back to it. A 409 to agreeing shows the new wording in place (`showNewConsent`), since a reload loses what is not saved. `test/consent-in-front.test.js`.
 - The consent's words come from `/api/config` (`consent.text`), never from the page's own copy, and its `version` is sent back.
 - Each box is `required`, so the browser itself stops a form with one unticked and nothing is sent; the server checks them too.
 - The invite code field is drawn only when `/api/config` says `signup` is not `open`.

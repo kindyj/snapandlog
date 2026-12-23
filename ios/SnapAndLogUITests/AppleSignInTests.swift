@@ -175,7 +175,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         XCTAssertEqual(first["adult"] as? Bool, false)
         XCTAssertEqual(first["health_consent"] as? Bool, false)
         XCTAssertEqual(first["familyCode"] as? String, "pancakes")
-        XCTAssertEqual(first["consent_version"] as? String, "2026-12-06")
+        XCTAssertEqual(first["consent_version"] as? String, "2026-12-22")
         XCTAssertEqual(first["signup_token"] as? String, "AvClkjiyuJj19i1BPuqD371Tw65oGB22eaWLvYLjb-o")
         XCTAssertEqual(first["name"] as? String, "Pat")
 

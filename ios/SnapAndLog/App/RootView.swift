@@ -59,22 +59,16 @@ private struct SignedInView: View {
     var body: some View {
         TabView(selection: $tab) {
             Tab("Today", systemImage: "sun.max", value: AppTab.today) {
-                if model.user?.needsConsent == true {
-                    ConsentNeededView()
-                } else {
-                    TodayView(tab: $tab)
-                }
+                TodayView(tab: $tab)
+                    .behindConsent("Go to Settings") { tab = .settings }
             }
             // Weight starts again each time it is selected, as the page's `go("weight")` does.
             Tab("Weight", systemImage: "scalemass", value: AppTab.weight) {
-                if model.user?.needsConsent == true {
-                    ConsentNeededView()
-                } else {
-                    WeightView(tab: $tab) {
-                        goalWeightAsked = true
-                        tab = .settings
-                    }
+                WeightView(tab: $tab) {
+                    goalWeightAsked = true
+                    tab = .settings
                 }
+                .behindConsent("Go to Settings") { tab = .settings }
             }
             // Settings starts its cards again each time it is selected, as `go("settings")` does.
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {

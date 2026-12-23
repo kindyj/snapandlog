@@ -33,7 +33,7 @@ struct FoodWeightField<Focus: Hashable>: View {
         return VStack(alignment: .leading, spacing: 6) {
             LabelledField(label: "Weight of the food, without the plate (optional)") {
                 row {
-                    TextField("Weight of the food, without the plate (optional)", text: $weight, prompt: Text("e.g. 350"))
+                    TextField("Weight of the food, without the plate (optional)", text: $weight, prompt: Theme.placeholder("e.g. 350"))
                         .keyboardType(.decimalPad)
                         .accessibilityLabel("Weight of the food, without the plate (optional)")
                         .accessibilityIdentifier("\(id)-weight")

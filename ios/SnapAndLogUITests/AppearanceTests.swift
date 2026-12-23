@@ -14,6 +14,7 @@ final class AppearanceTests: ScreenshotTestCase {
     /// Today and after the app is started again; Dark brings the dark back.
     @MainActor
     func testDarkByDefaultThenLightIsKept() throws {
+        try XCTSkipUnless(Self.lookArguments.isEmpty, "a run in light gives each launch a look, and this test is about none")
         phoneSetToLight()
         let server = try signedInServer()
         var app = launchApp(server, token: "a-made-up-token")

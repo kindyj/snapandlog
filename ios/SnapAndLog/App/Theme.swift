@@ -27,6 +27,11 @@ nonisolated enum Theme {
     /// --next: the road's next row, a faint brand colour on the card.
     static let next = colour(dark: 0x213529, light: 0xF2F7F4)
 
+    /// A field's placeholder: `::placeholder` in public/style.css. The system's own grey is too faint to read.
+    static func placeholder(_ words: String) -> Text {
+        Text(verbatim: words).foregroundStyle(muted)
+    }
+
     /// A colour written as CSS writes it, 0xRRGGBB, in sRGB as CSS's are, for each look.
     private static func colour(dark: UInt32, light: UInt32) -> Color {
         Color(uiColor: UIColor { rgb($0.userInterfaceStyle == .light ? light : dark) })

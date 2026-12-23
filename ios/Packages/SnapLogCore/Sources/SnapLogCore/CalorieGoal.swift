@@ -88,6 +88,10 @@ public struct GoalForm: Equatable, Sendable {
     public static let calorieLabel = "Calories a day"
     public static let planIntro = "The goal is what you burn in a day, less what it takes to lose weight at the pace you pick. "
         + "It follows your 7-day average weight, so log your weight on the Weight tab. For adults only."
+    /// The method behind the goal (`tdee` in server/plan.js), and the paper it comes from, a link.
+    public static let equationLine = "What you burn is estimated with the Mifflin-St Jeor equation, from your weight, height, age and sex, times a factor for your activity."
+    public static let equationSource = "Source: Mifflin and others, American Journal of Clinical Nutrition, 1990"
+    public static let equationLink = URL(string: "https://pubmed.ncbi.nlm.nih.gov/2305711/")!
     /// From "The app is not medical advice" in the terms (docs/legal/terms-of-use.md).
     public static let doctorLine = "This is not medical advice: talk to a doctor or dietitian before you change how you eat, above all if you are pregnant or breastfeeding, "
         + "have or have had an eating disorder, have diabetes or another condition that food affects, or take a medicine that diet affects."

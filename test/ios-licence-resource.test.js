@@ -42,7 +42,8 @@ test("the app's acknowledgements carry the website's credits, in its words and o
           .trim()),
     }));
   // A new section on the page is decided here: shown by the app, or the website's alone.
-  assert.deepEqual(sections.map((s) => s.heading), ["Food data", "Barcode standards data", "Barcode reading software"]);
+  assert.deepEqual(sections.map((s) => s.heading), ["The app's code", "Food data", "Barcode standards data", "Barcode reading software"]);
+  assert.match(sections[0].paragraphs[0], /AGPL-3\.0-only\): \[Source code\]\(https:\/\/github\.com\/kindyj\/snapandlog\)\.$/);
 
   const view = read("ios/SnapAndLog/Features/Settings/LicencesView.swift");
   let from = 0;
@@ -51,7 +52,7 @@ test("the app's acknowledgements carry the website's credits, in its words and o
     assert.ok(at >= 0, `LicencesView lacks, or has out of order: ${words}`);
     from = at + words.length;
   };
-  for (const { heading, paragraphs } of sections.slice(0, 2)) {
+  for (const { heading, paragraphs } of sections.slice(0, 3)) {
     inOrder(`heading("${heading}")`);
     for (const words of paragraphs) {
       // The page's last word to its own readers about the app is not said inside the app.

@@ -24,6 +24,10 @@ final class LicencesTests: ScreenshotTestCase {
         let open = app.buttons["licences-button"]
         reach(open, app)
         snap("licences-sign-in")
+        // The row above it, as the website's: signed out, Support is the way to reach anyone.
+        let links = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Privacy policy")).firstMatch
+        XCTAssertTrue(links.exists, "the legal links are not there")
+        XCTAssertEqual(links.label, "Privacy policy · Consumer health data privacy policy · Terms of use · Support")
         open.tap()
         let title = app.staticTexts["Acknowledgements and licences"]
         XCTAssertTrue(app.staticTexts["licence-text"].waitForExistence(timeout: 10), "the screen did not open")
@@ -72,6 +76,8 @@ final class LicencesTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["Acknowledgements and licences"].exists)
         // The page's sections for what the app has, in its order; not the website's barcode reader.
         let parts = [
+            "The app's code",
+            "The code of the Snap and Log website and iPhone app is open source",
             "Food data",
             "Packaged-food numbers found by barcode may come from Open Food Facts",
             "Packaged-food numbers may also come from USDA FoodData Central",

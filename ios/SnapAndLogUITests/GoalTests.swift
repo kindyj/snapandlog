@@ -105,6 +105,11 @@ final class GoalTests: ScreenshotTestCase {
             + "It follows your 7-day average weight, so log your weight on the Weight tab. For adults only."
         // By its label: a query by text longer than 128 characters throws.
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", intro)).firstMatch.exists)
+        let equation = "What you burn is estimated with the Mifflin-St Jeor equation, from your weight, height, age and sex, times a factor for your activity."
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", equation)).firstMatch.exists, "the equation is not named")
+        let source = app.descendants(matching: .any).matching(identifier: "goal-equation-source").firstMatch
+        XCTAssertTrue(source.exists, "the equation's source is not linked")
+        XCTAssertEqual(source.label, "Source: Mifflin and others, American Journal of Clinical Nutrition, 1990")
         let doctor = "This is not medical advice: talk to a doctor or dietitian before you change how you eat, above all if you are pregnant or breastfeeding, "
             + "have or have had an eating disorder, have diabetes or another condition that food affects, or take a medicine that diet affects."
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", doctor)).firstMatch.exists, "the line to ask a doctor is not shown")

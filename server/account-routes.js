@@ -227,8 +227,8 @@ export function registerAccountDeletion(app, {
     await checkPassword(req, res, req.user.name, password, pass_hash, wrong);
     // Nothing is awaited from here to the delete. The role is asked again, after the hash.
     if (userById(db, req.user.id)?.role === "admin") throw new HttpError(409, ADMIN_STAYS);
-    deleteAccount(req.user.id);
+    const answer = deleteAccount(req.user.id);
     signOutBrowser(req, res);
-    res.json({ ok: true });
+    res.json(answer);
   }));
 }

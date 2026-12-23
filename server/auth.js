@@ -386,7 +386,7 @@ export function endAllSessions(db, res, userId, secure) {
 // (issue #260, table health_consents), NULL with none; open_signup is 1 on an account made with no
 // invite code (issue #65).
 const USER = `
-  SELECT u.id, u.name, u.role, u.calorie_goal, u.sex, u.birth_date, u.height_in, u.activity,
+  SELECT u.id, u.name, u.role, u.calorie_goal, u.sex, u.birth_year, u.height_in, u.activity,
          u.pace_pct, u.goal_weight_lb, u.protein_goal_g, u.goal_day, u.plan_start_day, u.waist_in, u.waist_weight_lb,
          u.shirt_size, u.shirt_weight_lb, u.email, u.email_verified_at, u.open_signup,
          (SELECT c.version FROM health_consents c WHERE c.user_id = u.id ORDER BY c.id DESC LIMIT 1) AS health_consent_version,

@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"estimate":{"is_food":true,"title":"Scrambled eggs on toast","items":[{"name":"Scrambled eggs","portion":"2 large eggs","grams":122,"calories":182,"protein_g":12.2,"carbs_g":2,"fat_g":13.8},{"name":"Whole wheat toast","portion":"1 slice","grams":32,"calories":80,"protein_g":4,"carbs_g":14,"fat_g":1}],"confidence":"high","notes":"Two large eggs scrambled with a little butter, on one slice of whole wheat toast."}}
+}

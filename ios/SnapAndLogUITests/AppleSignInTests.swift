@@ -31,10 +31,9 @@ final class AppleSignInTests: ScreenshotTestCase {
 
         let apple = app.buttons["apple-sign-in"]
         let shown = apple.waitForExistence(timeout: 30)
-        pause(1)
-        snap("apple-sign-in")
+        snap("apple-sign-in", after: 1)
         XCTAssertTrue(shown, "the Apple button is not on the sign-in screen")
-        XCTAssertTrue(apple.isHittable, "the Apple button cannot be reached without scrolling")
+        XCTAssertTrue(waitFor { apple.isHittable }, "the Apple button cannot be reached without scrolling")
         XCTAssertLessThanOrEqual(apple.frame.maxY, app.windows.firstMatch.frame.maxY)
         checkTheSize(apple, app)
         XCTAssertTrue(app.buttons["Create a new account"].exists, "there is no way to make an account with a password")
@@ -70,6 +69,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         for request in server.requests("POST", "/api/apple/signin") {
             let sent = body(request)
             XCTAssertEqual(sent["identity_token"] as? String, "fake:pat:\(claim)")
+            XCTAssertEqual(sent["authorization_code"] as? String, "fake-code:pat")
             XCTAssertEqual(sent["nonce"] as? String, nonce)
             XCTAssertNil(sent["name"], "a name was sent though Apple gave none")
             XCTAssertNil(request.header("Authorization"))
@@ -78,8 +78,9 @@ final class AppleSignInTests: ScreenshotTestCase {
     }
 
     /// A new Apple account: closing Apple's sheet says nothing; then "Finish signing up", with the name
-    /// Apple gave and every refusal the server has, each said in its own words, and the run-out sign-up
-    /// started again from the button. Made, the account reaches Today.
+    /// Apple gave and the run-out sign-up started again from the button; no box ticked and a name taken, each said in
+    /// the server's words; and a changed wording shown with its box unticked. The other refusals are only
+    /// words, tested in SnapLogCore (AppleSignInTests). Made, the account reaches Today.
     @MainActor
     func testANewAccountSignsUp() throws {
         let server = try startServer(answers)
@@ -94,12 +95,9 @@ final class AppleSignInTests: ScreenshotTestCase {
             "POST", "/api/apple/signup",
             try .fixture("signup-expired.json", scenario: answers),
             try .fixture("signup-no-adult.json", scenario: answers),
-            try .fixture("signup-no-consent.json", scenario: answers),
-            try .fixture("signup-wrong-code.json", scenario: answers),
             try .fixture("signup-name-taken.json", scenario: answers),
             try .fixture("signup-old-consent.json", scenario: answers),
             try .fixture("signup-no-consent.json", scenario: answers),
-            try .fixture("signup-full.json", scenario: answers),
             try .fixture("signup-made.json", scenario: answers)
         )
         let today = TodayTests.day(0)
@@ -122,8 +120,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         apple.tap()
         let name = app.textFields["signup-name"]
         let opened = name.waitForExistence(timeout: 10)
-        pause(1)
-        snap("apple-sign-up")
+        snap("apple-sign-up", after: 1)
         XCTAssertTrue(opened, "Finish signing up did not open")
         XCTAssertTrue(app.staticTexts["Finish signing up"].exists)
         XCTAssertTrue(app.staticTexts["You are signing up with your Apple account (pat@privaterelay.example). A few more things and you are in."].exists)
@@ -146,7 +143,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         // The code typed; run out: back to sign-in, said under the button.
         reach(app.textFields["signup-code"], app)
         app.textFields["signup-code"].tap()
-        app.typeText("pancakes\n")
+        typeAndWait("pancakes\n", into: app.textFields["signup-code"])
         create(app)
         let ranOut = app.staticTexts["That took too long. Sign in with Apple again."].waitForExistence(timeout: 10)
         snap("apple-sign-up-ran-out")
@@ -160,12 +157,14 @@ final class AppleSignInTests: ScreenshotTestCase {
         XCTAssertEqual(name.value as? String, "Pat")
         XCTAssertNotEqual(app.textFields["signup-code"].value as? String, "pancakes", "the form was not new")
 
-        // An empty code: nothing sent, the cursor in it.
+        // An empty code: nothing sent, said under it, the cursor in it.
         create(app)
+        XCTAssertTrue(app.staticTexts["Type the invite code."].waitForExistence(timeout: 10), "an empty code was not said")
+        snap("apple-sign-up-empty-code", after: 1)
         pause(1)
         XCTAssertEqual(server.requests("POST", "/api/apple/signup").count, 1, "an empty code was sent")
         XCTAssertTrue(waitForFocus(app.textFields["signup-code"]), "the cursor did not go to the code")
-        app.typeText("pancakes\n")
+        typeAndWait("pancakes\n", into: app.textFields["signup-code"])
 
         // Neither box: the server's words for the first.
         create(app)
@@ -175,43 +174,34 @@ final class AppleSignInTests: ScreenshotTestCase {
         XCTAssertEqual(first["adult"] as? Bool, false)
         XCTAssertEqual(first["health_consent"] as? Bool, false)
         XCTAssertEqual(first["familyCode"] as? String, "pancakes")
-        XCTAssertEqual(first["consent_version"] as? String, "2026-12-06")
+        XCTAssertEqual(first["consent_version"] as? String, "2026-12-22")
         XCTAssertEqual(first["signup_token"] as? String, "AvClkjiyuJj19i1BPuqD371Tw65oGB22eaWLvYLjb-o")
         XCTAssertEqual(first["name"] as? String, "Pat")
 
+        // Both ticked. A name taken: the wording is checked again and is the same, so the box stays ticked.
         tick("signup-adult", app)
-        create(app)
-        XCTAssertTrue(said("Tick the box to agree to the collection of your health data. The app cannot keep your meals and weight without it.", answer: 3, server, app))
-
         tick("signup-consent", app)
         create(app)
-        XCTAssertTrue(said("That invite code is not right.", answer: 4, server, app))
+        XCTAssertTrue(said("That name is taken.", answer: 3, server, app))
         let ticked = body(server.requests("POST", "/api/apple/signup").last)
         XCTAssertEqual(ticked["adult"] as? Bool, true)
         XCTAssertEqual(ticked["health_consent"] as? Bool, true)
-
-        // A name taken: the wording is checked again and is the same, so the box stays ticked.
-        create(app)
-        XCTAssertTrue(said("That name is taken.", answer: 5, server, app))
         XCTAssertTrue(waitFor { server.requests("GET", "/api/config").count == 2 }, "the wording was not checked again")
         pause(1)
         create(app)
         // The wording changed: its new words, the box to tick again, and the app's own sentence in place of
         // the server's, which says to reload the page.
-        XCTAssertTrue(said("The wording of the health data consent has changed since this screen opened. Read it again, and tick the box if you agree.", answer: 6, server, app))
+        XCTAssertTrue(said("The wording of the health data consent has changed since this screen opened. Read it again, and tick the box if you agree.", answer: 4, server, app))
         XCTAssertTrue(waitFor { server.requests("GET", "/api/config").count == 3 }, "the wording was not checked again")
         XCTAssertTrue(waitFor { self.checkBox("signup-consent", app).label.hasPrefix("I agree to a new wording") }, "the new wording is not shown")
         snap("apple-sign-up-new-wording")
         create(app)
-        XCTAssertTrue(said("Tick the box to agree to the collection of your health data. The app cannot keep your meals and weight without it.", answer: 7, server, app))
+        XCTAssertTrue(said("Tick the box to agree to the collection of your health data. The app cannot keep your meals and weight without it.", answer: 5, server, app))
         let unticked = body(server.requests("POST", "/api/apple/signup").last)
         XCTAssertEqual(unticked["health_consent"] as? Bool, false, "the box was not unticked for the new wording")
         XCTAssertEqual(unticked["consent_version"] as? String, "2026-12-09")
 
         tick("signup-consent", app)
-        create(app)
-        XCTAssertTrue(said("Sign-ups are full for today. Try again tomorrow.", answer: 8, server, app))
-
         create(app)
         let made = app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 15)
         snap("apple-signed-up")
@@ -219,7 +209,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         let last = body(server.requests("POST", "/api/apple/signup").last)
         XCTAssertEqual(last["consent_version"] as? String, "2026-12-09", "the new wording's version was not sent")
         XCTAssertEqual(last["health_consent"] as? Bool, true)
-        XCTAssertEqual(server.requests("POST", "/api/apple/signup").count, 9)
+        XCTAssertEqual(server.requests("POST", "/api/apple/signup").count, 6)
         XCTAssertEqual(server.requests("GET", "/api/days/\(today)").first?.header("Authorization"), "Bearer \(token)")
         XCTAssertTrue(server.requests.filter { $0.path != "/api/days/\(today)" }.allSatisfy { $0.header("Authorization") == nil })
     }
@@ -244,7 +234,8 @@ final class AppleSignInTests: ScreenshotTestCase {
     }
 
     /// Larger text, as an accessibility size: the sign-in screen, the button no smaller than Sign in, and
-    /// "Finish signing up" with open sign-up (no invite code), read down to its button.
+    /// "Finish signing up" with open sign-up (no invite code), read down to its button. Every text on the way
+    /// is drawn whole, and every control can be tapped.
     @MainActor
     func testLargerText() throws {
         let server = try startServer(answers)
@@ -255,22 +246,37 @@ final class AppleSignInTests: ScreenshotTestCase {
 
         let apple = app.buttons["apple-sign-in"]
         XCTAssertTrue(apple.waitForExistence(timeout: 30))
-        pause(1)
-        snap("apple-sign-in-larger-text")
+        snap("apple-sign-in-larger-text", after: 1)
         reach(apple, app)
         snap("apple-sign-in-larger-text-2")
         checkTheSize(apple, app)
+        let createNew = app.buttons["Create a new account"]
+        reach(createNew, app)
+        checkWordsAreWhole(createNew, at: .accessibilityLarge, app)
 
+        reach(apple, app)
         apple.tap()
         XCTAssertTrue(app.textFields["signup-name"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.textFields["signup-code"].exists, "open sign-up asks for an invite code")
-        pause(1)
-        snap("apple-sign-up-larger-text")
+        snap("apple-sign-up-larger-text", after: 1)
+        let intro = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You are signing up with your Apple account")).firstMatch
+        checkWordsAreWhole(intro, at: .accessibilityLarge, app)
+        reach(app.textFields["signup-name"], app)
+        let optional = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You can leave the name empty")).firstMatch
+        checkWordsAreWhole(optional, style: .footnote, at: .accessibilityLarge, app)
+        reach(checkBox("signup-adult", app), app)
+        // The box and the gap beside the words, at the least.
+        checkWordsAreWhole(checkBox("signup-adult", app), at: .accessibilityLarge, padding: 40, app)
+        checkWordsAreWhole(checkBox("signup-consent", app), at: .accessibilityLarge, padding: 40, app)
         let create = app.buttons["Create account"]
         reach(create, app)
         snap("apple-sign-up-larger-text-2")
-        XCTAssertTrue(app.buttons["Back to sign-in"].exists)
-        app.buttons["Back to sign-in"].tap()
+        let existing = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Already have an account")).firstMatch
+        checkWordsAreWhole(existing, at: .accessibilityLarge, app)
+        let back = app.buttons["Back to sign-in"]
+        reach(back, app)
+        checkWordsAreWhole(back, at: .accessibilityLarge, app)
+        back.tap()
         XCTAssertTrue(apple.waitForExistence(timeout: 10), "Back to sign-in did not come back")
         XCTAssertFalse(app.staticTexts["That took too long. Sign in with Apple again."].exists, "going back said something")
     }

@@ -31,15 +31,14 @@ final class ProteinGoalCardTests: ScreenshotTestCase {
         app.tabBars.buttons["Settings"].tap()
         let field = app.textFields["protein-goal"]
         reach(field, app)
-        pause(1)
-        snap("settings-protein-none")
+        snap("settings-protein-none", after: 1)
         XCTAssertEqual(field.label, "Daily protein goal (g)")
         XCTAssertEqual(field.placeholderValue, "None")
         let noGoal = "You have no protein goal yet. Type a number, or set a goal weight above (choose \"Worked out from my weight\") and it will be 1 g per pound of it."
         XCTAssertEqual(app.staticTexts["protein-goal-line"].label, noGoal)
         // An account outside the free AI program: the month's estimates, and nothing of the program.
         XCTAssertTrue(app.staticTexts["AI estimates this month"].exists, "no AI card")
-        XCTAssertEqual(app.staticTexts["ai-use-estimates"].label, "None yet.")
+        XCTAssertTrue(waitFor { app.staticTexts["ai-use-estimates"].exists && app.staticTexts["ai-use-estimates"].label == "None yet." }, "no AI use is not said")
         XCTAssertFalse(app.staticTexts["ai-use-allowance"].exists, "the program's lines for an account outside it")
 
         // Below the field's minimum: Safari's words, nothing sent. The number pad has the Done over it.
@@ -60,9 +59,10 @@ final class ProteinGoalCardTests: ScreenshotTestCase {
         type("120", into: field, app)
         save(app)
         let saved = waitFor(timeout: 15) { server.answered.contains { $0.method == "PUT" && $0.target == "/api/protein-goal" } }
-        pause(1)
-        snap("settings-protein-saved")
+        snap("settings-protein-saved", after: 1)
         XCTAssertTrue(saved, "the goal was not saved")
+        // The busy screen covers the tabs until the answer has been read.
+        XCTAssertTrue(waitFor { !app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Saving…")).firstMatch.exists }, "the busy screen stayed")
         XCTAssertEqual(field.value as? String, "120")
         XCTAssertFalse(app.staticTexts["Value must be greater than or equal to 10"].exists, "the refusal was still said")
         let put = server.requests("PUT", "/api/protein-goal").first
@@ -124,8 +124,7 @@ final class ProteinGoalCardTests: ScreenshotTestCase {
         app.tabBars.buttons["Settings"].tap()
         let field = app.textFields["protein-goal"]
         reach(field, app)
-        pause(1)
-        snap("settings-protein-default")
+        snap("settings-protein-default", after: 1)
         XCTAssertEqual(field.placeholderValue, "150")
         XCTAssertEqual(
             app.staticTexts["protein-goal-line"].label,
@@ -146,10 +145,9 @@ final class ProteinGoalCardTests: ScreenshotTestCase {
 
         // The refusal is said on the card, the number kept.
         let refusal = app.staticTexts["Something went wrong on the server."].waitForExistence(timeout: 15)
-        pause(1)
-        snap("settings-protein-refused")
+        snap("settings-protein-refused", after: 1)
         XCTAssertTrue(refusal, "the refusal did not reach the card")
-        XCTAssertFalse(saving.exists, "the busy screen stayed")
+        XCTAssertTrue(waitFor { !saving.exists }, "the busy screen stayed")
         XCTAssertEqual(field.value as? String, "140")
         XCTAssertEqual(server.requests("PUT", "/api/protein-goal").first.map { String(decoding: $0.body, as: UTF8.self) }, #"{"protein_goal_g":140}"#)
 
@@ -166,13 +164,7 @@ final class ProteinGoalCardTests: ScreenshotTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         XCTAssertTrue(waitForFocus(field), "the cursor did not go to the protein goal")
         let held = (field.value as? String).map { $0 == field.placeholderValue ? "" : $0 } ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: held.count) + text)
-        // Emptied, the field may report its placeholder as its value.
-        let typed = waitFor {
-            let value = field.value as? String ?? ""
-            return text.isEmpty ? value.isEmpty || value == field.placeholderValue : value == text
-        }
-        XCTAssertTrue(typed, "the field holds \(String(describing: field.value)), not \(text)")
+        replaceText(in: field, deleting: held.count, with: text)
     }
 
     /// Closes the number pad with the Done over it, or, where iOS has not shown it ("Settings: the calorie

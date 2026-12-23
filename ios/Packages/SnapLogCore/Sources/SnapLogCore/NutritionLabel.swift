@@ -238,6 +238,13 @@ public struct LabelForm: Equatable, Sendable {
     /// What stopped the last save, said in the form: Safari's words for a field, the page's, or the
     /// server's refusal. Nil when nothing did.
     public var error: String?
+    /// The form without its refusal: what a sentence for an empty field watches, so that dropping the
+    /// refusal is not taken for typing.
+    public var typed: Self {
+        var form = self
+        form.error = nil
+        return form
+    }
 
     /// `blankLabelForm()`: "Skip the AI and type the label in myself".
     public init() {
@@ -306,7 +313,7 @@ public struct LabelForm: Equatable, Sendable {
 
     /// What the button does.
     public enum Check: Equatable, Sendable {
-        /// A required field is empty: nothing happens, and the cursor goes to it, as Safari does.
+        /// A required field is empty: nothing is sent, and the cursor goes to it, as Safari does.
         case missing(Field)
         /// Not sent, for this reason, said in the form. The cursor goes to the field when the reason is one
         /// field's (Safari's words); the page's own, about the numbers together, name none.
@@ -315,6 +322,18 @@ public struct LabelForm: Equatable, Sendable {
         case save(ProductEditBody)
         /// With none: on to how much was eaten, with this food, saved nowhere.
         case food(Product)
+    }
+
+    /// What is said when `check` answers `.missing(field)`.
+    public static func words(missing field: Field, unit: String) -> String {
+        switch field {
+        case .name: MissingField.name
+        case .servingAmount: MissingField.servingSize(unit: unit)
+        case .calories: MissingField.calories
+        case .protein: MissingField.protein
+        case .carbs: MissingField.carbs
+        case .fat: MissingField.fat
+        }
     }
 
     /// Safari's checks of the form, field by field from the top (the name, then the five numbers), then the

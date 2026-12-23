@@ -45,7 +45,7 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 - Another spelling of the address (`/app%2ejs`, `//app.js`, `/vendor//x.js`, and dot segments, #150: `/./app.js`, `/vendor/%2e%2e/app.js`) is redirected (308) to the plain one, query kept, so none reaches `express.static` and its default headers. It is resolved with `path.posix.normalize`, so the target is always one of the four names and never off-site.
 - The security headers come from the earlier middleware and are unchanged. A query string does not change `script-src 'self'`.
 - `test/api.test.js` edits all four files on disk after start (in a copy of `public/`, through `publicRoot`) and checks the bytes sent are still the ones at start.
-- Not versioned, on purpose: the icons, `manifest.webmanifest`, `google-g.svg`, `licenses.html`, the three legal pages and `legal.css` keep `max-age=0` with an ETag. They change rarely, nothing breaks if a phone keeps one for 4 hours, and the page names them without a version.
+- Not versioned, on purpose: the icons, `manifest.webmanifest`, `google-g.svg`, `licenses.html`, the three legal pages, the support page and `legal.css` keep `max-age=0` with an ETag. They change rarely, nothing breaks if a phone keeps one for 4 hours, and the page names them without a version.
 - The vendored files change only when replaced (`.github/vendored.json`), and are versioned because a new reader with an old copy of its wasm would not load.
 - Cloudflare, from its documentation (nothing here was tried through Cloudflare):
   - a response whose `Cache-Control` is `no-cache`, `no-store`, `private` or `max-age=0` is not cached at the edge;
@@ -116,6 +116,7 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 ## The sign-up boxes and the consent screen (issues #114, #260 and #65)
 
 - Both sign-up screens draw the two boxes with `signupBoxes` in `public/app.js`, and so does "Before you go on" for an account whose newest consent is not to the wording in force (`viewConsent`, drawn by `render()` in place of every view but Settings while `needs_consent` is true; the tabs stay).
+- "Before you go on" can come up in the middle of something, as `api()` asks for the account again after each AI use. It stands in front of the view and never takes its place: `state.view` and what the view holds stay, and agreeing shows them again. `goTab` keeps the view in `state.behindConsent` while Settings is open past it, and leads Today and Weight back to it. A 409 to agreeing shows the new wording in place (`showNewConsent`), since a reload loses what is not saved. `test/consent-in-front.test.js`.
 - The consent's words come from `/api/config` (`consent.text`), never from the page's own copy, and its `version` is sent back.
 - Each box is `required`, so the browser itself stops a form with one unticked and nothing is sent; the server checks them too.
 - The invite code field is drawn only when `/api/config` says `signup` is not `open`.
@@ -136,11 +137,26 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
   - The same test fails while a `{{TOKEN}}` or a `[JOSH:` note is left in a Markdown file or a page, and the script exits 1 then. No deploy step checks this; the deploy relies on CI being green on main.
 - `STATIC_PAGES` in `server/front-end-routes.js` serves them, with `licenses.html`, under their own policy, `default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'`, before `express.static`. Another spelling (a trailing slash, `.html`, capitals, a percent-encoded letter) is redirected (308) to the one address, so none reaches `express.static` and its deny-all policy.
 - They load `/style.css` (the bare address, so `no-cache`; see "Versioned files" above), `/legal.css` and `/icon.svg`, and nothing else: no script, so a link is the only thing that moves.
-- `public/legal.css` makes them dark always, with the dark palette of `style.css`. The website itself still follows the phone's setting (#226 is to make it dark by default with a light choice); a page with no script cannot read a choice made in the app, and Josh's decision is dark by default.
+- They are always dark, as `licenses.html` is: `style.css` is dark unless a script says otherwise, and a page with no script cannot read the choice made in Settings ("Dark by default" below).
 - Below 640 px a table becomes one card per row, each cell headed by its column's name (`data-label`, written by the script), because the retention and sharing tables are too wide for a phone.
 - Linked, each policy on its own link (`legalLinks` in `public/app.js`), from the sign-in screen, both sign-up screens (with a password and with Google), "Before you go on" and Settings; they open in a new tab, so a half-filled form is kept. The consent box's words do not link to the health policy yet: that needs a new `HEALTH_CONSENT` version.
-- Each page links to the other two at its foot. The iPhone app links to all three on its sign-in screen, "Finish signing up" and Settings (`LegalLinks`, `docs/ios.md`).
+- **The support page** is `/support`, made from `docs/support.md` by the same script, held to it by the same test and served the same way. App Store Connect needs a support address that leads to contact information.
+  - `LEGAL_PAGES` in the script is the three legal pages; `SITE_PAGES` is those and the support page, which has no effective date.
+  - It gives support@snapandlog.com. A request about a person's data goes to the address in the privacy policy, and the page sends people there for that.
+  - It names buttons and cards of the website and the iPhone app ("Forgot password?", "Email address", "Download my data", "Download my photos", "Delete my account"): change it when one is renamed or moves. `test/legal-pages.test.js` checks each name in the code that shows it, in `public/app.js` and in the iPhone app.
+  - `legalLinks` links to it wherever it links to the policies.
+- Each of the four pages links to the other three at its foot. The iPhone app links to all four on its sign-in screen, "Finish signing up", "Before you go on" and Settings (`LegalLinks`, `docs/ios.md`), in `legalLinks`' words and order; `test/legal-pages.test.js` compares the two.
 - Seen in headless Chromium against a local server (2026-12-08), at 390x844 and 1280x900: the pages styled, no console message, the table as cards on the phone and as a table on the desktop, and the links on the sign-in screen. Not seen: Safari, an iPhone, a screen reader.
+
+## Dark by default, with Light a choice (kindyj/snapandlog#90)
+
+- Josh's rule (2026-12-02): dark by default, even on a device set to light, with light a choice in Settings, and no white flash on opening. So no colour in `style.css` follows `prefers-color-scheme`.
+- `:root` in `style.css` is the dark set and `:root[data-appearance="light"]` the light one. A new colour gets a value in both, and in the iPhone app's `Theme.swift`; `test/appearance.test.js` fails otherwise, and when words fall under 4.5 to 1 in either look.
+- `app.js` sets the attribute as the first thing it does (`showAppearance(savedAppearance())`), from `localStorage` (`appearance`). The card is `appearanceCard`, after the AI card. The choice is the device's: never sent to the server, not in the data export, and kept when an account signs out. The privacy policy's table of browser storage lists it.
+- **No white flash:** every page has `<meta name="color-scheme" content="dark">`, for the moment before the stylesheet comes, and the manifest's `background_color`, the installed app's opening screen, is the dark page colour.
+- **Someone who chose Light sees the empty page dark until `app.js` runs,** since nothing before it can read the choice: the policy allows no inline script. The rule forbids a white flash, not a dark one, and a second script file in the page's head, to be versioned and fetched before anything is drawn, was not judged worth it.
+- The Smart Invert rule on photos still asks for the device's setting; the comment there says why.
+- Seen in Chromium with the device set to light and the page's policy on (2026-12-23): dark first, Light at once and after a reload, dark while `app.js` was held back, Dark again, and the privacy, support and licences pages dark with Light chosen; no message in the console. Not seen: Safari, an iPhone, the installed app's opening screen.
 
 ## The Log a food screen (issue #107; renamed from "Log a meal" in #204)
 
@@ -184,7 +200,7 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 - The server refuses whatever the page shows.
 - After every call that may use one (`AI_USE` in `public/app.js`: the estimate, the lookup, "Ask again" and the label read), answered or refused, `api()` asks `/api/me` again before it returns, so the count on screen is the server's. A failure of that ask is ignored; a session found over by it makes the answer stale.
 - The admin screen is not in `public/`. `admin/admin.js` is an ES module that `GET /admin.js` sends only to an admin's session (read at start like the page's files, or from disk under `npm run dev`; `no-store`); anyone else gets Express's own 404 for a missing file.
-  - `adminModuleCard` in `public/app.js` loads it with `import("/admin.js")` when an admin opens Settings, and draws its `card({ h, api, render })`; `forgetAccountData` calls its `forget()`.
+  - `adminModuleCard` in `public/app.js` loads it with `import("/admin.js")` when an admin opens Settings, and draws its `labelsCard({ h, api, render })` (the reported labels, "Reporting another person's label" in `docs/barcodes-and-food-data.md`) and `card({ h, api, render })` (the free AI program); `forgetAccountData` calls its `forget()`.
   - So the page everyone loads holds none of the program's words, and the word "seat" is in none of the page's files (a test reads them).
   - `script-src 'self'` covers the import. It uses the page's classes only, and sets no style.
 - `Dockerfile` copies `admin/` beside `public/`; a deploy is a `git archive`, which carries it.

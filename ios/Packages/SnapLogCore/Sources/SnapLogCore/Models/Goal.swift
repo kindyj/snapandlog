@@ -28,16 +28,17 @@ public struct PlanBody: Encodable, Equatable, Sendable {
     }
 
     public let sex: String
-    public let birthDate: String
+    /// The year alone: the app never asks for the date, and the server keeps none.
+    public let birthYear: Int
     public let heightIn: Double
     public let activity: Double
     public let pace: Pace
     public let goalWeightLb: Double?
     public let startDay: String
 
-    public init(sex: String, birthDate: String, heightIn: Double, activity: Double, pace: Pace, goalWeightLb: Double?, startDay: String) {
+    public init(sex: String, birthYear: Int, heightIn: Double, activity: Double, pace: Pace, goalWeightLb: Double?, startDay: String) {
         self.sex = sex
-        self.birthDate = birthDate
+        self.birthYear = birthYear
         self.heightIn = heightIn
         self.activity = activity
         self.pace = pace
@@ -48,7 +49,7 @@ public struct PlanBody: Encodable, Equatable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(sex, forKey: .sex)
-        try container.encode(birthDate, forKey: .birthDate)
+        try container.encode(birthYear, forKey: .birthYear)
         try container.encode(heightIn, forKey: .heightIn)
         try container.encode(activity, forKey: .activity)
         switch pace {
@@ -66,7 +67,7 @@ public struct PlanBody: Encodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case sex, activity
-        case birthDate = "birth_date"
+        case birthYear = "birth_year"
         case heightIn = "height_in"
         case pacePct = "pace_pct"
         case goalDay = "goal_day"

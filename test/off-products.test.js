@@ -115,7 +115,7 @@ test("a database made before is carried over: Open Food Facts' rows move to thei
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM products WHERE source = 'off' AND user_id IS NULL").get().n, 0);
     // Every other row is still in products, exactly as it was, with where it began beside it.
     const after = plain(db.prepare("SELECT * FROM products ORDER BY id").all());
-    assert.deepEqual(after.map(({ origin, ...row }) => row), keptBefore);
+    assert.deepEqual(after.map(({ origin, unshared_at, ...row }) => row), keptBefore);
     assert.deepEqual(after.map((r) => [r.id, r.user_id, r.source, r.origin]), [
       [3, null, "usda", null], // USDA's shared row: public domain, so it stays, and it is nobody's
       [5, 1, "label", null], // Ann's label read: her own package

@@ -555,6 +555,10 @@ test("a deletion is not confirmed by another Google account, another session, an
   console.log = () => {};
   try {
     assert.equal(await hal.google("hal", { del: true }), "/?auth=deleted");
+    // With an Apple account linked too, and nothing here to tell Apple with, the page says how to do it by hand.
+    const ivy = await googleOnly("ivy", "Ivy");
+    db.prepare("INSERT INTO identities (provider, subject, user_id, email) VALUES ('apple', 'apple-ivy', ?, 'ivy@example.com')").run(ivy.id);
+    assert.equal(await ivy.google("ivy", { del: true }), "/?auth=deletedapple");
   } finally {
     console.log = log;
   }

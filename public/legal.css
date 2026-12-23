@@ -1,19 +1,6 @@
 /* The privacy policy, the consumer health data privacy policy and the terms of use (issue #141),
-   made by scripts/legal-pages.mjs. Loaded after style.css, whose type and colours they use.
-   Dark whatever the phone's setting, as Josh decided the app is to be by default (#226) and the
-   iPhone app already is: these pages have no script, so there is no light choice to read. */
-:root {
-  color-scheme: dark;
-  --bg: #121512;
-  --card: #1c211d;
-  --ink: #edf1ec;
-  --muted: #9aa59d;
-  --line: #2d342f;
-  --brand: #3fae76;
-  --brand-ink: #08130c;
-  --warn: #ef8a72;
-  --track: #2a312c;
-}
+   and the support page, made by scripts/legal-pages.mjs. Loaded after style.css, whose type and colours they
+   use: always the dark set, since these pages have no script to read the choice made in Settings. */
 
 .legal h3 { font-size: 18px; margin: 16px 0 6px; }
 .legal ul { margin: 8px 0; padding-left: 1.3em; }

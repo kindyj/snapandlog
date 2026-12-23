@@ -22,7 +22,7 @@ struct FormTextField<Focus: Hashable>: View {
 
     var body: some View {
         LabelledField(label: label) {
-            TextField(text: $text, prompt: Text(prompt)) {
+            TextField(text: $text, prompt: Theme.placeholder(prompt)) {
                 Text(label)
             }
             .accessibilityLabel(label)

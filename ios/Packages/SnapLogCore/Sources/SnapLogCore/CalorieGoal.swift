@@ -34,8 +34,8 @@ public struct GoalForm: Equatable, Sendable {
     public var calorieGoal: String
     /// "", "male" or "female".
     public var sex: String
-    /// "YYYY-MM-DD", or "" until one is picked.
-    public var birthDate: String
+    /// "Birth year", as typed.
+    public var birthYear: String
     /// "Height (ft)" and "and inches", as typed.
     public var feet: String
     public var inches: String
@@ -57,7 +57,7 @@ public struct GoalForm: Equatable, Sendable {
         mode = user.planStartDay.isTruthy ? .plan : .fixed
         calorieGoal = String(user.calorieGoal)
         sex = user.sex ?? ""
-        birthDate = user.birthDate ?? ""
+        birthYear = user.birthYear.map { String($0) } ?? ""
         // `u.height_in ? Math.floor(u.height_in / 12) : ""`, and `round1(u.height_in % 12)`: a height of
         // 71.96 in is 5 ft and 12 in, which the inches field's maximum then refuses.
         if let height = user.heightIn, height != 0, !height.isNaN {
@@ -88,10 +88,17 @@ public struct GoalForm: Equatable, Sendable {
     public static let calorieLabel = "Calories a day"
     public static let planIntro = "The goal is what you burn in a day, less what it takes to lose weight at the pace you pick. "
         + "It follows your 7-day average weight, so log your weight on the Weight tab. For adults only."
+    /// The method behind the goal (`tdee` in server/plan.js), and the paper it comes from, a link.
+    public static let equationLine = "What you burn is estimated with the Mifflin-St Jeor equation, from your weight, height, age and sex, times a factor for your activity."
+    public static let equationSource = "Source: Mifflin and others, American Journal of Clinical Nutrition, 1990"
+    public static let equationLink = URL(string: "https://pubmed.ncbi.nlm.nih.gov/2305711/")!
+    /// From "The app is not medical advice" in the terms (docs/legal/terms-of-use.md).
+    public static let doctorLine = "This is not medical advice: talk to a doctor or dietitian before you change how you eat, above all if you are pregnant or breastfeeding, "
+        + "have or have had an eating disorder, have diabetes or another condition that food affects, or take a medicine that diet affects."
     public static let sexLabel = "Sex"
     /// The sex field's choices: "Choose…", which is none, then the two the server takes.
     public static let sexes: [(value: String, words: String)] = [("", "Choose…"), ("male", "Male"), ("female", "Female")]
-    public static let birthDateLabel = "Birth date"
+    public static let birthYearLabel = "Birth year"
     public static let feetLabel = "Height (ft)"
     public static let inchesLabel = "and inches"
     public static let activityLabel = "Activity"
@@ -199,7 +206,7 @@ public struct GoalForm: Equatable, Sendable {
 
     /// The fields, in the form's order.
     public enum Field: Hashable, Sendable {
-        case calorieGoal, sex, birthDate, feet, inches, goalDay, goalWeight, startDay
+        case calorieGoal, sex, birthYear, feet, inches, goalDay, goalWeight, startDay
     }
 
     /// What Save does.
@@ -214,8 +221,28 @@ public struct GoalForm: Equatable, Sendable {
         case send(GoalBody)
     }
 
+    /// What is said when `check` answers `.missing(field)`.
+    public static func words(missing field: Field) -> String {
+        switch field {
+        case .calorieGoal: MissingField.calorieGoal
+        // Never missing: "Choose…" is refused in WebKit's words.
+        case .sex: SizeForm.selectMissing
+        case .birthYear: MissingField.birthYear
+        case .feet: MissingField.feet
+        case .inches: MissingField.inches
+        case .goalDay: MissingField.goalDay
+        case .goalWeight: MissingField.goalWeight
+        case .startDay: MissingField.startDay
+        }
+    }
+
     /// "Calories a day": `min="500" max="10000" step="1"`.
     static let calorieField = NumberField(minimum: 500, maximum: 10000, step: 1)
+    /// "Birth year": `min="1900" step="1"`, and `max` the year of the phone's date. 1900 is the server's
+    /// first year.
+    static func birthYearField(today: String) -> NumberField {
+        NumberField(minimum: 1900, maximum: Double(today.prefix(4)) ?? 2100, step: 1)
+    }
     /// "Height (ft)": `min="3" max="7" step="1"`.
     static let feetField = NumberField(minimum: 3, maximum: 7, step: 1)
     /// "and inches": `min="0" max="11.9" step="0.1"`.
@@ -225,12 +252,12 @@ public struct GoalForm: Equatable, Sendable {
     /// the first that fails being the one said:
     /// - a number I choose: "Calories a day" (`required`, 500 to 10,000, whole);
     /// - worked out from my weight: "Sex" (a `required` choice, refused on "Choose…" in WebKit's words),
-    ///   "Birth date" (`required`, `max` today), "Height (ft)" (`required`, 3 to 7, whole), "and inches"
+    ///   "Birth year" (`required`, 1900 to this year, whole), "Height (ft)" (`required`, 3 to 7, whole), "and inches"
     ///   (`required`, 0 to 11.9, in tenths), then with a date "Reach my goal weight by" (`required`, `min`
     ///   the plan's start), the goal weight (20 to 1,500 in tenths, `required` only with a date), and
     ///   "Plan starts" (`required`). Activity and Pace always hold a choice.
     ///
-    /// `today` is the phone's date, the birth date's `max`. The goal day's `min` is the start day as the
+    /// `today` is the phone's date, whose year is the birth year's `max`. The goal day's `min` is the start day as the
     /// form holds it now. On the page it is the start day as last drawn, and the page does not draw the
     /// form again when the start day changes: there, a day before a start day just moved past it goes to
     /// the server, which refuses it in its own words.
@@ -244,8 +271,12 @@ public struct GoalForm: Equatable, Sendable {
             }
         case .plan:
             if shownSex.isEmpty { return .refused(SizeForm.selectMissing, .sex) }
-            if birthDate.isEmpty { return .missing(.birthDate) }
-            if WeighInRow.isAfter(birthDate, today) { return .refused("Value must be less than or equal to \(today)", .birthDate) }
+            let birthYearValue: Double
+            switch Self.birthYearField(today: today).check(birthYear) {
+            case .empty: return .missing(.birthYear)
+            case .refused(let why): return .refused(why, .birthYear)
+            case .send(let value): birthYearValue = value
+            }
             let feetValue: Double
             switch Self.feetField.check(feet) {
             case .empty: return .missing(.feet)
@@ -279,7 +310,7 @@ public struct GoalForm: Equatable, Sendable {
             case .percent(let pct): sentPace = .percent(pct)
             }
             return .send(.plan(PlanBody(
-                sex: sex, birthDate: birthDate, heightIn: feetValue * 12 + inchesValue, activity: activity,
+                sex: sex, birthYear: Int(birthYearValue), heightIn: feetValue * 12 + inchesValue, activity: activity,
                 pace: sentPace, goalWeightLb: goalWeightLb, startDay: startDay
             )))
         }
@@ -287,9 +318,6 @@ public struct GoalForm: Equatable, Sendable {
 
     // MARK: The pickers' days
 
-    /// The birth date's first day: the first the server takes (`BirthDate`). The page's field has no `min`,
-    /// and a day before it is refused by the server.
-    public static let firstBirthDate = "1900-01-01"
     /// The first and last days of "Reach my goal weight by" and "Plan starts": those the server takes
     /// (`Day`). The page's fields have no limits but the goal day's `min`.
     public static let firstDay = "2000-01-01"
@@ -302,20 +330,13 @@ public struct GoalForm: Equatable, Sendable {
 
     /// The day a date field with none opens on: today, or the field's first day if today is before it.
     public func openingDay(_ field: Field, today: String) -> String {
-        let first: String
-        switch field {
-        case .birthDate: first = Self.firstBirthDate
-        case .goalDay: first = firstGoalDay
-        default: first = Self.firstDay
-        }
+        let first = field == .goalDay ? firstGoalDay : Self.firstDay
         return WeighInRow.isAfter(first, today) ? first : today
     }
 
-    /// What opening a date field's picker does to the field. A calendar always has a day chosen, and a
+    /// What opening a date field's calendar does to the field. A calendar always has a day chosen, and a
     /// tap on the chosen day changes nothing, so an empty goal day or start takes the day its calendar
-    /// opens on (`openingDay`): closing it then has picked that day. The birth date's wheels change the
-    /// field only when one is turned, so an empty birth date stays empty until then: closed untouched, it
-    /// is still empty, and Save opens the wheels again rather than send today, which the server refuses.
+    /// opens on (`openingDay`): closing it then has picked that day.
     public mutating func opened(_ field: Field, today: String) {
         switch field {
         case .goalDay where goalDay.isEmpty: goalDay = openingDay(.goalDay, today: today)
@@ -326,12 +347,7 @@ public struct GoalForm: Equatable, Sendable {
 
     /// The day a date field's picker shows: the field's, or while it is empty the day it opens on.
     public func shownDay(_ field: Field, today: String) -> String {
-        let day: String
-        switch field {
-        case .birthDate: day = birthDate
-        case .goalDay: day = goalDay
-        default: day = startDay
-        }
+        let day = field == .goalDay ? goalDay : startDay
         return day.isEmpty ? openingDay(field, today: today) : day
     }
 }

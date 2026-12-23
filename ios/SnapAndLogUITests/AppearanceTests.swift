@@ -22,7 +22,7 @@ final class AppearanceTests: ScreenshotTestCase {
 
         app.tabBars.buttons["Settings"].tap()
         reach(app.buttons["appearance-light"], app)
-        snap("settings-appearance-dark")
+        snap("settings-appearance-dark", after: 1)
         XCTAssertTrue(app.staticTexts["Appearance"].exists)
         XCTAssertTrue(app.staticTexts["Your choice is kept on this device only."].exists)
         XCTAssertEqual(app.buttons["appearance-dark"].label, "Dark")
@@ -32,8 +32,7 @@ final class AppearanceTests: ScreenshotTestCase {
 
         app.buttons["appearance-light"].tap()
         XCTAssertTrue(waitFor { self.pageIs(.light) }, "Settings did not turn light")
-        pause(1) // the tab bar fades to its light look
-        snap("settings-appearance-light")
+        snap("settings-appearance-light", after: 1)
         XCTAssertTrue(app.buttons["appearance-light"].isSelected)
         XCTAssertFalse(app.buttons["appearance-dark"].isSelected)
 
@@ -75,20 +74,17 @@ final class AppearanceTests: ScreenshotTestCase {
         let note = app.staticTexts["Your choice is kept on this device only."]
         reach(note, app)
         reach(choices[1], app)
-        snap("settings-appearance-light-largest")
+        snap("settings-appearance-light-largest", after: 1)
         XCTAssertTrue(pageIs(.light), "Settings is not light")
 
-        let size = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
-        let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: size)
-        let bold = UIFont.systemFont(ofSize: font.pointSize, weight: .semibold)
-        let screen = app.windows.firstMatch.frame
+        let size = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
         for choice in choices {
-            let words = (choice.label as NSString).size(withAttributes: [.font: bold])
-            XCTAssertGreaterThanOrEqual(choice.frame.width, words.width, "\(choice.label) does not fit its button")
-            XCTAssertGreaterThan(choice.frame.height, font.lineHeight * 0.9, "\(choice.label) is not at the largest size")
-            XCTAssertLessThan(choice.frame.height, font.lineHeight * 1.5, "\(choice.label) is broken over two lines")
-            XCTAssertTrue(screen.minX <= choice.frame.minX && choice.frame.maxX <= screen.maxX, "\(choice.label) runs off the screen")
+            // 6 points on each side of the word (`AppearanceCard`); the one chosen is bold.
+            checkWordsAreWhole(choice, at: size, padding: 12, app)
+            let line = wordsHeight(choice.label, at: size, width: choice.frame.width).line
+            XCTAssertLessThan(choice.frame.height, line * 1.5, "\(choice.label) is broken over two lines")
         }
+        checkWordsAreWhole(note, style: .callout, at: size, app)
         XCTAssertLessThanOrEqual(choices[0].frame.maxX, choices[1].frame.minX)
     }
 

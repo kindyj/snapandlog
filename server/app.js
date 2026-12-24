@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { registerAccountDeletion, registerAccountName, registerAccountSignedIn, registerAccountSignedOut } from "./account-routes.js";
 import { registerAi } from "./ai-routes.js";
-import { AnalyzeError, PRICE_CEILING, costAtMostUsd, costUsd } from "./analyze.js";
+import { AnalyzeError, DEFAULT_MODEL, PRICE_CEILING, costAtMostUsd, costUsd } from "./analyze.js";
 import {
   DISK_FULL, HttpError, Name, WRITE_FAILED, WRITE_FAILED_CODES, accountName, appVersion,
   cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, passwordTooLong, signupTag, strictContext, textSent, versionBefore,
@@ -278,7 +278,7 @@ export function createApp({
   openSignup = false,
   // The model `analyze` asks, and the other models an admin's meal is estimated on beside
   // it: [{ model, analyze }]. With none, nobody gets a comparison.
-  aiModel = "claude-opus-5-5", compareAnalyzers = [],
+  aiModel = DEFAULT_MODEL, compareAnalyzers = [],
   // What an admin should be told about the database backups, or null while they are healthy.
   backupWarning = () => null,
   // What stores the record of each account deleted beside the backups (makeDeletionRecords in

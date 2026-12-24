@@ -31,7 +31,7 @@ const byId = (tree, id) => findAll(tree, (n) => n.attrs.id === id)[0] ?? null;
 function page(state) {
   const sent = [];
   const make = new Function(
-    "state", "h", "api", "run", "render", "loadDay", "beginAccount", "heldAdTag", "forgetAdTag", "viewForgot", "googleButton", "startCheck",
+    "state", "h", "api", "run", "render", "loadDay", "loadWeights", "beginAccount", "heldAdTag", "forgetAdTag", "viewForgot", "googleButton", "startCheck",
     `${cut("function viewAuth() {", "\n/** Google's own mark")}\n${cut("const noEmailWarning = ", "\n/** Said where the AI would be")}\n` +
       `${cut("function viewSignup() {", "\n}\n")}\n}\nreturn { viewAuth, viewSignup, viewConsent };`,
   );
@@ -39,7 +39,7 @@ function page(state) {
     sent.push({ method, url, body });
     return { user: { id: 1, name: "Ann" } };
   };
-  const fns = make(state, el, api, (text, fn) => fn(), () => {}, async () => {}, (user) => (state.user = user), () => null, () => {}, () => null, (tag, text) => el(tag, {}, text), Promise.resolve());
+  const fns = make(state, el, api, (text, fn) => fn(), () => {}, async () => {}, async () => {}, (user) => (state.user = user), () => null, () => {}, () => null, (tag, text) => el(tag, {}, text), Promise.resolve());
   return { ...fns, sent };
 }
 const signedOut = (signup, more = {}) => ({

@@ -13,7 +13,8 @@
 // tick" in server/app.js), with its timer, app.locals.stopMail and mailFlush; the asks for email and
 // their counts, which sign-up uses, and two of which account deletion clears of the account's entries;
 // the reading of a link's token
-// (findMailToken), beside the making of one, which the tick does; the sign-in throttle;
+// (findMailToken), beside the making of one, which the tick does; the sign-in throttle and
+// the count of a visitor's password hashes (checkHashTurn, countHash), which sign-in uses too;
 // confirmWithPassword, which changing the account's name uses too; and TAKEN_ADDRESS, which the error
 // handler uses too. The routes take what they use of these through ctx. server/mail.js is still the
 // only file that talks to Resend, and nothing here calls it. Nothing at module level here keeps
@@ -21,7 +22,7 @@
 // is made in registerEmailSignedOut, once per app.
 import { z } from "zod";
 import { Credentials, HttpError, cleanName, emailAddress, parse } from "./app-helpers.js";
-import { checkHashRoom, endAllSessions, hashPassword, userById } from "./auth.js";
+import { endAllSessions, hashPassword, userById } from "./auth.js";
 import { clientAddress, createThrottle } from "./throttle.js";
 
 const DEAD_LINK = "This link has run out or has been used already. Ask for a new one.";
@@ -31,8 +32,8 @@ const DEAD_LINK = "This link has run out or has been used already. Ask for a new
  * built in server/app.js.
  */
 export function registerEmailSignedOut(app, {
-  DAY_MS, TAKEN_ADDRESS, askMail, checkMailAsk, checkThrottle, db, findMailToken, jsonOnly, now, recent, resetsUsedByAccount, secureCookies,
-  signOutBrowser, throttle, tinyBody, transaction, twoAtATime,
+  DAY_MS, TAKEN_ADDRESS, askMail, checkHashTurn, checkMailAsk, checkThrottle, countHash, db, findMailToken, jsonOnly, now, recent,
+  resetsUsedByAccount, secureCookies, signOutBrowser, throttle, tinyBody, transaction, twoAtATime,
 }) {
   // ---------- email links, before the sign-in check (issue #5) ----------
   //
@@ -66,7 +67,8 @@ export function registerEmailSignedOut(app, {
   }
 
   // A new password from a reset link: { token, password }. It hashes a password, so it waits in
-  // the hash queue and is held to two at once per visitor, like sign-in.
+  // the hash queue and is held to two at once per visitor, and counted among the visitor's hashes, like
+  // sign-in. Refused for either, the link is not used up.
   app.post("/api/password/reset", jsonOnly, tinyBody, twoAtATime(async (req, res) => {
     const visitor = checkThrottle(req);
     const { password } = parse(z.object({ password: Credentials.shape.password }), req.body);
@@ -76,7 +78,8 @@ export function registerEmailSignedOut(app, {
       throttle.addressFailed(visitor);
       throw new HttpError(400, DEAD_LINK);
     }
-    checkHashRoom();
+    checkHashTurn(req);
+    countHash(req);
     const passHash = await hashPassword(password);
     // Nothing is awaited from here. The token is looked up again, since another request may have
     // used it during the hash, and is used up in the same transaction as the change: the account's

@@ -6,15 +6,15 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { registerAccountDeletion, registerAccountName, registerAccountSignedIn, registerAccountSignedOut } from "./account-routes.js";
 import { registerAi } from "./ai-routes.js";
-import { AnalyzeError, PRICE_CEILING, costAtMostUsd, costUsd } from "./analyze.js";
+import { AnalyzeError, DEFAULT_MODEL, PRICE_CEILING, costAtMostUsd, costUsd } from "./analyze.js";
 import {
   DISK_FULL, HttpError, Name, WRITE_FAILED, WRITE_FAILED_CODES, accountName, appVersion,
-  cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, passwordTooLong, signupTag, strictContext, versionBefore,
+  cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, passwordTooLong, signupTag, strictContext, textSent, versionBefore,
 } from "./app-helpers.js";
 import { AppleError, makeAppleNonces, nonceClaim } from "./apple.js";
 import {
-  APP_VERSION_HEADER, Busy, carriesSession, checkHashRoom, clearSessionCookie, currentUser, endSession, fromApp,
-  readCookie, safeEqual, setCookie, sha, startSession, userById, verifyPassword,
+  APP_VERSION_HEADER, Busy, carriesSession, checkHashRoom, clearSeenCookie, clearSessionCookie, currentUser, endSession, fromApp, hadSession,
+  readCookie, safeEqual, setCookie, setSeenCookie, sha, startSession, userById, verifyPassword,
 } from "./auth.js";
 import { registerBarcodes } from "./barcode-routes.js";
 import { deleteAccountRows, photoTag } from "./db.js";
@@ -31,12 +31,12 @@ import { makePhotoClearer } from "./photo-clear.js";
 import { makePhotoMover } from "./photo-move.js";
 import { makePhotoCleaner } from "./photos.js";
 import { registerPlanWeight } from "./plan-weight-routes.js";
-import { validProteinGoal } from "./plan.js";
+import { paceAboveAdvised, validProteinGoal } from "./plan.js";
 import {
   registerAppleSignedIn, registerAppleSignedOut, registerGoogleAppSignedIn, registerGoogleAppSignedOut, registerGoogleUnlink, registerGoogleWebsite,
 } from "./provider-routes.js";
 
-import { bareAddress, clientAddress, createThrottle } from "./throttle.js";
+import { bareAddress, clientAddress, createHashCount, createThrottle } from "./throttle.js";
 
 // Moved to app-helpers.js, and still exported from here: the tests import some of them from this file.
 export { accountName, cleanDateName, cleanName, emailAddress, madeUpName, nameLeftEmpty, nameShows, signupTag };
@@ -163,12 +163,23 @@ export const LIMITS = {
   feedbackChars: 2000,
   feedbackPer24h: 5,
   feedback: 50,
+  // Reports of the numbers another person read from a label: how many one person may make in 24
+  // hours, and how many of theirs may be waiting for an admin in all.
+  labelReportsPer24h: 20,
+  labelReports: 200,
+  reportedLabelsShown: 100, // the most reported labels the admin screen lists at once (it says how many there are)
   // Photo ZIPs a person may start in one UTC day (issue #287); the data export is not counted.
   photoDownloadsPerDay: 3,
   // Tries at a new account name one account may make in one UTC day (#336; the manager's figure, Josh
   // may overturn): free or taken, each counted, so an account cannot test which names have accounts
   // faster than sign-up lets one visitor. A name the rules refuse, or a wrong password, is not counted.
   renamesPerDay: 3,
+  // Password hashes started in 15 minutes, whatever came of them (checkHashTurn): sign-ins, sign-ups,
+  // password resets and the password checks of a signed-in account. Not counted: the second hash of a
+  // sign-in that makes an old hash again. Why each figure: "Passwords and hashing" in
+  // docs/accounts-and-sign-in.md.
+  hashVisitorPer15Min: 15, // for one visitor (the throttle's key)
+  hashNetworkPer15Min: 60, // for one IPv6 /48, however many /64s they come from
   exportStallMs: 60_000, // a download whose client takes nothing for this long is cut off
   // Asking the outside food databases about a barcode (issue #35). Open Food Facts allows
   // 15 product reads a minute per IP address, and the server may be one address to it (not
@@ -273,7 +284,7 @@ export function createApp({
   openSignup = false,
   // The model `analyze` asks, and the other models an admin's meal is estimated on beside
   // it: [{ model, analyze }]. With none, nobody gets a comparison.
-  aiModel = "claude-opus-5-5", compareAnalyzers = [],
+  aiModel = DEFAULT_MODEL, compareAnalyzers = [],
   // What an admin should be told about the database backups, or null while they are healthy.
   backupWarning = () => null,
   // What stores the record of each account deleted beside the backups (makeDeletionRecords in
@@ -290,6 +301,9 @@ export function createApp({
   // Sign in with Apple, for the iPhone app only (issue #51): what checks Apple's identity tokens
   // (see apple.js), or null for none, when its routes do not exist.
   apple = null,
+  // Gets and revokes Apple's refresh tokens (makeAppleTokens in apple.js), or null when the host has
+  // set no Sign in with Apple key: then none is asked for or kept, and Apple is told nothing.
+  appleTokens = null,
   // Sign in with Google in the iPhone app (issue #351): what checks the ID tokens the app gets from
   // Google for its iOS client (makeGoogleApp in google.js), or null for none, when its routes do not
   // exist. Apart from `google`, the website's, which may be on or off beside it.
@@ -381,7 +395,9 @@ export function createApp({
   // sign-in check (below). There is no reader for every request.
   const smallBody = express.json({ limit: "16kb" });
   // The routes that open an emailed link, or ask for one, take an address, a token or a new
-  // password: a 200-character password written all in \uXXXX escapes is 1,200 bytes.
+  // password. A browser's JSON.stringify writes a 200-character password in 1,200 bytes at most. A
+  // client that writes every character as \uXXXX sends 12 bytes for one outside the basic plane, so
+  // 200 emoji written that way make a body over the limit, answered 413.
   const tinyBody = express.json({ limit: "2kb" });
   const photoRoutes = ["/api/analyze", "/api/foods/label"];
   const photoBody = express.json({ limit: "8mb" }); // one photo of up to 5 MiB of base64, or two
@@ -481,9 +497,10 @@ export function createApp({
   // the first layer through that reader, and in the last two layers, the order is pinned exactly, so
   // each place there keeps a register call of its own.
   const ctx = strictContext({
-    aiCall, aiModel, allWeights, analyze, appOnly, apple, appleIdentity, askMail, backupWarning, budgetWarning, checkInviteCode, checkMailAsk,
-    checkNameFree, checkPassword, checkSignupBoxes, checkSignupRoom, checkThrottle, clearBrowserCache, clearSignupCookie, compareAnalyzers,
-    confirmWithPassword, countSignup, csp, current, db, deleteAccount, ended, extraAiCall, findMailToken, findPending, finish, finishSignup,
+    aiCall, aiModel, allWeights, analyze, appOnly, apple, appleIdentity, appleRefreshToken, askMail, backupWarning, budgetWarning, checkInviteCode, checkMailAsk,
+    checkHashTurn, checkNameFree, checkPassword, checkSignupBoxes, checkSignupRoom, checkThrottle, clearBrowserCache, clearSignupCookie,
+    compareAnalyzers, confirmWithPassword, countHash, countSignup, csp, current, db, deleteAccount, ended, extraAiCall, findMailToken,
+    findPending, finish, finishSignup,
     freeSpend, frontEndFromDisk, fromThisSite, giveBack, giveSeat, google, googleApp, googleAppIdentity, googleAppOnly, guessServing, heldSeat,
     jsonOnly, limits, lookupBarcode, lookupFood, mailAskRefusal, makeAccount, markSaved, now, photoCleaner, photoStore, publicRoot, publicUrl,
     readLabel, recordUsage, refuseDomainWithoutMail, refuseWhenFull, runAiCall, saveUser, seatTick, secureCookies, signOutBrowser, smallBody,
@@ -542,7 +559,7 @@ export function createApp({
   // Sign-ins and sign-ups under way, by visitor (the key the throttle counts by). Each waits
   // in the one hash queue in auth.js, 9 places shared by everybody, and one that works does
   // not stay counted against the throttle. Without this, one visitor with the invite code or
-  // a few accounts could keep every place taken while everyone else is told the server is
+  // a few accounts could take every place while everyone else is told the server is
   // busy. A visitor may have two under way, each holding its place until it ends, the rehash
   // of an old password included. The second half of a Google sign-up hashes nothing.
   const UNDER_WAY_MAX = 2;
@@ -564,6 +581,27 @@ export function createApp({
         else underWay.delete(key);
       }
     };
+  }
+
+  // Password hashes counted lately, by visitor (see throttle.js), so one visitor has only a share of
+  // the hash queue's time.
+  const hashCount = createHashCount({ perVisitor: limits.hashVisitorPer15Min, perNetwork: limits.hashNetworkPer15Min, now });
+  /**
+   * Refuses a request that may not start a password hash now: with a 429 when its visitor has had
+   * as many counted as they may for the 15 minutes, or as busy when the queue is full. Neither is a
+   * failed try. A route calls this, then countHash, then starts the hash, with nothing awaited from the
+   * first to the last, so a burst cannot all pass before any is counted. The second hash of a sign-in
+   * that makes an old hash again calls neither.
+   */
+  function checkHashTurn(req) {
+    if (hashCount.full(clientAddress(req))) {
+      throw new HttpError(429, "Too many sign-ins or sign-ups from your network. Wait 15 minutes and try again.");
+    }
+    checkHashRoom();
+  }
+  /** Counts a password hash this request is about to start. */
+  function countHash(req) {
+    hashCount.add(clientAddress(req));
   }
 
   /**
@@ -596,6 +634,7 @@ export function createApp({
     height_in: u.height_in ?? null,
     activity: u.activity ?? null,
     pace_pct: u.pace_pct ?? null,
+    pace_faster_than_advised: paceAboveAdvised(u.pace_pct ?? null), // above 1% a week: the screens say so (docs/plan-and-weight.md)
     goal_weight_lb: u.goal_weight_lb ?? null,
     protein_goal_g: validProteinGoal(u.protein_goal_g), // the person own number only (null if not valid); the default is worked out
     goal_day: u.goal_day ?? null,
@@ -648,7 +687,7 @@ export function createApp({
   function checkInviteCode(req, address) {
     if (openSignup) return;
     if (!familyCode) throw new HttpError(403, "Sign-up is closed: the server has no invite code set.");
-    if (!safeEqual(req.body?.familyCode ?? "", familyCode)) {
+    if (!safeEqual(textSent(req.body?.familyCode), familyCode)) {
       throttle.addressFailed(address);
       throw new HttpError(403, "That invite code is not right.");
     }
@@ -1133,13 +1172,15 @@ export function createApp({
       res.set("Retry-After", String(wait));
       throw new HttpError(429, `Too many wrong tries for that name. Wait ${wait} second${wait === 1 ? "" : "s"} and try again.`);
     }
-    // Refused while too many hashes are queued, before it is counted: it tests no password.
-    checkHashRoom();
+    // Refused when the visitor may start no more hashes for now, or while too many are queued,
+    // before it is counted: it tests no password.
+    checkHashTurn(req);
     // Counted as a failure before the hash and taken back if the password is right. The hash
     // is awaited, so counting after it would let a burst sent at once all pass the checks
     // above before any of them was counted.
     throttle.addressFailed(address);
     throttle.nameFailed(name);
+    countHash(req);
     // A name with no account, or with only Google, is checked against a dummy hash, so it
     // takes as long to refuse as a wrong password.
     if (!(await verifyPassword(password, stored))) throw wrong;
@@ -1182,10 +1223,18 @@ export function createApp({
   /**
    * Deletes the account and everything in it (deleteAccountRows in db.js), and logs it by id
    * and time alone. After a backup is put back, the deletion is repeated from the record stored
-   * beside the backups (issue #258), or from that log line, which is kept 3 days.
+   * beside the backups (issue #258), or from that log line, which is kept 3 days. `appleCode` is
+   * the authorization code of the Apple sign-in that confirmed it, when there was one.
+   *
+   * Returns what the page or the app is answered: { ok: true }, with apple_by_hand: true when the
+   * account had an Apple account linked and there is nothing to tell Apple with, so the person is
+   * told how to take the app off their Apple Account themselves (Apple's TN3194).
    */
-  function deleteAccount(userId) {
-    if (!deleteAccountRows(db, userId)) return; // deleted already
+  function deleteAccount(userId, appleCode) {
+    // Read before the rows go. Apple is told after, so nothing Apple does can hold up the deletion.
+    const appleLink = db.prepare("SELECT subject, refresh_token FROM identities WHERE user_id = ? AND provider = 'apple'").get(userId);
+    if (!deleteAccountRows(db, userId)) return { ok: true }; // deleted already
+    if (appleLink && appleTokens) revokeAtApple(userId, appleLink, appleCode); // not awaited; it never rejects
     // Its photos in Blob Storage were queued in the same transaction (photo_blobs_gone); they go
     // now, a run at a time (issue #138).
     photoCleaner?.kick();
@@ -1195,6 +1244,46 @@ export function createApp({
     // So was its record (users_deleted), which is stored beside the backups now. A failure leaves
     // it queued, and never undoes the deletion.
     deletionRecords?.kick();
+    const byHand = appleLink && !(appleTokens && (appleLink.refresh_token || isAppleCode(appleCode)));
+    return byHand ? { ok: true, apple_by_hand: true } : { ok: true };
+  }
+
+  const isAppleCode = (code) => typeof code === "string" && code !== "";
+
+  /**
+   * The refresh token Apple gives for a sign-in's authorization code, or null: when the host has set
+   * no key, when the app sent no code (one from before 2026-12-23), or when Apple gave none, which is
+   * logged and stops nothing.
+   */
+  async function appleRefreshToken(code, subject) {
+    if (!appleTokens || !isAppleCode(code)) return null;
+    try {
+      return await appleTokens.exchange(code, subject);
+    } catch (err) {
+      console.error(`No refresh token from Apple: ${err.message}`);
+      return null;
+    }
+  }
+
+  /**
+   * Tells Apple that a deleted account no longer uses Sign in with Apple, by revoking its token
+   * (kindyj/snapandlog#93). The sign-in that confirmed the deletion is the person's latest
+   * authorization, so its code is tried first, and the token kept from an earlier sign-in serves
+   * when it gives none. Tried once: a second try later would mean keeping the token of an account
+   * that is gone.
+   */
+  async function revokeAtApple(userId, { subject, refresh_token: kept }, code) {
+    const token = (await appleRefreshToken(code, subject)) ?? kept;
+    if (!token) {
+      console.error(`Apple was not told that account id ${userId} was deleted: no refresh token was kept for it.`);
+      return;
+    }
+    try {
+      await appleTokens.revoke(token);
+      console.log(`Apple was told that account id ${userId} was deleted.`);
+    } catch (err) {
+      console.error(`Apple was not told that account id ${userId} was deleted: ${err.message}`);
+    }
   }
   const ADMIN_STAYS = "An admin account cannot be deleted here. The host has to take it off ADMIN_USER_IDS first.";
 
@@ -1292,8 +1381,8 @@ export function createApp({
     // Nothing is awaited in this function, so no other request runs between the check and the insert.
     const made = makeName ? madeUpName((n) => Boolean(db.prepare("SELECT 1 FROM users WHERE name = ?").get(n)), randomInt) : name;
     const id = makeAccount(made, "", signupTag(req.body?.tag), consentVersion, (newId) => {
-      db.prepare("INSERT INTO identities (provider, subject, user_id, email) VALUES (?, ?, ?, ?)").run(
-        pending.provider, pending.subject, newId, pending.email,
+      db.prepare("INSERT INTO identities (provider, subject, user_id, email, refresh_token) VALUES (?, ?, ?, ?, ?)").run(
+        pending.provider, pending.subject, newId, pending.email, pending.refresh_token,
       );
       db.prepare("DELETE FROM pending_signups WHERE provider = ? AND subject = ?").run(pending.provider, pending.subject);
     });
@@ -1422,18 +1511,26 @@ export function createApp({
     req.user = currentUser(db, req, secureCookies);
     if (!req.user) {
       // A browser holding a session cookie that names no live session (signed out everywhere
-      // from another device, account deleted, evicted) empties its cache and drops the dead
-      // cookie, so the next request carries none and gets neither (#239). A visitor with no
-      // cookie is told nothing: a cross-site request cannot make a browser send one. A sign-in
-      // that simply ran out is not covered: its cookie has the session's own Max-Age, so the
-      // browser has stopped sending it (#241). The app (#281) gets the 401 alone: it holds no
-      // cookie the server reads, and no browser cache.
+      // from another device, account deleted, evicted), or the marker that it has been signed in
+      // after its cookie ran out with the session (#241), empties its cache and drops the dead
+      // cookies, so the next request carries neither and gets neither (#239). A visitor with
+      // neither is told nothing: a cross-site request cannot make a browser send one. The app
+      // (#281) gets the 401 alone: it holds no cookie the server reads, and no browser cache.
       if (carriesSession(req, secureCookies)) {
         clearBrowserCache(res);
         clearSessionCookie(res, secureCookies);
+      } else if (hadSession(req, secureCookies)) {
+        // Only the marker came: only it is cleared, so a late answer cannot delete the session
+        // cookie of a sign-in made since.
+        clearBrowserCache(res);
+        clearSeenCookie(res, secureCookies);
       }
       throw new HttpError(401, "Please sign in.");
     }
+    // A browser signed in before the marker existed has none: it is given one on its next
+    // signed-in call that carried none, so its sign-in running out is noticed too (calls already under
+    // way together can each be given it). Not the app (no cookie).
+    if (!fromApp(req) && !hadSession(req, secureCookies)) setSeenCookie(res, secureCookies);
     next();
   });
   // A full database takes no new meal (issue #93): refused here before its body is read, and
@@ -1468,7 +1565,7 @@ export function createApp({
 
   /** Checks the password sent with an address change, counted like a wrong sign-in. */
   async function confirmWithPassword(req, res, stored) {
-    const password = String(req.body?.password ?? "");
+    const password = textSent(req.body?.password);
     const wrong = new HttpError(401, "Wrong password.", { wrong_password: true });
     if (passwordTooLong(password)) throw wrong; // no account has one longer
     await checkPassword(req, res, req.user.name, password, stored.pass_hash, wrong);

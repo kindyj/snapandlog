@@ -78,7 +78,7 @@ function find(node, test) {
  * (viewAuth), the Google sign-up's second half (viewSignup) and the start-up code (`start`, run
  * when called), with a fetch the test answers by hand. Lou is signed in, unless `user` says otherwise.
  */
-function page({ user = { id: 1, name: "Lou" } } = {}) {
+function page({ user = { id: 1, name: "Lou" }, search = "" } = {}) {
   const state = {
     user, view: "weight", day: "2026-12-06", road: { avg_lb: 229.5 }, weights: [{ day: "2026-12-05", weight_lb: 229.5 }],
     specialDates: [{ id: 1, name: "Wedding" }], error: "", busy: "", config: { google: false }, authMode: "login",
@@ -102,7 +102,7 @@ function page({ user = { id: 1, name: "Lou" } } = {}) {
   const none = () => null;
   const fns = make(
     state, fetch, () => {}, { seen() {} }, () => "2026-12-06", () => ({ passedOpen: false }), el, () => {},
-    { search: "", pathname: "/" }, { replaceState() {} }, () => false, () => {}, () => "", () => {},
+    { search, pathname: "/" }, { replaceState() {} }, () => false, () => {}, () => "", () => {},
     none, none, none, none, none,
   );
   return { state, asked, ...fns };
@@ -382,6 +382,55 @@ for (const [held, lands] of [
   });
 }
 
+/**
+ * A reset link opened in a browser that holds Lou's session, and "Save new password" answered while
+ * the start-up's /api/me, sent with that session, is still out. No account is on the page.
+ */
+async function resetWithMeOut() {
+  const { p, over } = await startWithMeOut();
+  const m = { kind: "reset", token: TOKEN, about: { name: "Nia" }, password: "a new password" };
+  p.state.mailLink = m;
+  find(p.viewMailLink(), (n) => n.tag === "form").attrs.onsubmit({ preventDefault() {} });
+  await settled();
+  const reset = p.asked.at(-1);
+  assert.equal(reset.url, "/api/password/reset");
+  reset.answer(200, { name: "Nia" });
+  await settled();
+  assert.equal(p.state.mailLink, null, "the sign-in screen is up");
+  return { p, over };
+}
+
+test("the start-up's account, answered after a password reset signed the browser out, is not put back on the page", async () => {
+  const { p, over } = await resetWithMeOut();
+  const sent = p.asked.length;
+  p.asked[1].answer(200, { user: LOU }); // answered by the server before the reset, landing after it
+  await settled();
+  assert.equal(p.state.user, null, "nobody is signed in");
+  assert.equal(p.asked.length, sent, "and nothing of Lou's is asked for");
+  assert.match(p.state.goodbye, /^Your password is changed/);
+  assert.equal(p.state.error, "");
+  await over;
+});
+
+test("the first sign-in after a password reset is kept, pressed while the start-up check is still out", async () => {
+  const { p, over } = await resetWithMeOut();
+  pressSignInNia(p);
+  await settled();
+  p.asked[1].answer(200, { user: LOU });
+  await settled();
+  // The browser holds no session now, so anything asked for Lou before the sign-in is refused.
+  p.asked.find((a) => a.url === "/api/days/2026-12-06")?.answer(401, { error: "Please sign in." });
+  await settled();
+  p.asked.findLast((a) => a.url === "/api/login").answer(200, { user: NIA });
+  await settled();
+  assert.equal(p.state.user, NIA, "Nia is signed in at the first press");
+  p.asked.at(-1).answer(200, NIA_DAY);
+  await settled();
+  assert.equal(p.state.dayData, NIA_DAY);
+  assert.equal(p.state.error, "");
+  await over;
+});
+
 test("the start-up's config is kept when the generation moves while it is out: it holds nothing of an account", async () => {
   const p = page(); // Lou is held, so forgetting him moves the generation
   p.start();
@@ -391,6 +440,34 @@ test("the start-up's config is kept when the generation moves while it is out: i
   p.asked[0].answer(200, { google: true, mail: true });
   await settled();
   assert.deepEqual(p.state.config, { google: true, mail: true });
+});
+
+test("back from deleting with Google, the sign-in screen says so, and how to take the app off an Apple Account when Apple was not told", async () => {
+  for (const [word, says] of [
+    ["deleted", /^Your account was deleted, with everything in it\.$/],
+    ["deletedapple", /^Your account was deleted, with everything in it\. To take Snap and Log off your Apple Account too, .* then Delete\.$/],
+  ]) {
+    const p = page({ user: null, search: `?auth=${word}` });
+    p.start();
+    await settle();
+    p.asked[0].answer(200, { google: true });
+    await settled();
+    p.asked[1].answer(401, { error: "Please sign in." });
+    await settled();
+    assert.match(p.state.goodbye, says);
+    assert.equal(p.state.error, "");
+
+    // The same address opened by someone signed in deleted nothing, and says nothing.
+    const q = page({ user: null, search: `?auth=${word}` });
+    q.start();
+    await settle();
+    q.asked[0].answer(200, { google: true });
+    await settled();
+    q.asked[1].answer(200, { user: LOU });
+    await settled();
+    assert.equal(q.state.goodbye, undefined);
+    assert.equal(q.state.notice ?? null, null);
+  }
 });
 
 for (const [path, url, submit] of [

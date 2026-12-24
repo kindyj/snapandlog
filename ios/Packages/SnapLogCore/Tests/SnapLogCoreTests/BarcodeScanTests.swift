@@ -262,6 +262,35 @@ private func asWatchSaysIt(_ line: String) throws -> String {
     }
 }
 
+@Test func onlyAnotherPersonsLabelCanBeReported() throws {
+    guard case .product(let p) = try answer(ServerAnswers.barcodeOthersLabelReported) else {
+        Issue.record("not a product")
+        return
+    }
+    #expect(p.labelID == 7)
+    #expect(p.reported)
+    let report = try #require(LabelReport(p))
+    #expect(report.path == "/api/foods/barcode/5901234123457/report")
+    #expect(String(decoding: try JSONEncoder().encode(report), as: UTF8.self) == #"{"label_id":7}"#)
+    let again = try JSONDecoder().decode(Product.self, from: JSONEncoder().encode(p))
+    #expect(again == p)
+
+    // A server from before the report sends no `label_id`, so nothing is offered; nor on any other product.
+    for body in [ServerAnswers.barcodeOthersLabel, ServerAnswers.barcodeMine, ServerAnswers.barcodeProductTyped] {
+        guard case .product(let other) = try answer(body) else {
+            Issue.record("not a product")
+            continue
+        }
+        #expect(LabelReport(other) == nil)
+        #expect(!other.reported)
+    }
+
+    // "Use up what's left" keeps the product, so the report is offered there too.
+    var draft = UseUpDraft(calories: 500, slot: nil)
+    draft.show(p)
+    #expect(draft.found?.product == p)
+}
+
 @Test func theQuestionSaysWhatThePagesSays() throws {
     guard case .question(let p, _) = try answer(ServerAnswers.barcodeQuestion) else {
         Issue.record("not a question")

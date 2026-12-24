@@ -99,8 +99,14 @@ jobs:
           scheme=$(read_key CFBundleURLTypes:0:CFBundleURLSchemes:0)
           want_scheme=$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" ios/SnapAndLog-Info.plist 2>/dev/null || true)
           ats=$(read_key NSAppTransportSecurity)
+          display_name=$(read_key CFBundleDisplayName)
+          camera=$(read_key NSCameraUsageDescription)
           echo "$bundle_id $version ($build), ITSAppUsesNonExemptEncryption=$encryption, icon=$icon, URL scheme=$scheme"
+          echo "display name=$display_name"
+          echo "camera string=$camera"
           ok=true
+          [ -n "$display_name" ] || { echo "::error::CFBundleDisplayName is missing or empty."; ok=false; }
+          [ -n "$camera" ] || { echo "::error::NSCameraUsageDescription is missing or empty."; ok=false; }
           [ -n "$want_scheme" ] && [ "$scheme" = "$want_scheme" ] || { echo "::error::The URL scheme is '$scheme', not '$want_scheme'."; ok=false; }
           [ -z "$ats" ] || { echo "::error::The Release build has an NSAppTransportSecurity entry."; ok=false; }
           [ "$bundle_id" = com.snapandlog.app ] || { echo "::error::The bundle ID is '$bundle_id', not com.snapandlog.app."; ok=false; }
@@ -112,7 +118,9 @@ jobs:
           orientations=$(read_key UISupportedInterfaceOrientations~iphone | tr -d '[:space:]')
           [ -n "$orientations" ] || orientations=$(read_key UISupportedInterfaceOrientations | tr -d '[:space:]')
           [ "$orientations" = "Array{UIInterfaceOrientationPortrait}" ] || { echo "::error::The orientations are '$orientations', not portrait only."; ok=false; }
-          # The launch screen's dark colour, with the script ios.yml runs on the Debug build.
+          # The launch screen's dark colour, named and held in Assets.car, with the script ios.yml
+          # runs on the Debug build. A missing UILaunchScreen entry, with which iOS would run the app
+          # letterboxed, fails this too.
           bash ios/check-launch-screen.sh "${app[0]}" || ok=false
           # The privacy manifest, at the root of the bundle (docs/ios.md, "The privacy manifest").
           plutil -lint "${app[0]}/PrivacyInfo.xcprivacy" || { echo "::error::PrivacyInfo.xcprivacy is missing from the archived app or is not a property list."; ok=false; }

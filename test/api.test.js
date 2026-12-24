@@ -35,8 +35,9 @@ before(async () => {
   const app = createApp({
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode, readLabel: fakeLabelReader, guessServing: fakeServingGuesser,
     familyCode: "pancakes", dailyAiLimit: 2, signupsPerDay: 1000, signupsPerVisitor: 1000,
-    // Every test here is one visitor, so the limits on outside lookups (tested in outside-lookups.test.js) are lifted.
-    limits: { outsidePerMinute: 1e6, outsidePerDay: 1e6, outsideVisitorPerMinute: 1e6,outsideAllPerMinute: 1e6 },
+    // Every test here is one visitor, so the limits on outside lookups (tested in outside-lookups.test.js) and on
+    // password hashes (tested in auth.test.js) are lifted.
+    limits: { outsidePerMinute: 1e6, outsidePerDay: 1e6, outsideVisitorPerMinute: 1e6, outsideAllPerMinute: 1e6, hashVisitorPer15Min: 1e6 },
     backupWarning: () => backupWarning,
     // The models an admin's meal is also estimated on. The second one always fails.
     compareAnalyzers: [
@@ -70,7 +71,7 @@ function client(root) {
       headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { cookie } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const set = res.headers.get("set-cookie");
+    const set = res.headers.getSetCookie().find((c) => /^(__Host-)?sid=/.test(c)); // the marker has its own line; only the session cookie's is followed (#241)
     if (set) cookie = set.split(";")[0];
     const isJson = res.headers.get("content-type")?.includes("json");
     return { status: res.status, body: isJson ? await res.json() : await res.arrayBuffer() };
@@ -464,11 +465,11 @@ test("a photo, a description, or both become an estimate; the daily cap stops a 
   assert.equal((await hal("POST", "/api/analyze", { image: PHOTO })).status, 429);
   assert.equal((await rae("POST", "/api/analyze", { image: PHOTO })).status, 200, "the cap is per person");
 
-  // The fake AI reports 2000 input and 500 output tokens on Opus 5.5: $0.018 a call.
+  // The fake AI reports 2000 input and 500 output tokens on Sonnet 5.6: $0.009 a call.
   const halUse = (await hal("GET", "/api/usage")).body;
   assert.equal(halUse.estimates, 2, "refused and rejected requests are not counted");
-  assert.ok(Math.abs(halUse.cost_usd - 0.036) < 1e-9);
-  assert.equal(halUse.recent[0].model, "claude-opus-5-5");
+  assert.ok(Math.abs(halUse.cost_usd - 0.018) < 1e-9);
+  assert.equal(halUse.recent[0].model, "claude-sonnet-5-6");
   assert.equal((await rae("GET", "/api/usage")).body.estimates, 1, "usage is per person");
 });
 
@@ -923,7 +924,8 @@ test("shirt sizes are equal steps in weight up from XXS, dated by the goal line"
 });
 
 // 300 lb falling 1% a week is 300 * (1 - 0.01/7)^70 = 271.4 lb after 10 weeks, so asking for
-// 271.5 lb in 70 days should come back as a pace just under 1%, and asking sooner is too fast.
+// 271.5 lb in 70 days should come back as a pace just under 1%, and asking sooner is accepted
+// with a pace above 1%, which is flagged as faster than usually advised, not refused.
 test("a pace can be picked as a goal weight and the date to reach it by", async () => {
   const ann = client();
   await ann("POST", "/api/register", { name: "Ann", password: "longenough", familyCode: "pancakes", ...BOXES });
@@ -942,11 +944,13 @@ test("a pace can be picked as a goal weight and the date to reach it by", async 
   assert.equal((await ann("PUT", "/api/plan", byDate({ goal_weight_lb: 300 }))).status, 400, "nothing to lose");
 
   res = await ann("PUT", "/api/plan", byDate({ goal_weight_lb: 271.5, goal_day: "2026-10-01" }));
-  assert.equal(res.status, 400, "faster than 1% a week");
-  assert.match(res.body.error, /soonest date is 2026-11-10/);
+  assert.equal(res.status, 200, "faster than 1% a week is no longer refused");
+  assert.ok(res.body.user.pace_pct > 1, `pace ${res.body.user.pace_pct}`);
+  assert.equal(res.body.user.pace_faster_than_advised, true);
   res = await ann("PUT", "/api/plan", byDate({ goal_weight_lb: 271.5, goal_day: "2026-11-10" }));
-  assert.equal(res.status, 200, "the soonest date it offers is accepted");
+  assert.equal(res.status, 200);
   assert.ok(Math.abs(res.body.user.pace_pct - 1) < 0.01, `pace ${res.body.user.pace_pct}`);
+  assert.equal(res.body.user.pace_faster_than_advised, false, "just under 1% is not flagged");
 
   // 182 days to lose 20 of 300 lb.
   res = await ann("PUT", "/api/plan", byDate());
@@ -1177,7 +1181,7 @@ test("only an admin gets every model's estimate, and the host alone decides who 
   const first = await ann("POST", "/api/analyze", { image: PHOTO, note: "extra butter" });
   assert.equal(first.status, 200);
   const { id, results } = first.body.comparison;
-  assert.deepEqual(results.map((r) => r.model), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+  assert.deepEqual(results.map((r) => r.model), ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"]);
   assert.deepEqual(first.body.estimate, results[0].estimate, "the estimate is the usual model's");
   assert.equal(results[0].estimate.items[0].calories, 280);
   assert.equal(results[1].estimate.items[0].calories, 252, "each model's own numbers come back");
@@ -1191,18 +1195,18 @@ test("only an admin gets every model's estimate, and the host alone decides who 
   assert.equal((await ann("POST", "/api/analyze", { note: "toast" })).status, 429);
   const use = (await ann("GET", "/api/usage")).body;
   assert.equal(use.estimates, 4, "every call that worked is in the usage total");
-  assert.ok(Math.abs(use.cost_usd - 2 * (0.018 + 0.009)) < 1e-9);
+  assert.ok(Math.abs(use.cost_usd - 2 * (0.009 + 0.009)) < 1e-9);
 
   // Saving the meal ties it to the comparison, with the model the person started from.
   const comparison = () => db.prepare("SELECT user_id, has_photo, note, meal_id, picked_model FROM comparisons WHERE id = ?").get(id);
   assert.deepEqual({ ...comparison() }, { user_id: annId, has_photo: 1, note: "extra butter", meal_id: null, picked_model: null });
-  const theirs = await bo("POST", "/api/meals", meal({ comparison_id: id, picked_model: "claude-opus-5-5" }));
+  const theirs = await bo("POST", "/api/meals", meal({ comparison_id: id, picked_model: "claude-sonnet-5-6" }));
   assert.equal(theirs.status, 201);
   assert.equal(comparison().meal_id, null, "nobody else can attach a meal to it");
   const saved = await ann("POST", "/api/meals", meal({ comparison_id: id, picked_model: "claude-sonnet-5-5" }));
   assert.deepEqual([comparison().meal_id, comparison().picked_model], [saved.body.id, "claude-sonnet-5-5"]);
   const kept = db.prepare("SELECT model, estimate IS NOT NULL AS answered, error FROM comparison_results WHERE comparison_id = ? ORDER BY rowid").all(id);
-  assert.deepEqual(kept.map((r) => [r.model, r.answered]), [["claude-opus-5-5", 1], ["claude-sonnet-5-5", 1], ["claude-haiku-5-5", 0]]);
+  assert.deepEqual(kept.map((r) => [r.model, r.answered]), [["claude-sonnet-5-6", 1], ["claude-sonnet-5-5", 1], ["claude-haiku-5-5", 0]]);
 
   setAdmins(db, []);
   assert.equal((await ann("GET", "/api/me")).body.user.role, "user", "leaving an account off the list demotes it");
@@ -1489,6 +1493,7 @@ const OWNED_BY = {
   health_consents: "user_id = ?", // each consent to the collection of health data (issue #260)
   ai_calls: "user_id = ?",
   products: "user_id = ?",
+  label_reports: "user_id = ?", // the labels of other people they reported
   serving_guesses: "user_id = ?",
   comparisons: "user_id = ?",
   comparison_results: "comparison_id IN (SELECT id FROM comparisons WHERE user_id = ?)",
@@ -1562,7 +1567,7 @@ test("deleting an account with its password takes every row the person had, and 
   assert.equal((await dell("POST", "/api/foods/barcode/12345670/serving-guess")).body.product.serving_guess.serving_g, 35);
   assert.equal((await dell("POST", "/api/foods/lookup", { food: "peanut butter" })).status, 200);
   const items = [meal().items[0], { name: "Beans", portion: "1 cup", grams: 170, calories: 230, protein_g: 15, carbs_g: 40, fat_g: 1 }];
-  const saved = await dell("POST", "/api/meals", meal({ thumb: PHOTO, items, comparison_id: compared.id, picked_model: "claude-opus-5-5" }));
+  const saved = await dell("POST", "/api/meals", meal({ thumb: PHOTO, items, comparison_id: compared.id, picked_model: "claude-sonnet-5-6" }));
   assert.equal(saved.status, 201);
   const zip = await dell("GET", "/api/export/photos"); // counts one photo download (issue #287)
   assert.equal(zip.status, 200);
@@ -1590,6 +1595,11 @@ test("deleting an account with its password takes every row the person had, and 
   const phone = holding((await sessionFor("/api/login", "Dell")).cookie); // a second browser
   // Someone else reads Dell's label for a barcode no database knows.
   assert.equal((await rae("GET", `/api/foods/barcode/${OWN_LABEL}`)).body.product.name, "Dell's label");
+
+  // And Dell reports someone else's.
+  assert.equal((await rae("PUT", "/api/foods/barcode/5901234123464", ownNumbers({ name: "Rae's label" }))).status, 200);
+  const raes = (await dell("GET", "/api/foods/barcode/5901234123464")).body.product;
+  assert.equal((await dell("POST", "/api/foods/barcode/5901234123464/report", { label_id: raes.label_id })).status, 201);
 
   const mine = rowsBy(id, true);
   for (const [table, rows] of Object.entries(mine)) {
@@ -1923,7 +1933,7 @@ test("a failure to add to ai_spend is logged, and the call is still answered and
     assert.ok(res.body.estimate.items.length > 0);
     assert.deepEqual(
       { ...site.db.prepare("SELECT model, input_tokens, output_tokens FROM ai_calls WHERE user_id = ?").get(id) },
-      { model: "claude-opus-5-5", input_tokens: 2000, output_tokens: 500 },
+      { model: "claude-sonnet-5-6", input_tokens: 2000, output_tokens: 500 },
     );
     assert.equal(site.db.prepare("SELECT COUNT(*) AS n FROM ai_spend").get().n, 0);
     assert.ok(said.some((l) => /^ai_spend: could not record estimate photo=false .*the disk is full, say/.test(l)), said.join("\n"));
@@ -2123,7 +2133,7 @@ test("every column of users is exported, or left out on purpose", async () => {
 test("an account with nothing in it exports valid JSON and an empty ZIP", async () => {
   const cat = await exportPerson("ExCat");
   const x = JSON.parse(await (await cat("GET", "/api/export")).text());
-  for (const key of ["sign_ins", "weigh_ins", "special_dates", "products", "serving_guesses", "ai_calls", "comparisons", "comparison_results", "feedback", "food_lookups", "meals"]) {
+  for (const key of ["sign_ins", "weigh_ins", "special_dates", "products", "label_reports", "serving_guesses", "ai_calls", "comparisons", "comparison_results", "feedback", "food_lookups", "meals"]) {
     assert.deepEqual(x[key], [], key);
   }
   assert.equal(x.account.name, "ExCat");

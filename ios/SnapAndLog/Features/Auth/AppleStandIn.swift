@@ -46,7 +46,7 @@ final class AppleStandIn: AppleAuthorizing {
             throw AppleSheetError.failed
         default:
             defer { givenName = nil }
-            return AppleCredential(identityToken: "fake:\(outcome):\(nonceClaim)", givenName: givenName)
+            return AppleCredential(identityToken: "fake:\(outcome):\(nonceClaim)", givenName: givenName, authorizationCode: "fake-code:\(outcome)")
         }
     }
 }

@@ -415,7 +415,10 @@ struct SignInView: View {
                     givenName = given
                 }
                 busy = "Signing in…"
-                let sent = AppleSignInBody(identityToken: credential.identityToken, nonce: nonce.nonce, name: givenName)
+                let sent = AppleSignInBody(
+                    identityToken: credential.identityToken, nonce: nonce.nonce, name: givenName,
+                    authorizationCode: credential.authorizationCode
+                )
                 if let pending = try await model.signInWithApple(sent) {
                     signUp = pending
                 }

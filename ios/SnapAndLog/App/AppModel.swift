@@ -157,10 +157,10 @@ final class AppModel {
     /// its photos on disk too, and sign-in says it was deleted. A refusal throws and changes nothing
     /// (`AccountDeletion.refusal`).
     func deleteAccount(_ request: APIRequest) async throws {
-        try await api.deleteAccount(request)
+        let deleted = try await api.deleteAccount(request)
         forgetAccount()
         signInNote = nil
-        goodbye = AccountDeletion.goodbye
+        goodbye = deleted.appleByHand ? AccountDeletion.goodbyeAppleByHand : AccountDeletion.goodbye
         phase = .signedOut
     }
 

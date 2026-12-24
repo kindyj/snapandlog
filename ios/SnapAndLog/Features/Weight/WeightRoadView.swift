@@ -67,7 +67,7 @@ struct RoadLeadCard: View {
 
 /// The bar from the start weight to the goal weight: `roadBar` in public/app.js, drawn as `.roadbar` in
 /// public/style.css draws it. Over the bar, the next milestone's weight at its tick; the bar, filled to
-/// the 7-day average, with a tick at each 10 lb mark and size; under it, "Start 248 lb" and "Goal 198 lb".
+/// the 7-day average, with a tick at each 10 lb mark and size; under it, "Start 268 lb" and "Goal 214 lb".
 /// VoiceOver reads it as one image with the page's `aria-label`.
 struct RoadBarView: View {
     let bar: RoadBar

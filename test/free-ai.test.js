@@ -84,7 +84,7 @@ async function start(
     },
     mailTickMs: DAY,
     seatTickMs: DAY,
-    limits: { mailVisitorPerHour: 1000, mailNetworkPerHour: 1000, ...limits },
+    limits: { mailVisitorPerHour: 1000, mailNetworkPerHour: 1000, hashVisitorPer15Min: 1e6, ...limits },
   });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));

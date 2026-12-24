@@ -382,6 +382,55 @@ for (const [held, lands] of [
   });
 }
 
+/**
+ * A reset link opened in a browser that holds Lou's session, and "Save new password" answered while
+ * the start-up's /api/me, sent with that session, is still out. No account is on the page.
+ */
+async function resetWithMeOut() {
+  const { p, over } = await startWithMeOut();
+  const m = { kind: "reset", token: TOKEN, about: { name: "Nia" }, password: "a new password" };
+  p.state.mailLink = m;
+  find(p.viewMailLink(), (n) => n.tag === "form").attrs.onsubmit({ preventDefault() {} });
+  await settled();
+  const reset = p.asked.at(-1);
+  assert.equal(reset.url, "/api/password/reset");
+  reset.answer(200, { name: "Nia" });
+  await settled();
+  assert.equal(p.state.mailLink, null, "the sign-in screen is up");
+  return { p, over };
+}
+
+test("the start-up's account, answered after a password reset signed the browser out, is not put back on the page", async () => {
+  const { p, over } = await resetWithMeOut();
+  const sent = p.asked.length;
+  p.asked[1].answer(200, { user: LOU }); // answered by the server before the reset, landing after it
+  await settled();
+  assert.equal(p.state.user, null, "nobody is signed in");
+  assert.equal(p.asked.length, sent, "and nothing of Lou's is asked for");
+  assert.match(p.state.goodbye, /^Your password is changed/);
+  assert.equal(p.state.error, "");
+  await over;
+});
+
+test("the first sign-in after a password reset is kept, pressed while the start-up check is still out", async () => {
+  const { p, over } = await resetWithMeOut();
+  pressSignInNia(p);
+  await settled();
+  p.asked[1].answer(200, { user: LOU });
+  await settled();
+  // The browser holds no session now, so anything asked for Lou before the sign-in is refused.
+  p.asked.find((a) => a.url === "/api/days/2026-12-06")?.answer(401, { error: "Please sign in." });
+  await settled();
+  p.asked.findLast((a) => a.url === "/api/login").answer(200, { user: NIA });
+  await settled();
+  assert.equal(p.state.user, NIA, "Nia is signed in at the first press");
+  p.asked.at(-1).answer(200, NIA_DAY);
+  await settled();
+  assert.equal(p.state.dayData, NIA_DAY);
+  assert.equal(p.state.error, "");
+  await over;
+});
+
 test("the start-up's config is kept when the generation moves while it is out: it holds nothing of an account", async () => {
   const p = page(); // Lou is held, so forgetting him moves the generation
   p.start();

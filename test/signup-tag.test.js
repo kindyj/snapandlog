@@ -21,6 +21,8 @@ before(async () => {
   const app = createApp({
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => clock,
+    // Every request here comes from one address, so the limit on its password hashes (tested in auth.test.js) is lifted.
+    limits: { hashVisitorPer15Min: 1e6 },
   });
   await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
   base = `http://127.0.0.1:${server.address().port}`;

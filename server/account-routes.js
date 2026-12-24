@@ -10,7 +10,8 @@
 //   - registerAccountDeletion, there too: DELETE /api/me.
 // What they use stays in server/app.js, as other areas use it too, and comes in ctx: the checks of a
 // sign-up and the making of an account, which the provider sign-ups share; the password check
-// (checkPassword), which confirmWithPassword uses too; the limit of two at once per visitor, the
+// (checkPassword), which confirmWithPassword uses too; the limits on a visitor's password hashes
+// (checkHashTurn, countHash) and on how many requests they have under way (twoAtATime), the
 // JSON-only check and the throttle; the asks for email; the sign-up cookie, signing out and emptying a
 // browser's cache; deleting an account; and publicUser. HEALTH_CONSENT, the consent's words, stays there
 // by decision. Nothing at module level here keeps state: the module is evaluated once, and every app a
@@ -20,16 +21,16 @@ import {
   Credentials, HttpError, NAME_MAX, Name, accountName, cleanName, emailAddress, many, parse, passwordTooLong, signupTag,
   textSent,
 } from "./app-helpers.js";
-import { checkHashRoom, endAllSessions, hashPassword, needsRehash, startSession, userById } from "./auth.js";
+import { endAllSessions, hashPassword, needsRehash, startSession, userById } from "./auth.js";
 
 /**
  * Adds sign-up, sign-in and sign-out, before the sign-in check, to `app`. `ctx` is createApp's, described where
  * it is built in server/app.js.
  */
 export function registerAccountSignedOut(app, {
-  MAIL_OFF, askMail, checkInviteCode, checkNameFree, checkPassword, checkSignupBoxes, checkSignupRoom, checkThrottle, countSignup, db,
-  jsonOnly, limits, mailAskRefusal, mailOn, makeAccount, publicUser, refuseDomainWithoutMail, secureCookies, signOutBrowser, smallBody,
-  twoAtATime,
+  MAIL_OFF, askMail, checkHashTurn, checkInviteCode, checkNameFree, checkPassword, checkSignupBoxes, checkSignupRoom, checkThrottle,
+  countHash, countSignup, db, jsonOnly, limits, mailAskRefusal, mailOn, makeAccount, publicUser, refuseDomainWithoutMail, secureCookies,
+  signOutBrowser, smallBody, twoAtATime,
 }) {
   app.post("/api/register", jsonOnly, smallBody, twoAtATime(async (req, res) => {
     const address = checkThrottle(req);
@@ -58,14 +59,16 @@ export function registerAccountSignedOut(app, {
     // visitor, as at the end of a Google sign-up. Hashed first, it held a place in the queue that
     // sign-ins wait in and was counted nowhere, so a few addresses could keep the queue full and
     // real sign-ins got 503. It is told only where a free name would go on to its hash: after the
-    // caps, and once the queue has room, since with it full a free name gets the hash's uncounted
-    // 503, and a 409 beside that told which names were free (the review of #295). Nothing is
-    // awaited from here to the hash, so a free name that passes keeps its place.
-    checkHashRoom();
+    // caps, and once the visitor may start a hash and the queue has room, since otherwise a free name
+    // gets the hash's uncounted 429 or 503, and a 409 beside that told which names were free (the
+    // review of #295). Nothing is awaited from here to the hash, so a free name that passes keeps its
+    // place.
+    checkHashTurn(req);
     checkNameFree(name, address);
     // Asked again after the hash, with nothing awaited between that check and the insert, so two
     // sign-ups for one name at once cannot both pass it. The same goes for the caps, so a burst
     // cannot all pass them before any account exists.
+    countHash(req);
     const passHash = await hashPassword(password);
     checkSignupRoom(address);
     checkNameFree(name, address);
@@ -104,7 +107,8 @@ export function registerAccountSignedOut(app, {
     await checkPassword(req, res, cleaned, password, row?.pass_hash ?? "", new HttpError(401, "Wrong name or password."));
     if (needsRehash(row.pass_hash)) {
       // Made again at today's cost, now the password is known. Only if nothing changed the
-      // hash meanwhile, and a failure here never fails the sign-in.
+      // hash meanwhile, and a failure here never fails the sign-in. Not counted against the visitor
+      // (countHash): an account is hashed again once for each change of cost.
       try {
         db.prepare("UPDATE users SET pass_hash = ? WHERE id = ? AND pass_hash = ?").run(
           await hashPassword(password), row.id, row.pass_hash,

@@ -324,6 +324,7 @@ test("another site cannot start linking a Google account, whatever the cookie do
   for (const headers of [
     { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }, { Origin: "https://evil.example" },
     { Origin: "null" }, { Origin: "http://app.example" }, { "Sec-Fetch-Site": "same-origin", Origin: "https://evil.example" },
+    { "Sec-Fetch-Site": "none" },
   ]) {
     const refused = await pam("POST", "/auth/google/link", undefined, headers);
     assert.equal(refused.location, "/?auth=linkothersite", JSON.stringify(headers));
@@ -499,6 +500,7 @@ test("a deletion is not confirmed by another Google account, another session, an
   for (const headers of [
     { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }, { Origin: "https://evil.example" },
     { Origin: "null" }, { Origin: "http://app.example" }, { "Sec-Fetch-Site": "same-origin", Origin: "https://evil.example" },
+    { "Sec-Fetch-Site": "none" },
   ]) {
     const refused = await hal("POST", "/auth/google/delete", undefined, headers);
     assert.equal(refused.location, "/?auth=othersite", JSON.stringify(headers));

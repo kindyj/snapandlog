@@ -22,7 +22,8 @@ export function listenOn(app) {
     // not call it at all; both emit "error" on the server, which rejects here.
     const server = app.listen(0, "127.0.0.1", (err) => {
       if (err) return reject(err);
-      server.off("error", reject); // once listening, a later error is not swallowed
+      // This promise no longer takes a later error (an Express app keeps a listener of its own for it).
+      server.off("error", reject);
       resolve(server);
     });
     server.once("error", reject);

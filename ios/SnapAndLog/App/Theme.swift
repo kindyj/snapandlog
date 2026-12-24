@@ -22,6 +22,8 @@ nonisolated enum Theme {
     static let brandInk = colour(dark: 0x08130C, light: 0xFFFFFF)
     /// --warn: an error.
     static let warn = colour(dark: 0xEF8A72, light: 0xB3402A)
+    /// A red action that is off: `button.danger:disabled` in public/style.css, `warn` at 80% over `track`.
+    static let warnOff = warn.opacity(0.8)
     /// --track: the empty part of a bar.
     static let track = colour(dark: 0x2A312C, light: 0xE6EAE4)
     /// --next: the road's next row, a faint brand colour on the card.

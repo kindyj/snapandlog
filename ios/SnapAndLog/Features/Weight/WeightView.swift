@@ -722,7 +722,7 @@ private struct WeighInEntry: View {
 }
 
 /// `.entryacts button`: a small plain button, 44 points high. The road's Edit and the editor's entries
-/// use it too.
+/// use it too. Disabled, it is faded to half, except a red one, drawn as a disabled `DangerButton` is.
 struct EntryButton: View {
     private let title: String
     private let color: Color
@@ -739,15 +739,17 @@ struct EntryButton: View {
         Button(action: action) {
             Text(title)
                 .font(.callout)
-                .foregroundStyle(color)
+                .foregroundStyle(redAndOff ? Theme.warnOff : color)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                .background(redAndOff ? Theme.track : Theme.card, in: RoundedRectangle(cornerRadius: 12))
                 .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line, lineWidth: 1) }
                 .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(AsDrawn())
         .fixedSize()
-        .opacity(isEnabled ? 1 : 0.5)
+        .opacity(isEnabled || redAndOff ? 1 : 0.5)
     }
+
+    private var redAndOff: Bool { !isEnabled && color == Theme.warn }
 }

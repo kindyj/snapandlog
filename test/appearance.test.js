@@ -126,6 +126,48 @@ test("a placeholder is read at 4.5 to 1 and a disabled main button's words at 3 
   }
 });
 
+const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+/** `top` at `share` over `under`, mixed in sRGB as `opacity` and `color-mix(in srgb, ...)` do. */
+const over = (top, under, share) =>
+  `#${channels(top).map((v, i) => Math.round(v * share + channels(under)[i] * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+
+test("a disabled red button's words are 3 to 1 or more, in both looks and in the app", () => {
+  const off = rule("button.danger:disabled");
+  assert.equal(off.opacity, "1");
+  assert.equal(off.background, "var(--track)");
+  const share = Number(off.color.match(/^color-mix\(in srgb, var\(--warn\) (\d+)%, var\(--track\)\)$/)[1]) / 100;
+  assert.equal(rule("button.link.danger:disabled").background, "none");
+  for (const [name, look] of [["dark", DARK], ["light", LIGHT]]) {
+    const words = over(look["--warn"], look["--track"], share);
+    // On its grey fill, and, for a link, on a card and on the page.
+    for (const under of ["--track", "--card", "--bg"]) {
+      assert.ok(contrast(words, look[under]) >= 3, `${name}: a disabled red button on ${under} is ${contrast(words, look[under]).toFixed(2)}`);
+    }
+  }
+
+  assert.ok(read("ios/SnapAndLog/App/Theme.swift").includes(`static let warnOff = warn.opacity(${share})`));
+  const wide = read("ios/SnapAndLog/Shared/Buttons.swift").split("struct DangerButton")[1].split("struct LinkButton")[0];
+  assert.ok(wide.includes("isEnabled ? Theme.warn : Theme.warnOff"));
+  assert.ok(wide.includes("isEnabled ? Theme.card : Theme.track"));
+  assert.doesNotMatch(wide, /\.opacity\(/);
+  const small = read("ios/SnapAndLog/Features/Weight/WeightView.swift").split("struct EntryButton")[1];
+  assert.ok(small.includes("redAndOff ? Theme.warnOff : color"));
+  assert.ok(small.includes("redAndOff ? Theme.track : Theme.card"));
+});
+
+test("the chart's line of each weigh-in is 3 to 1 or more against the chart, in both looks and in the app", () => {
+  const raw = rule(".chart polyline.raw");
+  assert.equal(raw.stroke, "var(--muted)");
+  for (const [name, look] of [["dark", DARK], ["light", LIGHT]]) {
+    for (const under of ["--card", "--bg"]) {
+      const seen = contrast(over(look["--muted"], look[under], Number(raw.opacity)), look[under]);
+      assert.ok(seen >= 3, `${name}: a weigh-in's line on ${under} is ${seen.toFixed(2)}`);
+    }
+  }
+  const chart = read("ios/SnapAndLog/Features/Weight/WeightChartView.swift");
+  assert.ok(chart.includes(`case .raw: Look(color: Theme.muted, stroke: StrokeStyle(lineWidth: ${parseFloat(raw["stroke-width"])}), lineOpacity: ${raw.opacity})`));
+});
+
 test("every page says it is dark before its stylesheet comes, and the installed app opens dark", () => {
   const pages = readdirSync(new URL("../public/", import.meta.url)).filter((f) => f.endsWith(".html"));
   assert.ok(pages.length >= 6);

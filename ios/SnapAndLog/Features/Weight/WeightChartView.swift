@@ -80,7 +80,7 @@ struct WeightChartView: View {
     }
 
     /// `.chart polyline` and its `.raw` and `.goal`: the average in the brand colour, 2.5 wide; each
-    /// weigh-in muted, 1 wide, at 0.6 opacity (its legend stroke at full); the goal line in ink, 1.5 wide,
+    /// weigh-in muted, 1 wide, at 0.8 opacity (its legend stroke at full); the goal line in ink, 1.5 wide,
     /// dashed 5 and 4.
     private struct Look {
         let color: Color
@@ -90,7 +90,7 @@ struct WeightChartView: View {
 
     private static func look(_ kind: WeightChart.Kind) -> Look {
         switch kind {
-        case .raw: Look(color: Theme.muted, stroke: StrokeStyle(lineWidth: 1), lineOpacity: 0.6)
+        case .raw: Look(color: Theme.muted, stroke: StrokeStyle(lineWidth: 1), lineOpacity: 0.8)
         case .avg: Look(color: Theme.brand, stroke: StrokeStyle(lineWidth: 2.5), lineOpacity: 1)
         case .goal: Look(color: Theme.ink, stroke: StrokeStyle(lineWidth: 1.5, dash: [5, 4]), lineOpacity: 1)
         }

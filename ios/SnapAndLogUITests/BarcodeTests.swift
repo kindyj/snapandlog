@@ -392,6 +392,58 @@ final class BarcodeTests: ScreenshotTestCase {
         ])
     }
 
+    /// Another person's label: "Report these numbers" under the warning. Refused, the server's words are said and
+    /// it can be pressed again; taken, the screen says so in its place, and so it does the next time the
+    /// barcode is scanned.
+    @MainActor
+    func testReportingAnotherPersonsLabel() throws {
+        let server = try startServer(answers)
+        let today = TodayTests.day(0)
+        answerTheAccount(server, today)
+        let label = "/api/foods/barcode/5901234123457"
+        server.answer(
+            "GET", label, try .fixture("GET api_foods_barcode_5901234123457.json", scenario: answers),
+            try .fixture("label-reported.json", scenario: answers)
+        )
+        server.answer(
+            "POST", "\(label)/report", try .fixture("report-gone.json", scenario: answers),
+            try .fixture("POST api_foods_barcode_5901234123457_report.json", scenario: answers)
+        )
+        let app = launchApp(server, token: token)
+        openTheScanScreen(app)
+        lookUp("5901234123457", app)
+        XCTAssertTrue(app.navigationBars["Scanned food"].waitForExistence(timeout: 10), "the label was not shown")
+        XCTAssertTrue(app.staticTexts["Nobody has checked these. Compare them with your package before you trust them."].exists)
+        let report = app.buttons["Report these numbers"]
+        let done = app.staticTexts["You reported these numbers. We will look at them."]
+        XCTAssertTrue(report.exists, "the label cannot be reported")
+        XCTAssertFalse(done.exists)
+        snap("barcode-others-label", after: 1)
+
+        report.tap()
+        XCTAssertTrue(
+            text(app, "These numbers are no longer shown to other people, so there is nothing to report.").waitForExistence(timeout: 10),
+            "the refusal was not said"
+        )
+        report.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "the report was not said to be made")
+        XCTAssertFalse(report.exists, "a label reported is offered again")
+        snap("barcode-label-reported", after: 1)
+        for request in server.requests("POST", "\(label)/report") {
+            XCTAssertEqual(body(request) as NSDictionary, ["label_id": 7] as NSDictionary)
+        }
+
+        backToTheLogScreen(from: "Scanned food", app)
+        openTheScanScreen(app)
+        lookUp("5901234123457", app)
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "scanned again, the label is not said to be reported")
+        XCTAssertFalse(report.exists)
+        XCTAssertEqual(sent(server), [
+            "GET /api/me 200", "GET /api/days/\(today) 200", "GET \(label) 200", "POST \(label)/report 404",
+            "POST \(label)/report 201", "GET \(label) 200",
+        ])
+    }
+
     /// The camera's stand-in: a web link is said under the camera, with "Photograph the label" under the
     /// line; a typed number the server refuses turns the camera off, with "Use the camera again" and the
     /// offer still there; started again, the offer stays, a case's barcode is said, and a frame with a

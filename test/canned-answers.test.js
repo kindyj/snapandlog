@@ -447,7 +447,9 @@ kind("signing out and deleting the account", async (t, same) => {
     same(await phone("POST", `${under}/nonce`), `${provider}-answers/delete-nonce.json`);
     if (provider === "google") same(await phone("POST", under, await proof(phone, provider, "broken", under)), "google-answers/delete-failed.json");
     same(await phone("POST", under, await proof(phone, provider, "other", under)), `${provider}-answers/delete-wrong-account.json`);
-    same(await phone("POST", under, await proof(phone, provider, who, under)), `${provider}-answers/deleted.json`);
+    // No Apple is told here (fakeApple, no key), so the person is told to do it by hand.
+    const gone = provider === "apple" ? "deleted-by-hand" : "deleted";
+    same(await phone("POST", under, await proof(phone, provider, who, under)), `${provider}-answers/${gone}.json`);
   }
   const kim = await env.signUp("Kim");
   same(await kim("POST", "/api/logout"), "update-answers/signed-out.json");
@@ -516,7 +518,7 @@ kind("the calorie goal, the plan and the protein goal", async (t, same) => {
   same(await kim("PUT", "/api/plan", KIM), "goal-answers/plan-pat.json");
   same(await kim("GET", "/api/me"), "goal-answers/me-kim.json", "today-plan-answers/GET api_me.json");
   ok(await kim("PUT", "/api/weights/2026-12-01", { weight_lb: 170 }));
-  same(await kim("PUT", "/api/plan", { ...KIM, goal_day: "2026-12-20" }), "goal-answers/plan-too-soon.json");
+  same(await kim("PUT", "/api/plan", { ...KIM, goal_day: "2026-12-20" }), "goal-answers/plan-by-date-fast.json");
   same(await kim("PUT", "/api/plan", { ...KIM, goal_day: "2027-09-01" }), "goal-answers/plan-by-date.json");
   same(await kim("PUT", "/api/me", { calorie_goal: 1900 }), "goal-answers/fixed-1900.json");
   same(await kim("DELETE", "/api/plan"), "goal-answers/plan-ended.json");
@@ -671,6 +673,15 @@ kind("a scanned barcode, and the person's own numbers for it", async (t, same) =
   same(await save("4006381333931", "label"), "label-answers/save-granola.json");
   same(await save("0044000001247", "label"), "label-answers/save-oats.json");
   same(await save("212345019955", "label"), "label-answers/save-weighed.json");
+
+  // Kim's label, which Sam is shown and reports.
+  ok(await kim("PUT", url("5901234123457"), { ...numbers, source: "label" }));
+  const others = await scan("5901234123457");
+  same(others, "barcode-answers/GET api_foods_barcode_5901234123457.json");
+  const report = (label_id) => sam("POST", `${url("5901234123457")}/report`, { label_id });
+  same(await report(others.body.product.label_id), "barcode-answers/POST api_foods_barcode_5901234123457_report.json");
+  same(await scan("5901234123457"), "barcode-answers/label-reported.json");
+  same(await report(others.body.product.label_id + 1), "barcode-answers/report-gone.json");
 
   const full = await start(t, { limits: { outsidePerMinute: 0, products: 0 } });
   const lee = await full.signUp("Lee");

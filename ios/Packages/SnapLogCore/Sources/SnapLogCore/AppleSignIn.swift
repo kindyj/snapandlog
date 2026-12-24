@@ -193,4 +193,7 @@ public enum AccountDeletion {
 
     /// What the sign-in screen says once the account is gone: `AUTH_WORDS.deleted` in public/app.js.
     public static let goodbye = "Your account was deleted, with everything in it."
+    /// The same when the server had nothing to tell Apple with (`AccountDeleted.appleByHand`):
+    /// `AUTH_WORDS.deletedapple`.
+    public static let goodbyeAppleByHand = goodbye + " To take Snap and Log off your Apple Account too, open the Settings app on your iPhone, tap your name, then Sign in with Apple, then Snap and Log, then Delete."
 }

@@ -107,6 +107,125 @@ final class LogTests: ScreenshotTestCase {
         }
     }
 
+    /// The largest text size, AccessibilityXXXL. The parts of the day go one under the other, each the
+    /// width of the page with its word whole (in a row of four they were cut to "Br...", "Lu..."). Nothing
+    /// pinned at the foot covers more than a quarter of the screen: "Estimate with AI" and what is left come
+    /// at the end of the page, where pinned they took about two fifths of the screen. Each way in is scrolled
+    /// to in turn and is then on the screen with nothing over it.
+    @MainActor
+    func testTheLargestTextSize() throws {
+        let server = try startServer(answers)
+        let today = TodayTests.day(0)
+        server.answer("GET", "/api/me", try .fixture("me-monthly.json", scenario: answers))
+        server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: answers))
+        let app = launchApp(
+            server, token: token,
+            arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        )
+
+        XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
+        app.buttons["Log a food"].tap()
+        let chips = ["Breakfast", "Lunch", "Dinner", "Snacks"].map { app.buttons[$0] }
+        let shown = chips[0].waitForExistence(timeout: 10)
+        snap("log-largest-text-top", after: 1)
+        XCTAssertTrue(shown, "the Log screen did not open")
+        let screen = app.windows.firstMatch.frame
+        // The frames below are read once the screen has slid all the way in.
+        XCTAssertTrue(waitFor { chips[0].isHittable && chips[0].frame.maxX <= screen.maxX }, "the Log screen did not settle: \(chips[0].frame)")
+        let top = app.navigationBars["Log a food"].frame.maxY
+        for (upper, lower) in zip(chips, chips.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(lower.frame.minY, upper.frame.maxY, "\(lower.label) is not under \(upper.label): \(lower.frame), \(upper.frame)")
+        }
+        for chip in chips {
+            XCTAssertGreaterThan(chip.frame.width, screen.width * 0.8, "\(chip.label) is not the width of the page: \(chip.frame)")
+            // `SlotChooser`'s 6 points at each side of the word.
+            checkWordsAreWhole(chip, style: .callout, at: .accessibilityExtraExtraExtraLarge, padding: 12, app)
+        }
+        let bar = app.descendants(matching: .any)["log-composebar"].firstMatch
+        XCTAssertTrue(bar.exists, "the foot bar was not found")
+        let covered = max(0, screen.maxY - bar.frame.minY)
+        XCTAssertLessThanOrEqual(covered, screen.height / 4, "the foot bar covers \(covered) of the screen's \(screen.height) points: \(bar.frame)")
+
+        // Each way in, scrolled to from above: on the screen, under the title and above the bar wherever
+        // the bar is. Tappable is not enough: a button under the bar answers `isHittable` too.
+        let ways = [
+            app.buttons["Barcode: scan a packaged food"], app.buttons["Label: read a Nutrition Facts label from a photo"],
+            app.buttons["Again: log a past meal again"], app.buttons["Numbers: enter the numbers myself"],
+        ]
+        for (index, way) in ways.enumerated() {
+            nudgeTo(way, app)
+            if index == 0 { snap("log-largest-text-ways", after: 1) }
+            let floor = min(bar.frame.minY, screen.maxY)
+            XCTAssertGreaterThanOrEqual(way.frame.minY, top, "\(way.label) is under the title: \(way.frame)")
+            XCTAssertLessThanOrEqual(way.frame.maxY, floor, "\(way.label) cannot be scrolled clear of the foot bar: \(way.frame), the bar \(bar.frame)")
+        }
+
+        // The end of the page: "Estimate with AI" and what is left, on the screen.
+        let left = app.staticTexts["3 of 3 free AI uses left this month."]
+        nudgeTo(left, app)
+        snap("log-largest-text-end", after: 1)
+        let estimate = app.buttons["Estimate with AI"]
+        XCTAssertGreaterThanOrEqual(estimate.frame.minY, top, "Estimate with AI is under the title: \(estimate.frame)")
+        XCTAssertLessThanOrEqual(left.frame.maxY, screen.maxY, "what is left is below the screen: \(left.frame)")
+        XCTAssertEqual(sent(server), ["GET /api/me 200", "GET /api/days/\(today) 200"])
+    }
+
+    /// A photo that cannot be had is said where it is seen at once, with no scrolling: a file the phone cannot
+    /// open, then the camera turned off for the app. At the accessibility text sizes it is under the photo, and
+    /// at the default size in the bar at the foot.
+    @MainActor
+    func testAPhotosFailureIsSeenAtOnce() throws {
+        let server = try startServer(answers)
+        let today = TodayTests.day(0)
+        server.answer("GET", "/api/me", try .fixture("me-monthly.json", scenario: answers))
+        server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: answers))
+        let sizes: [(name: String, size: UIContentSizeCategory?)] = [
+            ("default", nil), ("accessibility-l", .accessibilityLarge), ("accessibility-xxxl", .accessibilityExtraExtraExtraLarge),
+        ]
+        let cannotOpen = "This phone could not open that photo."
+        let cameraOff = "The camera is turned off for Snap and Log. Turn it on in Settings, under Privacy & Security, Camera, or choose a photo instead."
+        for (name, size) in sizes {
+            let app = launchApp(
+                server, token: token, environment: [photoSetting: "fail"],
+                arguments: size.map { ["-UIPreferredContentSizeCategoryName", $0.rawValue] } ?? []
+            )
+            XCTAssertTrue(app.buttons["Log a food"].waitForExistence(timeout: 30))
+            app.buttons["Log a food"].tap()
+            let pick = app.buttons["photo-pick"]
+            XCTAssertTrue(pick.waitForExistence(timeout: 10), "the Log screen did not open")
+            let bar = app.descendants(matching: .any)["log-composebar"].firstMatch
+            for (way, words, picture) in [("Choose a photo", cannotOpen, "cannot-open"), ("Take a photo", cameraOff, "camera-off")] {
+                nudgeTo(pick, app)
+                pick.tap()
+                XCTAssertTrue(app.buttons[way].waitForExistence(timeout: 5), "the target did not ask camera or library")
+                app.buttons[way].tap()
+                let line = app.staticTexts.matching(NSPredicate(format: "label == %@", words)).firstMatch
+                let seen = waitFor { line.exists && self.isInSight(line, app) }
+                snap("log-photo-\(picture)-\(name)", after: 1)
+                XCTAssertTrue(seen, "\(words) is not on the screen at \(name): \(line.exists ? "\(line.frame)" : "not there")")
+                if let size {
+                    checkWordsAreWhole(line, at: size, app)
+                    XCTAssertGreaterThanOrEqual(line.frame.minY, pick.frame.maxY, "\(words) is not under the photo at \(name)")
+                } else {
+                    XCTAssertGreaterThanOrEqual(line.frame.minY, bar.frame.minY - 1, "\(words) is not in the bar at the foot")
+                }
+            }
+            XCTAssertFalse(app.staticTexts[cannotOpen].exists, "the first failure is still said at \(name)")
+            app.terminate()
+        }
+    }
+
+    /// Whether `line` is on the screen under the title: all of it, or, when it is nearly as tall as the space
+    /// there or taller, enough of it to fill four fifths of that space.
+    @MainActor
+    private func isInSight(_ line: XCUIElement, _ app: XCUIApplication) -> Bool {
+        let top = app.navigationBars["Log a food"].frame.maxY
+        let foot = app.windows.firstMatch.frame.maxY
+        let frame = line.frame
+        let shown = min(frame.maxY, foot) - max(frame.minY, top)
+        return shown >= min(frame.height, (foot - top) * 0.8) - 1
+    }
+
     /// The Log screen's four ways two by two: Barcode and Label in a row, over Again and Numbers in a row, of
     /// one width each, so every word has its line ("Numbers" was broken over two in a row of four).
     @MainActor
@@ -122,19 +241,26 @@ final class LogTests: ScreenshotTestCase {
         }
     }
 
-    /// Scrolls in small slow drags until `element` can be tapped, clear of the bar at the foot, or the page
-    /// stops moving (its end: the element then stays where it is). At the largest text size the page's
-    /// window is short, and `reach`'s full swipes jump over the element and back.
+    /// Scrolls in small slow drags until `element` can be tapped, clear of a bar pinned at the foot, or the
+    /// page stops moving (its end: the element then stays where it is). Small, because at the largest text
+    /// size `reach`'s full swipes have jumped over the element and back.
+    ///
+    /// Each drag is made in the page's left margin, where no control takes the touch. Made down the middle
+    /// of the screen at AccessibilityXXXL, the drags stopped moving the page with the weight field lying under
+    /// their start, so the page's end seemed reached with the ways in still below the screen (2026-12-21).
+    /// Made in the right margin, some took hold of the scroll indicator, and dragging that up scrolls the page
+    /// back up: 25 drags did not bring the unit menu into place (2026-12-23). Each moves the page nearly a fifth of
+    /// the screen.
     @MainActor
     private func nudgeTo(_ element: XCUIElement, _ app: XCUIApplication) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there")
         let height = app.windows.firstMatch.frame.height
         var last = element.frame.midY
-        for step in 0..<15 {
+        for step in 0..<25 {
             if element.isHittable, element.frame.midY > height * 0.15, element.frame.midY < height * 0.5 { return }
             let up = element.frame.midY >= height * 0.5
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.45 : 0.25))
-            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.25 : 0.45))
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.45 : 0.25))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.25 : 0.45))
             from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
             // The page did not move: the end of it. Fine if the element can be tapped there.
             if step > 0, abs(element.frame.midY - last) < 2 {

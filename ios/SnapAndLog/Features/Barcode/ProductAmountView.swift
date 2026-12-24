@@ -88,7 +88,7 @@ struct ProductAmountView: View {
     }
 
     var body: some View {
-        ProductCard(product: product)
+        ProductCard(product: product, busy: $busy)
         Card {
             amountRow
             HeldLine(held, at: .amount)

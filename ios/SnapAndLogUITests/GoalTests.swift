@@ -1,8 +1,9 @@
 import XCTest
 
 /// The daily calorie goal in Settings (`GoalCard`, A9 of #31), on the real server's answers kept in
-/// Fixtures/goal-answers (printed on 2026-12-19; GoalAnswers.swift in the core's tests has the same; and
-/// Settings' AI estimates in Fixtures/settings-answers), and Weight's "Set a goal weight", which opens it. The app saves to the phone's own date, so the day's path
+/// Fixtures/goal-answers (printed on 2026-12-19; GoalAnswers.swift in the core's tests has the same; one is
+/// written by hand, `plan-by-date-fast.json`, for a pace above 1% a week, which
+/// the earlier ones do not have; and Settings' AI estimates in Fixtures/settings-answers), and Weight's "Set a goal weight", which opens it. The app saves to the phone's own date, so the day's path
 /// and the plan's start are worked out from the date of the run.
 final class GoalTests: ScreenshotTestCase {
     private let token = "a-made-up-token-for-the-ui-tests"
@@ -252,9 +253,9 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertEqual(sent(server), ["GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200", "PUT /api/plan 200"])
     }
 
-    /// A plan with a goal day: the day is required, from its calendar; a day too soon refused in the
-    /// server's words, the form kept; a later one saved, with the pace the server worked out. Then a number
-    /// chosen again ends the plan.
+    /// A plan with a goal day: the day is required, from its calendar; a day that needs more than 1% a week
+    /// saved at the pace the server worked out, said with "That is faster than usually advised."; a later
+    /// day saved at 0.5%, said with no warning. Then a number chosen again ends the plan.
     @MainActor
     func testAGoalDayThenANumberAgain() throws {
         var calendar = Calendar(identifier: .gregorian)
@@ -264,13 +265,19 @@ final class GoalTests: ScreenshotTestCase {
         let month = calendar.dateComponents([.year, .month], from: try XCTUnwrap(calendar.date(byAdding: .month, value: 1, to: now)))
         let tooSoon = try XCTUnwrap(calendar.date(from: DateComponents(year: month.year, month: month.month, day: 15)))
         let later = try XCTUnwrap(calendar.date(byAdding: .month, value: 1, to: tooSoon))
+        // The fast answer's goal day is in 2027-01, and the calendar opens on the month of the day the card holds:
+        // so `later` is this many months after the one it opens on.
+        let fastMonth = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 1)))
+        let laterMonth = calendar.dateComponents([.year, .month], from: later)
+        let laterMonthStart = try XCTUnwrap(calendar.date(from: DateComponents(year: laterMonth.year, month: laterMonth.month, day: 1)))
+        let monthsAfterFast = try XCTUnwrap(calendar.dateComponents([.month], from: fastMonth, to: laterMonthStart).month)
 
         let server = try startServer(answers, "settings-answers")
         server.answer("GET", "/api/me", try .fixture("me-kim.json", scenario: answers))
         server.answer("GET", "/api/days/\(today)", try .fixture("day-before.json", scenario: answers))
         server.answer(
             "PUT", "/api/plan",
-            try .fixture("plan-too-soon.json", scenario: answers), try .fixture("plan-by-date.json", scenario: answers)
+            try .fixture("plan-by-date-fast.json", scenario: answers), try .fixture("plan-by-date.json", scenario: answers)
         )
         server.answer("PUT", "/api/me", try .fixture("fixed-1900.json", scenario: answers))
         server.answer("DELETE", "/api/plan", try .fixture("plan-ended.json", scenario: answers))
@@ -297,7 +304,7 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertTrue(goalDay.waitForExistence(timeout: 5), "no day to reach the goal weight by")
         XCTAssertEqual(goalDay.value as? String, "Choose a day")
         XCTAssertEqual(app.textFields["goal-weight"].label, "Goal weight (lb)")
-        let workedOut = "The pace is worked out when you save, from your weight when the plan starts. The fastest it will go is 1% a week."
+        let workedOut = "The pace is worked out when you save, from your weight when the plan starts. Above 1% a week, it says so."
         XCTAssertEqual(app.staticTexts["goal-pace-line"].label, workedOut)
         reach(goalDay, app)
         snap("settings-goal-by-date")
@@ -307,11 +314,12 @@ final class GoalTests: ScreenshotTestCase {
         pick(tooSoon, nextMonths: 1, app)
         XCTAssertEqual(goalDay.value as? String, Self.written(Self.day(tooSoon, calendar)))
         save(app)
-        let refused = "That date needs 2.01% a week, and the fastest safe pace is 1%. The soonest date is 2027-03-02."
-        let said = app.staticTexts[refused].waitForExistence(timeout: 10)
-        snap("settings-goal-too-fast", after: 1)
-        XCTAssertTrue(said, "the server's refusal was not said")
-        XCTAssertEqual(goalDay.value as? String, Self.written(Self.day(tooSoon, calendar)), "the form was not kept")
+        // The server saves it at the pace it worked out, above 1% a week, and the line says so.
+        let fastLine = "That works out to losing 2.01% of your weight a week. That is faster than usually advised."
+        let said = waitFor(timeout: 10) { app.staticTexts["goal-pace-line"].exists && app.staticTexts["goal-pace-line"].label == fastLine }
+        snap("settings-goal-by-date-fast", after: 1)
+        XCTAssertTrue(said, "the pace above 1% a week was not said with its warning")
+        XCTAssertEqual(goalDay.value as? String, Self.written("2027-01-15"), "the card did not start again from the answer")
         let first = body(server.requests("PUT", "/api/plan").first)
         XCTAssertEqual(Set(first.keys), ["sex", "birth_year", "height_in", "activity", "goal_day", "goal_weight_lb", "start_day"])
         XCTAssertEqual(first["goal_day"] as? String, Self.day(tooSoon, calendar))
@@ -322,17 +330,18 @@ final class GoalTests: ScreenshotTestCase {
         XCTAssertEqual(first["goal_weight_lb"] as? Double, 150)
         XCTAssertEqual(first["start_day"] as? String, "2026-12-01")
 
-        // A month later: saved, and the pace the server worked out is said under the day.
+        // A later day: saved, and the pace the server worked out, 0.5%, is said under the day with no warning.
         reach(goalDay, app)
         goalDay.tap()
-        pick(later, nextMonths: 1, app)
+        pick(later, nextMonths: monthsAfterFast, app)
         save(app)
-        let worked = waitFor(timeout: 15) { app.staticTexts["goal-pace-line"].exists && app.staticTexts["goal-pace-line"].label != workedOut }
+        let slower = "That works out to losing 0.5% of your weight a week."
+        let worked = waitFor(timeout: 15) { app.staticTexts["goal-pace-line"].exists && app.staticTexts["goal-pace-line"].label == slower }
         snap("settings-goal-by-date-saved", after: 1)
         XCTAssertTrue(worked, "the pace worked out is not said")
-        XCTAssertEqual(app.staticTexts["goal-pace-line"].label, "That works out to losing 0.5% of your weight a week.")
+        XCTAssertEqual(app.staticTexts["goal-pace-line"].label, slower)
+        XCTAssertFalse(app.staticTexts[fastLine].exists, "the warning was still said")
         XCTAssertEqual(goalDay.value as? String, Self.written("2027-06-01"), "the card did not start again from the answer")
-        XCTAssertFalse(app.staticTexts[refused].exists, "the refusal was still said")
         XCTAssertEqual(body(server.requests("PUT", "/api/plan").last)["goal_day"] as? String, Self.day(later, calendar))
 
         // A number again: PUT /api/me, then the plan ended, as its answer still had one on.
@@ -352,7 +361,7 @@ final class GoalTests: ScreenshotTestCase {
 
         XCTAssertEqual(sent(server), [
             "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200",
-            "PUT /api/plan 400", "PUT /api/plan 200",
+            "PUT /api/plan 200", "PUT /api/plan 200",
             "PUT /api/me 200", "DELETE /api/plan 200",
         ])
     }

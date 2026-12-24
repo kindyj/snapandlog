@@ -10,7 +10,7 @@ import { z } from "zod";
 import { Day, HttpError, LooseDay, YearlyDay, cleanDateName, many, nameShows, parse } from "./app-helpers.js";
 import { userById } from "./auth.js";
 import {
-  ADULT_AGE, MAX_PACE_PCT, PROTEIN_GOAL_MAX, PROTEIN_GOAL_MIN, SHIRT_SIZES, adultOn, dayAfter, dayNumber, fewestDaysToReach, paceToReach,
+  ADULT_AGE, MAX_CHOSEN_PACE_PCT, PROTEIN_GOAL_MAX, PROTEIN_GOAL_MIN, SHIRT_SIZES, adultOn, dayNumber, paceToReach,
   roadToGoal, shirtProjection, waistProjection, weightOn, weightReport,
 } from "./plan.js";
 
@@ -22,7 +22,7 @@ const Plan = z.object({
   birth_year: z.number({ error: BIRTH_YEAR }).int(BIRTH_YEAR).min(1900, BIRTH_YEAR).max(2100, BIRTH_YEAR),
   height_in: z.number().min(36).max(96),
   activity: z.number().min(1.2).max(1.9),
-  pace_pct: z.number().min(0).max(MAX_PACE_PCT).default(0),
+  pace_pct: z.number().min(0).max(MAX_CHOSEN_PACE_PCT).default(0),
   goal_weight_lb: z.number().min(20).max(1500).nullable().default(null),
   goal_day: Day.nullable().default(null),
   start_day: Day,
@@ -97,15 +97,7 @@ export function registerPlanWeight(app, { allWeights, db, limits, markSaved, pub
     if (plan.goal_weight_lb >= startLb) {
       throw new HttpError(400, `Your goal weight must be below the ${Math.round(startLb * 10) / 10} lb the plan starts at.`);
     }
-    const pace = paceToReach(startLb, plan.goal_weight_lb, days);
-    if (pace > MAX_PACE_PCT + 1e-9) {
-      const soonest = dayAfter(plan.start_day, fewestDaysToReach(startLb, plan.goal_weight_lb));
-      throw new HttpError(
-        400,
-        `That date needs ${pace.toFixed(2)}% a week, and the fastest safe pace is ${MAX_PACE_PCT}%. The soonest date is ${soonest}.`,
-      );
-    }
-    return Math.min(pace, MAX_PACE_PCT);
+    return paceToReach(startLb, plan.goal_weight_lb, days);
   }
 
   app.get("/api/weights", (req, res) => {

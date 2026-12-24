@@ -35,6 +35,8 @@ public struct UseUpDraft: Equatable, Sendable {
         public let notes: String
         /// The credit a food database's licence asks for.
         public let credit: [ProductInfo.CreditPart]?
+        /// The product scanned, for "Report these numbers" on another person's label; nil for any other food.
+        public var product: Product? = nil
 
         public enum Foods: Equatable, Sendable {
             case one(UseUp.One)
@@ -341,5 +343,6 @@ extension UseUpDraft.Found {
         if serving?.guess == true { lines.append("The serving size is the AI's guess, not what is printed.") }
         notes = lines.joined(separator: " ")
         credit = ProductInfo.credit(p)
+        product = p
     }
 }

@@ -52,7 +52,7 @@ final class PartOfADownloadTests: XCTestCase {
         let ends: [(String, @MainActor (AppModel) async throws -> Void)] = [
             ("signed out", { await $0.signOut() }),
             ("deleted", {
-                try await $0.deleteAccount(.post("/api/me/delete/apple", json: AppleDeleteBody(identityToken: "fake:pat:x", nonce: "n")))
+                try await $0.deleteAccount(.post("/api/me/delete/apple", json: AppleDeleteBody(identityToken: "fake:pat:x", nonce: "n", authorizationCode: nil)))
             }),
         ]
         for (name, end) in ends {

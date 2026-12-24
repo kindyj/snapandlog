@@ -6,6 +6,8 @@ Say what you were doing, what you expected and what you saw instead. If there wa
 
 For a question or a request about your data or your privacy, write to the address in the [privacy policy](/privacy) instead.
 
+The [privacy policy](/privacy) also says who handles a message you send to either address, and how long it is kept.
+
 ## Where things are
 
 - **Reset your password:** press "Forgot password?" on the sign-in screen, on the website or in the iPhone app. It works only if your account has a confirmed email address. An account with no password signs in with Google or Apple instead.

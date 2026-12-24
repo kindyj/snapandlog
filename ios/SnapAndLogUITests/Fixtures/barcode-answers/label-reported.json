@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"product":{"barcode":"5901234123457","name":"Oven roasted turkey","brand":"","kcal_100g":110,"protein_100g":18,"carbs_100g":3,"fat_100g":2,"serving_g":56,"serving_text":"2 oz (56g)","unit":"g","source":"label","mine":false,"label_id":7,"reported":true}}
+}

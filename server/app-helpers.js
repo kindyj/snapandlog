@@ -10,6 +10,11 @@
 import crypto from "node:crypto";
 import { z } from "zod";
 
+// How long a browser may keep a meal photo, in seconds: the photo route sends it as `max-age`, and
+// the marker of a browser that has been signed in (`server/auth.js`) lasts this long beyond the
+// session, so the two cannot drift apart.
+export const PHOTO_CACHE_SECONDS = 31536000;
+
 // A day is the phone's local date, YYYY-MM-DD. Until 2026-12-01 (issue #79) any eight digits
 // were taken, so a database can hold a row on a day such as 9999-99-99; DELETE of a weigh-in
 // still takes that shape (LooseDay), so such a row can be removed. The server never knows
@@ -68,6 +73,13 @@ const PASSWORD_MAX = 200;
 // be hashed.
 const PasswordMax = z.string().max(PASSWORD_MAX);
 const passwordTooLong = (password) => !PasswordMax.safeParse(password).success;
+/**
+ * A field of a request's body that has to be text, such as a password: the string as sent, or "" for
+ * anything else. A password is at least 8 characters, sign-up takes no empty name and an empty invite
+ * code closes sign-up, so where one of those is checked, a value that is not text is answered and
+ * counted as a wrong one.
+ */
+const textSent = (value) => (typeof value === "string" ? value : "");
 // Only a string here: accountName cleans it, refuses one that shows nothing, and holds it to NAME_MAX.
 const Name = z.string();
 const Credentials = z.object({
@@ -229,5 +241,5 @@ function strictContext(values) {
 
 export {
   Credentials, DISK_FULL, Day, HttpError, ImageDataUrl, LooseDay, MAX_IMAGE_BASE64, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES, YearlyDay,
-  appVersion, bytesMatchType, many, parse, passwordTooLong, strictContext, versionBefore,
+  appVersion, bytesMatchType, many, parse, passwordTooLong, strictContext, textSent, versionBefore,
 };

@@ -123,7 +123,7 @@ final class AppearanceTests: ScreenshotTestCase {
     }
 
     /// A red action that is off can be read too, in both looks: the other weigh-ins' "Delete" while one is being
-    /// deleted, 3.4 to 1 in light and 4 in dark. Faded to half it was 2.2 in light.
+    /// deleted, 4.2 to 1 in light and 5.2 in dark. Faded to half it was 2.2 and 2.7.
     @MainActor
     func testADisabledRedButtonCanBeRead() throws {
         for look in [["-appearance", "dark"], light] {
@@ -142,6 +142,9 @@ final class AppearanceTests: ScreenshotTestCase {
             let app = launchApp(server, token: "a-made-up-token", arguments: look)
             XCTAssertTrue(app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 30), "Today did not load")
             app.tabBars.buttons["Weight"].tap()
+            // For the eye: the chart's three lines in both looks.
+            reach(app.descendants(matching: .any)["weight-chart"], app)
+            snap("weight-chart-\(look[1])", after: 1)
             let log = app.buttons["weigh-in-log"]
             reach(log, app)
             log.tap()
@@ -157,7 +160,7 @@ final class AppearanceTests: ScreenshotTestCase {
             reach(other, app)
             snap("weight-delete-off-\(look[1])", after: 1)
             let ratio = contrast(in: other.frame.insetBy(dx: 6, dy: 6), app)
-            XCTAssertGreaterThan(ratio, 3, "a disabled red button in \(look[1]) is \(ratio) to 1")
+            XCTAssertGreaterThan(ratio, 4, "a disabled red button in \(look[1]) is \(ratio) to 1")
             deleting.release()
             XCTAssertTrue(delete.waitForNonExistence(timeout: 10), "the deleted weigh-in is still in the log")
         }

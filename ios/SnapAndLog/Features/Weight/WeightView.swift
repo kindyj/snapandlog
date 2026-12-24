@@ -739,7 +739,7 @@ struct EntryButton: View {
         Button(action: action) {
             Text(title)
                 .font(.callout)
-                .foregroundStyle(redAndOff ? Theme.warnOff : color)
+                .foregroundStyle(redAndOff ? Theme.muted : color)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
                 .background(redAndOff ? Theme.track : Theme.card, in: RoundedRectangle(cornerRadius: 12))

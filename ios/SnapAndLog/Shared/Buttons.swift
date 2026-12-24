@@ -64,7 +64,7 @@ struct WideButton: View {
 }
 
 /// An action that removes something: `button.danger.wide` in public/style.css, a `WideButton` whose
-/// words are in the warning colour. Disabled, it keeps its red, a little greyed, on a grey fill
+/// words are in the warning colour. Disabled, it is grey as a `PrimaryButton` is
 /// (`button.danger:disabled`): faded to half as a `WideButton` is, its words could not be read in the light look.
 struct DangerButton: View {
     private let title: String
@@ -79,7 +79,7 @@ struct DangerButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .foregroundStyle(isEnabled ? Theme.warn : Theme.warnOff)
+                .foregroundStyle(isEnabled ? Theme.warn : Theme.muted)
                 .padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(isEnabled ? Theme.card : Theme.track, in: RoundedRectangle(cornerRadius: 12))

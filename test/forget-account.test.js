@@ -80,7 +80,7 @@ function find(node, test) {
  */
 function page({ user = { id: 1, name: "Lou" }, search = "" } = {}) {
   const state = {
-    user, view: "weight", day: "2026-12-06", road: { avg_lb: 229.5 }, weights: [{ day: "2026-12-05", weight_lb: 229.5 }],
+    user, view: "weight", day: "2026-12-06", road: { avg_lb: 247.8 }, weights: [{ day: "2026-12-05", weight_lb: 247.8 }],
     specialDates: [{ id: 1, name: "Wedding" }], error: "", busy: "", config: { google: false }, authMode: "login",
   };
   const asked = [];
@@ -124,7 +124,7 @@ test("an answer for the account the page has forgotten is thrown away when it ar
   await settle();
   p.forgetAccountData();
   p.state.user = { id: 2, name: "Ana" };
-  p.asked[0].answer(200, { road: { avg_lb: 229.5 }, special_dates: [{ id: 1, name: "Wedding" }] });
+  p.asked[0].answer(200, { road: { avg_lb: 247.8 }, special_dates: [{ id: 1, name: "Wedding" }] });
   await load;
   assert.equal(p.state.road, null, "Lou's road is not drawn for Ana");
   assert.deepEqual(p.state.specialDates, []);
@@ -138,7 +138,7 @@ test("a 401 forgets the account, and an answer still on its way for it is thrown
     p.state.weights = (await p.api("GET", "/api/weights")).weights;
   });
   const second = p.run("", async () => {
-    await p.api("PUT", "/api/weights/2026-12-06", { weight_lb: 229 });
+    await p.api("PUT", "/api/weights/2026-12-06", { weight_lb: 247 });
   });
   await settle();
   p.asked[1].answer(401, { error: "Please sign in." });
@@ -148,7 +148,7 @@ test("a 401 forgets the account, and an answer still on its way for it is thrown
   assert.deepEqual(p.state.specialDates, []);
   assert.equal(p.state.view, "today");
   assert.equal(p.state.error, "Please sign in.", "the sign-in screen says why");
-  p.asked[0].answer(200, { weights: [{ day: "2026-12-05", weight_lb: 229.5 }] });
+  p.asked[0].answer(200, { weights: [{ day: "2026-12-05", weight_lb: 247.8 }] });
   await first;
   assert.deepEqual(p.state.weights, [], "the weigh-ins that came after it are not kept");
   assert.equal(p.state.error, "Please sign in.");

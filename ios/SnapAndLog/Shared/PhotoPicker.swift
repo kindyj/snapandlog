@@ -18,7 +18,8 @@ import UIKit
 /// - While a photo is made ready the button waits and "Preparing the photo…" shows, as on the page.
 /// - In a Debug build launched with `SNAPLOG_TEST_PHOTO=1`, the question is asked though the simulator
 ///   has no camera, so the UI tests see what a phone shows; "Choose a photo" then hands back
-///   `PhotoTestImage` at once, and "Take a photo" does nothing.
+///   `PhotoTestImage` at once, and "Take a photo" does nothing. With `SNAPLOG_TEST_PHOTO=fail` both fail:
+///   "Choose a photo" on a file that is no photo, and "Take a photo" as when the camera is turned off.
 ///
 /// Two buttons side by side, "Choose a photo" and "Take a photo", were tried first and did not fit a
 /// phone set to larger text (2026-12-08): the words broke letter by letter, then were cut short.
@@ -93,7 +94,7 @@ struct PhotoPicker<Content: View>: View {
     private func openLibrary() {
         #if DEBUG
         if PhotoTestImage.isOn {
-            prepare { try await PhotoShrink.shrink(PhotoTestImage.jpeg()) }
+            prepare { try await PhotoShrink.shrink(PhotoTestImage.chosen()) }
             return
         }
         #endif
@@ -101,6 +102,12 @@ struct PhotoPicker<Content: View>: View {
     }
 
     private func openCamera() {
+        #if DEBUG
+        if PhotoTestImage.fails {
+            onPhoto(.failure(photoCameraOff))
+            return
+        }
+        #endif
         guard PhotoCamera.isAvailable else { return }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:

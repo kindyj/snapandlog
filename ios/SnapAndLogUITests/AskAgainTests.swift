@@ -272,8 +272,9 @@ final class AskAgainTests: ScreenshotTestCase {
     }
 
     /// Scrolls the editor in slow drags until `element` is whole between the title bar and the card at the
-    /// foot: a tap on a part under that card lands on the card. Each drag is made in the page's right margin,
-    /// where no control takes the touch.
+    /// foot: a tap on a part under that card lands on the card. Each drag is made in the page's left margin,
+    /// where no control takes the touch: in the right one it can take hold of the scroll indicator, which
+    /// scrolls the page the other way.
     @MainActor
     private func bring(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
@@ -290,8 +291,8 @@ final class AskAgainTests: ScreenshotTestCase {
             let away = (element.frame.midY - (top + foot.frame.minY) / 2) / screen.height
             let by = min(0.25, max(0.03, abs(away)))
             let (from, to) = away > 0 ? (0.45, 0.45 - by) : (0.2, 0.2 + by)
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.975, dy: from)).press(
-                forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.975, dy: to)),
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: from)).press(
+                forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: to)),
                 withVelocity: .slow, thenHoldForDuration: 0.3
             )
         }

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { registerAccountDeletion, registerAccountName, registerAccountSignedIn, registerAccountSignedOut } from "./account-routes.js";
 import { registerAi } from "./ai-routes.js";
-import { AnalyzeError, PRICE_CEILING, costAtMostUsd, costUsd } from "./analyze.js";
+import { AnalyzeError, DEFAULT_MODEL, PRICE_CEILING, costAtMostUsd, costUsd } from "./analyze.js";
 import {
   DISK_FULL, HttpError, Name, WRITE_FAILED, WRITE_FAILED_CODES, accountName, appVersion,
   cleanDateName, cleanName, emailAddress, madeUpName, many, nameLeftEmpty, nameShows, parse, passwordTooLong, signupTag, strictContext, textSent, versionBefore,
@@ -279,7 +279,7 @@ export function createApp({
   openSignup = false,
   // The model `analyze` asks, and the other models an admin's meal is estimated on beside
   // it: [{ model, analyze }]. With none, nobody gets a comparison.
-  aiModel = "claude-opus-5-5", compareAnalyzers = [],
+  aiModel = DEFAULT_MODEL, compareAnalyzers = [],
   // What an admin should be told about the database backups, or null while they are healthy.
   backupWarning = () => null,
   // What stores the record of each account deleted beside the backups (makeDeletionRecords in
@@ -392,7 +392,9 @@ export function createApp({
   // sign-in check (below). There is no reader for every request.
   const smallBody = express.json({ limit: "16kb" });
   // The routes that open an emailed link, or ask for one, take an address, a token or a new
-  // password: a 200-character password written all in \uXXXX escapes is 1,200 bytes.
+  // password. A browser's JSON.stringify writes a 200-character password in 1,200 bytes at most. A
+  // client that writes every character as \uXXXX sends 12 bytes for one outside the basic plane, so
+  // 200 emoji written that way make a body over the limit, answered 413.
   const tinyBody = express.json({ limit: "2kb" });
   const photoRoutes = ["/api/analyze", "/api/foods/label"];
   const photoBody = express.json({ limit: "8mb" }); // one photo of up to 5 MiB of base64, or two

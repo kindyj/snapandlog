@@ -47,8 +47,9 @@ if (noAccount.length) {
   );
 }
 
-// The other models an admin's meal is estimated on, beside the usual one.
-const compareModels = list(env.COMPARE_MODELS ?? "claude-sonnet-5-5,claude-haiku-5-5").filter((m) => m !== model);
+// The other models an admin's meal is estimated on, beside the usual one: none unless named here,
+// and then an admin gets the usual model's one estimate, as everyone does.
+const compareModels = list(env.COMPARE_MODELS || "").filter((m) => m !== model);
 
 // The database is copied to blob storage when the host says where. Without it there is no
 // backup at all, and an admin is told so.

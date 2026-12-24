@@ -14,7 +14,7 @@ How Claude is called: the model, who may call it, the admin's comparison of mode
 
 ## The model
 
-- Claude is called with the `claude-opus-5-5` model unless `CLAUDE_MODEL` says otherwise, through the official `@anthropic-ai/sdk`, with a zod schema so the reply is always the same JSON shape.
+- Claude is called with the `claude-sonnet-5-6` model (`DEFAULT_MODEL` in `server/analyze.js`; `claude-opus-5-5` before 2026-12-24) unless `CLAUDE_MODEL` says otherwise, through the official `@anthropic-ai/sdk`, with a zod schema so the reply is always the same JSON shape.
 
 ## Who may call it
 
@@ -75,14 +75,14 @@ The rules are Josh's, on #65; what #65 did not say was chosen as the smallest sa
   - Admins see `budget_warning` on `GET /api/days/:day`, in red on Today. The admin screen shows the spend, the calls, and what is held for how many, with the way to let held calls go ("Letting go of held calls", below).
 - **What a call holds while its cost is not known.** A free call's row holds the most that one call could cost (`ai_calls.reserve_microusd`, from `worstUsd` on its AI function, `ask.worstUsd` in `server/analyze.js`), worked out from the request itself:
   - its input at most: the UTF-8 bytes of the system prompt, the schema and the text sent (a token is at least one byte), 5,000 tokens a photo, and 2,000 more for the API's own wrapping (the message format, the structured output's instructions), which Anthropic does not count out;
-  - the 5,000 a photo rests on the claude-api reference's model-migration guide: a full-resolution image uses "up to ~4784 tokens" on Opus 4.7 and later, and 4,784 at the limit on Sonnet 5;
+  - the 5,000 a photo rests on the claude-api reference's model-migration guide: a full-resolution image uses "up to ~4784 tokens" on Opus 4.7 and later, and 4,784 at the limit on Sonnet 5 and Sonnet 5.6;
   - its `max_tokens` out;
-  - at its model's price and at each model it may fall back to (Opus 5.5: Opus 5 and Opus 4.8; Sonnet 5.5: Sonnet 5; Haiku has none; another model, two attempts at the highest prices known). Every one is counted: the default fallback picks one by the kind of decline, and the guide does not say a fallback's own decline cannot go on to another;
+  - at its model's price and at each model it may fall back to (Sonnet 5.6: Sonnet 5.5 and Sonnet 5; Sonnet 5.5: Sonnet 5; Opus 5.5: Opus 5 and Opus 4.8; Haiku has none; another model, two attempts at the highest prices known). Every one is counted: the default fallback picks one by the kind of decline and is "one level deep" (Anthropic's server-side fallback page, read 2026-12-24), so this errs high;
   - on every request the SDK may send: 1 plus its `maxRetries` (2 for the person's own calls, sent again after a timeout, a lost connection, a 408, 409, 429 or 5xx; 0 for the serving guess). The app sets `maxRetries` on every client it makes (the SDK's own default of 2, or 0 for the serving guess), so the worst case knows it;
   - all of it at 1.1 times the price, the US-only rate, since where a call will run is not known before its answer ("Where a call runs", below).
-- **What the holds come to** (worked out 2026-12-07): about $1.15 for an estimate with a short note and no photo, $1.67 with a photo and a 2,000-character note of 3-byte characters (about 16,200 tokens in, the largest input counted), $0.96 for the longest food lookup, $1.15 for a label read with both photos and $0.0009 for a serving guess.
-  - The test of a total outage checks that the dearest 3, about $5.02, are under $5.05.
-  - What they really cost is far less (production's estimates by 2026-12-01: about 3,000 tokens in and at most 1,442 out, a few cents).
+- **What the holds come to** (worked out 2026-12-24, on Sonnet 5.6): about $0.49 for an estimate with a short note and no photo, $0.72 with a photo and a 2,000-character note of 3-byte characters (about 16,200 tokens in, the largest input counted), $0.41 for the longest food lookup, $0.49 for a label read with both photos and $0.0009 for a serving guess.
+  - The test of a total outage checks that the dearest 3, about $2.15, are under $2.20.
+  - What they really cost is far less (production's estimates by 2026-12-01: about 3,000 tokens in and at most 1,442 out, a few cents, on the models of the time; not measured on Sonnet 5.6).
   - The FAKE_AI stand-ins hold what the real calls would.
   - A function that gives no worst case (only a test's stand-in) holds `LIMITS.freeCallReserveCents`, 15 cents.
 - **How long a hold lasts:**
@@ -98,7 +98,7 @@ The rules are Josh's, on #65; what #65 did not say was chosen as the smallest sa
     - A process the host stops with SIGTERM waits for its calls first ("When the process is stopped", below); one killed outright, or that outlasts the wait, leaves its calls held.
     - The app never learns what such a call cost (it reads no usage from Anthropic afterwards), so its worst case stays in the month it was made in.
     - Each is one of the account's uses, a lost connection too.
-  - **What that costs:** in an outage between the app and Anthropic in which every free call ends in a connection lost once made or a timeout, one account holds at most its 3 uses' worth, about $5 at the dearest, and is then told its month is used.
+  - **What that costs:** in an outage between the app and Anthropic in which every free call ends in a connection lost once made or a timeout, one account holds at most its 3 uses' worth, about $2.15 at the dearest, and is then told its month is used.
     - A 5xx, a 429, a 404, a 409 or another status that turns the request away whatever was sent ("A call that failed before an answer", below) holds nothing and is not a use, nor does an outage in which no request leaves the server (the address not found, the connection refused or never made).
     - Many different accounts each doing that can hold the budget until the 1st. The admin's remedy is the next item; otherwise left as it is (named for Josh on PR #279).
   - **Letting go of held calls.** The admin screen shows what is held and on how many calls, and how many of them began over an hour ago (`LIMITS.heldReleaseMinutes`, 60; `ai_calls.held_at`, the call's start, kept only while it holds).
@@ -108,7 +108,7 @@ The rules are Josh's, on #65; what #65 did not say was chosen as the smallest sa
     - Each stays one of its account's uses; only its hold goes.
     - Chosen over "raise the budget", which would leave the holds and lift the floor for the rest of the month.
   - Not counted (a known gap, from before the program): when the SDK sent a request again after a timeout or a lost connection and a later one was answered, or ended in an error status, only that last reply comes back; the earlier request may also have been billed. What closing it would take (Anthropic's Usage and Cost Analytics API and an Admin API key only Josh can create, or a hold for each lost try, which needs neither) is written up on #283; nothing is built.
-- **Prices.** `PRICES` in `server/analyze.js` has every model the claude-api reference lists as current (`shared/models.md`), at its model table's prices (read 2026-12-07), in dollars a million tokens:
+- **Prices.** `PRICES` in `server/analyze.js` has every model the claude-api reference lists as current (`shared/models.md`), at its model table's prices (read 2026-12-07), and Sonnet 5.6 at the price on Anthropic's pricing page (platform.claude.com/docs/en/about-claude/pricing, read 2026-12-24), in dollars a million tokens:
 
 | Models | Input | Output |
 | --- | --- | --- |
@@ -116,14 +116,14 @@ The rules are Josh's, on #65; what #65 did not say was chosen as the smallest sa
 | Fable 5.1, Mythos 5.1, Fable 5, Mythos 5 | $10 | $50 |
 | Opus 5.5 | $4 | $20 |
 | Opus 5, 4.8, 4.7 and 4.6 | $5 | $25 |
-| Sonnet 5.5 and 5 | $2 | $10 |
+| Sonnet 5.6, 5.5 and 5 | $2 | $10 |
 | Sonnet 4.6 | $3 | $15 |
 | Haiku 5.5 | $0.10 | $0.50 |
 | Haiku 4.5 | $1 | $5 |
 
 - `test/analyze.test.js` holds the same table, so a price changed in one place fails it, and checks that every model the app is set to call by default has a price.
 - Two cases of a model with no price:
-  - **A model the app is set to call**: `CLAUDE_MODEL`, the serving guess's Haiku, or a fallback the app names for them (`models` on each AI function: Opus 5.5's Opus 5 and Opus 4.8, Sonnet 5.5's Sonnet 5, Fable 5.2's and Fable 5.1's Opus 5 and Opus 4.8).
+  - **A model the app is set to call**: `CLAUDE_MODEL`, the serving guess's Haiku, or a fallback the app names for them (`models` on each AI function: Opus 5.5's Opus 5 and Opus 4.8, Sonnet 5.6's Sonnet 5.5 and Sonnet 5, Sonnet 5.5's Sonnet 5, Fable 5.2's and Fable 5.1's Opus 5 and Opus 4.8).
     - Free uses stop as when the budget cannot be read ("Fail closed", below): the budget could not count what the calls cost.
     - The admin's Today says which model and why, and to add its price or set `CLAUDE_MODEL` to a model that has one and restart.
     - It is known at start and only an admin's change ends it, so no single answer can stop free uses.
@@ -196,8 +196,9 @@ The rules are Josh's, on #65; what #65 did not say was chosen as the smallest sa
 
 ## The admin's comparison
 
+- **Off unless `COMPARE_MODELS` names a model** (since 2026-12-24): an admin then gets the usual model's one estimate, with no `comparison`, as everyone does. The rest of this section is what happens when it is set.
 - An admin's meal estimate is run on several models at once (issue #45), so Josh can judge whether a cheaper model is good enough.
-- `POST /api/analyze` asks the usual model and each model in `COMPARE_MODELS` (default `claude-sonnet-5-5,claude-haiku-5-5`) in parallel, and replies with the usual `estimate` plus `comparison`: every model's estimate, time, tokens and cost.
+- `POST /api/analyze` asks the usual model and each model in `COMPARE_MODELS` (comma-separated, such as `claude-opus-5-5,claude-haiku-5-5`) in parallel, and replies with the usual `estimate` plus `comparison`: every model's estimate, time, tokens and cost.
 - The usual model's failure fails the request, as it would with no comparison; another model's failure is just that model's result.
 - The screen shows them all, and "Use this one" starts the draft from another model's.
 - Every answer is kept in `comparisons` and `comparison_results`; saving the meal fills in `comparisons.meal_id` and `picked_model`, so the meal as the person corrected it sits beside what each model said.
@@ -299,8 +300,9 @@ The rules are Josh's, on #65; what #65 did not say was chosen as the smallest sa
 | Label read | 2,000 |
 | Serving guess (`SERVING_MAX_TOKENS`, above) | 1,000 |
 
-- The evidence: the 16 calls with tokens on production by 2026-12-01 used at most 1,442 output tokens (Opus at most 999), and the longest estimate the limits below allow is about 2,500.
+- The evidence: the 16 calls with tokens on production by 2026-12-01 used at most 1,442 output tokens (Opus at most 999; none were on Sonnet 5.6), and the longest estimate the limits below allow is about 2,500.
 - A reply cut off at the limit (`stop_reason` `max_tokens`) answers 502 "The AI's answer was cut off. Try again."
+- Only a reply with `stop_reason` `end_turn` is read, from its last text block. Sonnet 5.6 can stop with `schema_enforcement_failed` (HTTP 200, billed), and Anthropic says to discard that reply: it answers 502 as unreadable, with its tokens recorded (platform.claude.com/docs/en/build-with-claude/structured-outputs/troubleshooting, read 2026-12-24).
 - `ai_calls` has no column for the kind of call, so the per-kind numbers can only be tuned from the log lines (`estimate ...:`, `food lookup:`, `label read ...:`).
 - A reply is cut to fit, never refused for its length (issue #32 finding 1).
   - The SDK sends a zod `.max()` only as description text and checks it after the reply is paid for, so the schemas carry no `.max()`.
@@ -393,7 +395,7 @@ The rules are Josh's, on #65; what #65 did not say was chosen as the smallest sa
 
 ## When the process is stopped
 
-- A process killed with a free call under way leaves that call held at its worst case (about $1.15 for an estimate) and one of its account's uses, until the month ends or an admin lets it go (#283).
+- A process killed with a free call under way leaves that call held at its worst case (about $0.49 for an estimate with no photo) and one of its account's uses, until the month ends or an admin lets it go (#283).
 - So on SIGTERM (`server/shutdown.js`, wired in `server/index.js`) the server:
   - takes no new connection (`server.close()`), and refuses every new AI call with a 503 "The server is restarting. Try again in a minute." before anything is written or sent (`app.locals.stopAiCalls`; a keep-alive connection that had a request under way stays open, so a request can still arrive on it);
   - waits for the AI calls under way (`inFlight` in `server/app.js`, every call `startAiCall` started, free or not), which end and are recorded as always, so a free one is counted at what it cost;

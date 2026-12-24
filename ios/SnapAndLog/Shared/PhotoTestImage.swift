@@ -9,10 +9,18 @@ import UniformTypeIdentifiers
 /// bundled.
 nonisolated enum PhotoTestImage {
     /// The launch-environment variable that makes "Choose a photo" hand back this photo at once, as a
-    /// UI test needs: the simulator in CI cannot drive the system's photo picker reliably. Set it to "1".
+    /// UI test needs: the simulator in CI cannot drive the system's photo picker reliably.
+    /// Set it to "1", or to "fail" for a photo that cannot be had (`PhotoPicker`).
     static let setting = "SNAPLOG_TEST_PHOTO"
 
-    static var isOn: Bool { ProcessInfo.processInfo.environment[setting] == "1" }
+    static var isOn: Bool { ProcessInfo.processInfo.environment[setting] == "1" || fails }
+
+    static var fails: Bool { ProcessInfo.processInfo.environment[setting] == "fail" }
+
+    /// The file "Choose a photo" hands back: the photo, or with "fail" one that is no photo.
+    static func chosen() -> Data {
+        fails ? Data("not a photo".utf8) : jpeg()
+    }
 
     /// A JPEG stored `width` by `height` in four coloured quarters, red at the top left, green at the top
     /// right, blue at the bottom left and white at the bottom right, carrying what a phone's photo

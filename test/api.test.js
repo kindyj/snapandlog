@@ -465,11 +465,11 @@ test("a photo, a description, or both become an estimate; the daily cap stops a 
   assert.equal((await hal("POST", "/api/analyze", { image: PHOTO })).status, 429);
   assert.equal((await rae("POST", "/api/analyze", { image: PHOTO })).status, 200, "the cap is per person");
 
-  // The fake AI reports 2000 input and 500 output tokens on Opus 5.5: $0.018 a call.
+  // The fake AI reports 2000 input and 500 output tokens on Sonnet 5.6: $0.009 a call.
   const halUse = (await hal("GET", "/api/usage")).body;
   assert.equal(halUse.estimates, 2, "refused and rejected requests are not counted");
-  assert.ok(Math.abs(halUse.cost_usd - 0.036) < 1e-9);
-  assert.equal(halUse.recent[0].model, "claude-opus-5-5");
+  assert.ok(Math.abs(halUse.cost_usd - 0.018) < 1e-9);
+  assert.equal(halUse.recent[0].model, "claude-sonnet-5-6");
   assert.equal((await rae("GET", "/api/usage")).body.estimates, 1, "usage is per person");
 });
 
@@ -1178,7 +1178,7 @@ test("only an admin gets every model's estimate, and the host alone decides who 
   const first = await ann("POST", "/api/analyze", { image: PHOTO, note: "extra butter" });
   assert.equal(first.status, 200);
   const { id, results } = first.body.comparison;
-  assert.deepEqual(results.map((r) => r.model), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+  assert.deepEqual(results.map((r) => r.model), ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"]);
   assert.deepEqual(first.body.estimate, results[0].estimate, "the estimate is the usual model's");
   assert.equal(results[0].estimate.items[0].calories, 280);
   assert.equal(results[1].estimate.items[0].calories, 252, "each model's own numbers come back");
@@ -1192,18 +1192,18 @@ test("only an admin gets every model's estimate, and the host alone decides who 
   assert.equal((await ann("POST", "/api/analyze", { note: "toast" })).status, 429);
   const use = (await ann("GET", "/api/usage")).body;
   assert.equal(use.estimates, 4, "every call that worked is in the usage total");
-  assert.ok(Math.abs(use.cost_usd - 2 * (0.018 + 0.009)) < 1e-9);
+  assert.ok(Math.abs(use.cost_usd - 2 * (0.009 + 0.009)) < 1e-9);
 
   // Saving the meal ties it to the comparison, with the model the person started from.
   const comparison = () => db.prepare("SELECT user_id, has_photo, note, meal_id, picked_model FROM comparisons WHERE id = ?").get(id);
   assert.deepEqual({ ...comparison() }, { user_id: annId, has_photo: 1, note: "extra butter", meal_id: null, picked_model: null });
-  const theirs = await bo("POST", "/api/meals", meal({ comparison_id: id, picked_model: "claude-opus-5-5" }));
+  const theirs = await bo("POST", "/api/meals", meal({ comparison_id: id, picked_model: "claude-sonnet-5-6" }));
   assert.equal(theirs.status, 201);
   assert.equal(comparison().meal_id, null, "nobody else can attach a meal to it");
   const saved = await ann("POST", "/api/meals", meal({ comparison_id: id, picked_model: "claude-sonnet-5-5" }));
   assert.deepEqual([comparison().meal_id, comparison().picked_model], [saved.body.id, "claude-sonnet-5-5"]);
   const kept = db.prepare("SELECT model, estimate IS NOT NULL AS answered, error FROM comparison_results WHERE comparison_id = ? ORDER BY rowid").all(id);
-  assert.deepEqual(kept.map((r) => [r.model, r.answered]), [["claude-opus-5-5", 1], ["claude-sonnet-5-5", 1], ["claude-haiku-5-5", 0]]);
+  assert.deepEqual(kept.map((r) => [r.model, r.answered]), [["claude-sonnet-5-6", 1], ["claude-sonnet-5-5", 1], ["claude-haiku-5-5", 0]]);
 
   setAdmins(db, []);
   assert.equal((await ann("GET", "/api/me")).body.user.role, "user", "leaving an account off the list demotes it");
@@ -1564,7 +1564,7 @@ test("deleting an account with its password takes every row the person had, and 
   assert.equal((await dell("POST", "/api/foods/barcode/12345670/serving-guess")).body.product.serving_guess.serving_g, 35);
   assert.equal((await dell("POST", "/api/foods/lookup", { food: "peanut butter" })).status, 200);
   const items = [meal().items[0], { name: "Beans", portion: "1 cup", grams: 170, calories: 230, protein_g: 15, carbs_g: 40, fat_g: 1 }];
-  const saved = await dell("POST", "/api/meals", meal({ thumb: PHOTO, items, comparison_id: compared.id, picked_model: "claude-opus-5-5" }));
+  const saved = await dell("POST", "/api/meals", meal({ thumb: PHOTO, items, comparison_id: compared.id, picked_model: "claude-sonnet-5-6" }));
   assert.equal(saved.status, 201);
   const zip = await dell("GET", "/api/export/photos"); // counts one photo download (issue #287)
   assert.equal(zip.status, 200);
@@ -1930,7 +1930,7 @@ test("a failure to add to ai_spend is logged, and the call is still answered and
     assert.ok(res.body.estimate.items.length > 0);
     assert.deepEqual(
       { ...site.db.prepare("SELECT model, input_tokens, output_tokens FROM ai_calls WHERE user_id = ?").get(id) },
-      { model: "claude-opus-5-5", input_tokens: 2000, output_tokens: 500 },
+      { model: "claude-sonnet-5-6", input_tokens: 2000, output_tokens: 500 },
     );
     assert.equal(site.db.prepare("SELECT COUNT(*) AS n FROM ai_spend").get().n, 0);
     assert.ok(said.some((l) => /^ai_spend: could not record estimate photo=false .*the disk is full, say/.test(l)), said.join("\n"));

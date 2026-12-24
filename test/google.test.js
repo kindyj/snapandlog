@@ -166,7 +166,7 @@ test("a new Google account still owes a name and the invite code before it is an
   assert.equal(ok.body.user.name, "Pat");
   assert.equal(ok.body.user.has_password, false);
   assert.deepEqual(ok.body.user.google, { email: "pat@example.com" });
-  assert.deepEqual(phone.cookies(), ["sid"], "the sign-up cookie is gone and a session has begun");
+  assert.deepEqual(phone.cookies(), ["sid", "was-in"], "the sign-up cookie is gone and a session has begun");
   assert.equal((await phone("GET", "/api/me")).body.user.name, "Pat");
   assert.equal((await phone("GET", "/api/signup")).status, 410, "the sign-up cannot be used twice");
 });
@@ -324,12 +324,13 @@ test("another site cannot start linking a Google account, whatever the cookie do
   for (const headers of [
     { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }, { Origin: "https://evil.example" },
     { Origin: "null" }, { Origin: "http://app.example" }, { "Sec-Fetch-Site": "same-origin", Origin: "https://evil.example" },
+    { "Sec-Fetch-Site": "none" },
   ]) {
     const refused = await pam("POST", "/auth/google/link", undefined, headers);
     assert.equal(refused.location, "/?auth=linkothersite", JSON.stringify(headers));
   }
   assert.equal(sentTo.length, before, "none of them went to Google");
-  assert.deepEqual(pam.cookies(), ["sid"], "nor began a sign-in");
+  assert.deepEqual(pam.cookies(), ["sid", "was-in"], "nor began a sign-in");
   // From the site itself (PUBLIC_URL's origin here), it starts and links.
   const fromHere = await pam("POST", "/auth/google/link", undefined, { "Sec-Fetch-Site": "same-origin", Origin: "https://app.example" });
   const state = new URL(fromHere.location).searchParams.get("state");
@@ -499,6 +500,7 @@ test("a deletion is not confirmed by another Google account, another session, an
   for (const headers of [
     { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }, { Origin: "https://evil.example" },
     { Origin: "null" }, { Origin: "http://app.example" }, { "Sec-Fetch-Site": "same-origin", Origin: "https://evil.example" },
+    { "Sec-Fetch-Site": "none" },
   ]) {
     const refused = await hal("POST", "/auth/google/delete", undefined, headers);
     assert.equal(refused.location, "/?auth=othersite", JSON.stringify(headers));
@@ -979,12 +981,12 @@ test("on an https site a plain-named Google cookie is not accepted, and the real
 
     // Sign-up, sign-out, sign-in and linking all work through the renamed cookies.
     assert.equal((await owner("POST", "/api/signup", { name: "Olive", familyCode: "pancakes", ...BOXES })).status, 201);
-    assert.deepEqual(owner.cookies(), ["__Host-sid"]);
+    assert.deepEqual(owner.cookies(), ["__Host-sid", "__Host-was-in"]);
     assert.equal(await owner.google("olive"), "/");
     const pw = browser();
     await pw("POST", "/api/register", { name: "Pw", password: "longenough", familyCode: "pancakes", ...BOXES });
     assert.equal(await pw.google("pwgoogle", { link: true }), "/?auth=linked");
-    assert.deepEqual(pw.cookies(), ["__Host-sid"], "the flow cookie is cleared again");
+    assert.deepEqual(pw.cookies(), ["__Host-sid", "__Host-was-in"], "the flow cookie is cleared again");
   });
 });
 

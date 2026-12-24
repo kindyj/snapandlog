@@ -320,7 +320,8 @@ test("the app's Google routes are the app's only; with no iOS client they do not
       for (const cookie of [undefined, "__Host-sid=ida-browser"]) {
         const res = await ask("POST", url, { version: null, cookie, body: { id_token: "x", nonce: "y" } });
         assert.deepEqual([res.status, res.body?.error], [url.startsWith("/api/me") && !cookie ? 401 : 403, url.startsWith("/api/me") && !cookie ? "Please sign in." : "This is for the iPhone app. On the website, use Sign in with Google."], `${url} ${cookie}`);
-        assert.deepEqual(res.set, [], url);
+        // Only a signed-in browser without the marker is given it (#241); nothing else is set.
+        assert.deepEqual(res.set, url.startsWith("/api/me") && cookie ? ["__Host-was-in=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=34128000; Secure"] : [], url);
       }
       const big = { id_token: "x".repeat(17 * 1024), nonce: "y" };
       const signedOut = !url.startsWith("/api/me");

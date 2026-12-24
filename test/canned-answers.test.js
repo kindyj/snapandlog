@@ -518,7 +518,7 @@ kind("the calorie goal, the plan and the protein goal", async (t, same) => {
   same(await kim("PUT", "/api/plan", KIM), "goal-answers/plan-pat.json");
   same(await kim("GET", "/api/me"), "goal-answers/me-kim.json", "today-plan-answers/GET api_me.json");
   ok(await kim("PUT", "/api/weights/2026-12-01", { weight_lb: 170 }));
-  same(await kim("PUT", "/api/plan", { ...KIM, goal_day: "2026-12-20" }), "goal-answers/plan-too-soon.json");
+  same(await kim("PUT", "/api/plan", { ...KIM, goal_day: "2026-12-20" }), "goal-answers/plan-by-date-fast.json");
   same(await kim("PUT", "/api/plan", { ...KIM, goal_day: "2027-09-01" }), "goal-answers/plan-by-date.json");
   same(await kim("PUT", "/api/me", { calorie_goal: 1900 }), "goal-answers/fixed-1900.json");
   same(await kim("DELETE", "/api/plan"), "goal-answers/plan-ended.json");

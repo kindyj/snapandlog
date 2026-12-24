@@ -29,7 +29,7 @@ const START = Date.parse("2026-12-06T12:00:00Z");
 const SECOND = 1000;
 const DAY = 86_400_000;
 const BY_HAND = "Enter the meal by hand.";
-const ESTIMATE_COST = costUsd("claude-opus-5-5", 2000, 500); // what fakeAnalyzer says each estimate used
+const ESTIMATE_COST = costUsd("claude-sonnet-5-6", 2000, 500); // what fakeAnalyzer says each estimate used
 const NOTICE =
   "Thank you for helping us test Snap and Log. You hold an early-adopter seat. It gives you 10 AI uses a day, free. You keep it " +
   "for as long as you save a meal or a weight at least once every 30 days. After 30 days with neither, the seat ends and you " +
@@ -84,7 +84,7 @@ async function start(
     },
     mailTickMs: DAY,
     seatTickMs: DAY,
-    limits: { mailVisitorPerHour: 1000, mailNetworkPerHour: 1000, ...limits },
+    limits: { mailVisitorPerHour: 1000, mailNetworkPerHour: 1000, hashVisitorPer15Min: 1e6, ...limits },
   });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -238,7 +238,7 @@ const apiError = (status, type, message) =>
  * The API's answer to an estimate, from `model`, 2,000 tokens in and 500 out, run under global
  * routing; `usage` changes or adds to that.
  */
-const estimateReply = (model = "claude-opus-5-5", usage = {}) =>
+const estimateReply = (model = "claude-sonnet-5-6", usage = {}) =>
   new Response(
     JSON.stringify({
       id: "msg_test", type: "message", role: "assistant", model, stop_reason: "end_turn", stop_sequence: null,
@@ -856,9 +856,9 @@ test("the budget: once the month's free spend reaches it, free uses stop for eve
   // Last month's free spend and this month's spend by holders are not this month's free spend.
   spend(db, "2026-11-30", 50);
   spend(db, "2026-12-06", 50, null);
-  spend(db, "2026-12-01", 9.99);
-  assert.equal((await estimate(fay)).status, 200, `$9.99 and one estimate's $${ESTIMATE_COST} is under $10`);
-  assert.equal((await env.ai(fay)).shared_out, true, "$10.008 is not");
+  spend(db, "2026-12-01", 9.995);
+  assert.equal((await estimate(fay)).status, 200, `$9.995 and one estimate's $${ESTIMATE_COST} is under $10`);
+  assert.equal((await env.ai(fay)).shared_out, true, "$10.004 is not");
   await refusedEverywhere(env, fay, 429, sharedOut("January 1"));
   const gus = await env.account("Gus");
   assert.deepEqual(await env.ai(gus), {
@@ -870,11 +870,11 @@ test("the budget: once the month's free spend reaches it, free uses stop for eve
   assert.equal((await estimate(ivy)).status, 200, "a holder goes on");
   assert.equal((await estimate(ada)).status, 200, "an admin goes on");
   const day = (await ada("GET", "/api/days/2026-12-06")).body;
-  assert.equal(day.budget_warning, "This month's free AI budget is spent ($10.01 of $10.00): free uses are stopped for every account without a seat until the 1st (UTC).");
+  assert.equal(day.budget_warning, "This month's free AI budget is spent ($10.00 of $10.00): free uses are stopped for every account without a seat until the 1st (UTC).");
   assert.equal((await fay("GET", "/api/days/2026-12-06")).body.budget_warning, undefined, "only an admin is told");
   const report = (await ada("GET", "/api/admin/program")).body.spend;
   assert.deepEqual([report.calls, report.held_calls, report.held_usd, report.budget_usd, report.unpriced], [2, 0, 0, 10, []]);
-  assert.ok(Math.abs(report.usd - (9.99 + ESTIMATE_COST)) < 1e-9);
+  assert.ok(Math.abs(report.usd - (9.995 + ESTIMATE_COST)) < 1e-9);
   // A higher budget lets them in again at once; so does the 1st.
   env.set({ budget_cents: 2000 });
   assert.equal((await estimate(fay)).status, 200);
@@ -963,14 +963,14 @@ test("the budget cannot be counted: free uses stop with a 503, the admin is told
   assert.equal(said.filter((l) => l.startsWith("Free AI program: free uses are stopped")).length, 1);
 });
 
-test("a free call that a fallback model answered is priced, so free uses go on for everyone (Opus 5.5 may fall back to Opus 5 or Opus 4.8)", async (t) => {
+test("a free call that a fallback model answered is priced, so free uses go on for everyone (Sonnet 5.6 may fall back to Sonnet 5.5 or Sonnet 5)", async (t) => {
   // The note names the model the stand-in says answered, as response.model does after a fallback.
-  // "declined" is a call Opus 5.5 declined before Opus 4.8 answered it, with both attempts, as
+  // "declined" is a call Sonnet 5.6 declined before Sonnet 5.5 answered it, with both attempts, as
   // ask() reads them from usage.iterations.
-  const fallbacks = ["claude-opus-5", "claude-opus-4-8", "claude-sonnet-5"];
+  const fallbacks = ["claude-sonnet-5-5", "claude-sonnet-5", "claude-opus-4-8"];
   const declined = [
-    { model: "claude-opus-5-5", input_tokens: 2000, output_tokens: 40 },
-    { model: "claude-opus-4-8", input_tokens: 2100, output_tokens: 500 },
+    { model: "claude-sonnet-5-6", input_tokens: 2000, output_tokens: 40 },
+    { model: "claude-sonnet-5-5", input_tokens: 2100, output_tokens: 500 },
   ];
   const analyze = async (input) => {
     const answer = await fakeAnalyzer(input);
@@ -1023,7 +1023,7 @@ test("a model the app is set to call with no price stops free uses before anythi
 });
 
 test("a free call answered by a model nobody set the app to call, with no known price, is counted at the highest prices known; free uses go on, and the admin is told", async (t) => {
-  // The app is set to call Opus 5.5 (and names Opus 5 and Opus 4.8 as its fallbacks), all priced.
+  // The app is set to call Sonnet 5.6 (and names Sonnet 5.5 and Sonnet 5 as its fallbacks), all priced.
   const analyze = Object.assign(
     async (input) => ({ ...(await fakeAnalyzer(input)), usage: { model: "claude-mystery-1", input_tokens: 2000, output_tokens: 500, geo: "global" } }),
     { worstUsd: fakeAnalyzer.worstUsd, models: fakeAnalyzer.models },
@@ -1038,7 +1038,7 @@ test("a free call answered by a model nobody set the app to call, with no known 
   assert.equal(report.spend.fault, undefined, "the month does not stop for want of a price");
   assert.deepEqual(report.spend.unpriced, ["claude-mystery-1"]);
   // The highest prices known are Fable 5.1's and Fable 5's, $10 and $50 a million tokens: 4.5 cents,
-  // which reaches the 4-cent budget where Opus 5.5's own price, 1.8 cents, would not.
+  // which reaches the 4-cent budget where Sonnet 5.6's own price, 0.9 cents, would not.
   assert.ok(Math.abs(report.spend.usd - costUsd("claude-fable-5", 2000, 500)) < 1e-9, String(report.spend.usd));
   assert.match(report.warning, /^This month's free AI budget is spent/);
   assert.match(
@@ -1096,7 +1096,7 @@ test("as the terms say, a request the API cannot use is a use (a 400, a 413, ano
     [apiError(422, "invalid_request_error", "Unprocessable"), 502, true],
     // Refused whatever was sent: the model is not available to the account, a conflict, and a status
     // Anthropic's errors page does not list ("will not take the app's requests", "a fault of its own").
-    [apiError(404, "not_found_error", "model: claude-opus-5-5"), 502, false],
+    [apiError(404, "not_found_error", "model: claude-sonnet-5-6"), 502, false],
     [apiError(409, "conflict_error", "Conflict"), 502, false],
     [apiError(422, "unprocessable_entity_error", "Unprocessable"), 502, false],
   ];
@@ -1141,8 +1141,8 @@ test("an estimate that timed out, or lost its connection, is held at its own wor
   const eve = await env.account("Eve");
   const fay = await env.account("Fay");
   const each = analyze.worstUsd({ mediaType: null, base64: null, note: "a bowl of rice", weightG: null });
-  // Opus 5.5, then Opus 5 and Opus 4.8 (the models it may fall back to), each up to 4,000 tokens out.
-  assert.ok(each > (4000 * (20 + 25 + 25)) / 1e6, String(each));
+  // Sonnet 5.6, then Sonnet 5.5 and Sonnet 5 (the models it may fall back to), each up to 4,000 tokens out.
+  assert.ok(each > (4000 * (10 + 10 + 10)) / 1e6, String(each));
   await quiet(async () => {
     assert.deepEqual((await estimate(eve)).body, { error: "Could not reach the AI. Check the connection and try again." });
     failure = new TypeError("fetch failed"); // not a timeout: the connection was lost
@@ -1159,7 +1159,7 @@ test("an estimate that timed out, or lost its connection, is held at its own wor
   assert.equal((await quiet(() => estimate(fay))).status, 502, "Fay is let through to the AI");
 });
 
-test("a total outage: one account is refused after its 3 free uses and holds about $5 at most; another is still let through, and answered once the AI is back", async (t) => {
+test("a total outage: one account is refused after its 3 free uses and holds about $2.15 at most; another is still let through, and answered once the AI is back", async (t) => {
   let down = true;
   const analyze = makeAnalyzer({ client: claudeAnswering(() => (down ? lostConnection() : estimateReply())) });
   const env = await start(t, { analyze });
@@ -1173,9 +1173,9 @@ test("a total outage: one account is refused after its 3 free uses and holds abo
   assert.deepEqual(answers[3].body, { error: `${monthOut("January 1")} ${BY_HAND}` });
   const spent = await spendNow(ada);
   assert.equal(spent.held_calls, 3);
-  assert.ok(spent.held_usd < 5, String(spent.held_usd));
+  assert.ok(spent.held_usd < 2.2, String(spent.held_usd));
   // With the app's own client, which may send each request 3 times, the dearest 3 calls one account
-  // can make hold about $5.02, at the US-only rate: a photo with the longest note (3 bytes a
+  // can make hold about $2.15, at the US-only rate: a photo with the longest note (3 bytes a
   // character, the most one UTF-16 unit takes), the longest food, a label with its front.
   const photo = { mediaType: "image/jpeg", base64: "/9j/" };
   const dearest = Math.max(
@@ -1183,7 +1183,7 @@ test("a total outage: one account is refused after its 3 free uses and holds abo
     makeFoodLookup().worstUsd({ food: "€".repeat(200) }),
     makeLabelReader().worstUsd({ label: photo, front: photo }),
   );
-  assert.ok(3 * dearest < 5.05, `3 x ${dearest}`);
+  assert.ok(3 * dearest < 2.2, `3 x ${dearest}`);
   down = false;
   const fay = await env.account("Fay");
   assert.equal((await estimate(fay)).status, 200, "the budget is still open to everyone else");
@@ -1248,7 +1248,8 @@ test("a free use whose cost could not be added to ai_spend is still counted agai
   const env = await start(t);
   const ada = await env.account("Ada", { admin: true });
   const fay = await env.account("Fay");
-  env.set({ budget_cents: 1 }); // the first estimate is let through on nothing spent; its 1.8 cents spend the budget
+  env.set({ budget_cents: 1 });
+  spend(env.db, "2026-12-06", 0.005); // the first estimate is let through on half a cent spent; its 0.9 cents spend the budget
   env.db.exec("CREATE TRIGGER no_room BEFORE INSERT ON ai_spend BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
   const error = console.error;
   console.error = () => {};
@@ -1261,7 +1262,7 @@ test("a free use whose cost could not be added to ai_spend is still counted agai
   assert.equal((await estimate(fay)).status, 429);
   assert.match(
     (await ada("GET", "/api/days/2026-12-06")).body.budget_warning,
-    /1 free AI uses this month \(about \$0\.02\) could not be written to ai_spend\. The budget counts them only until the app restarts\.$/,
+    /1 free AI uses this month \(about \$0\.01\) could not be written to ai_spend\. The budget counts them only until the app restarts\.$/,
   );
 });
 
@@ -1406,7 +1407,7 @@ test("a call is let go of only when every try of it failed before a byte was sen
 
 test("an answer whose token counts cannot be believed is counted at its call's own worst case, which the admin is told of and may let go of: it never locks the month", async (t) => {
   let usage = {};
-  const analyze = makeAnalyzer({ client: claudeAnswering(() => estimateReply("claude-opus-5-5", usage)) });
+  const analyze = makeAnalyzer({ client: claudeAnswering(() => estimateReply(undefined, usage)) });
   const env = await start(t, { analyze });
   const ada = await env.account("Ada", { admin: true });
   const each = Math.ceil(analyze.worstUsd({ mediaType: null, base64: null, note: "a bowl of rice", weightG: null }) * 1e6) / 1e6;
@@ -1442,7 +1443,7 @@ test("an answer whose token counts cannot be believed is counted at its call's o
 
 test("an answer after a fallback whose attempts' counts cannot be believed is held at the call's worst case, never spend: the month stays open (#283)", async (t) => {
   let usage = {};
-  const analyze = makeAnalyzer({ client: claudeAnswering(() => estimateReply("claude-opus-5", usage)) });
+  const analyze = makeAnalyzer({ model: "claude-opus-5-5", client: claudeAnswering(() => estimateReply("claude-opus-5", usage)) });
   const env = await start(t, { analyze });
   const ada = await env.account("Ada", { admin: true });
   const eve = await env.account("Eve");

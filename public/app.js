@@ -335,7 +335,7 @@ function beginAccount(user) {
  * when the start-up code has not run (the tests) or is over.
  */
 let startCheck = Promise.resolve();
-let accountEpoch = 0; // moves when the page forgets an account it held, and when one signs in or up
+let accountEpoch = 0; // moves when the page forgets an account it held, when one signs in or up, and on a password reset
 let adminModule = null; // the admin screen's module (adminModuleCard), once an admin has opened Settings
 
 /** A request whose answer came after the page forgot the account it was sent for, or another signed in: nothing to show. */
@@ -764,7 +764,6 @@ function viewAuth() {
     "data-form-type": register ? "password,new" : "password",
     autocomplete: register ? "new-password" : "current-password",
     required: true,
-    minlength: register ? 8 : null,
     value: state.authPassword ?? "",
     oninput: (e) => (state.authPassword = e.target.value),
   });
@@ -789,6 +788,11 @@ function viewAuth() {
   const submit = (e) => {
     e.preventDefault();
     state.goodbye = "";
+    const short = register ? shortPasswordError(password.value) : "";
+    if (short) {
+      state.error = short;
+      return render();
+    }
     run("Signing in…", async () => {
       await startCheck; // a late 401 to the start-up's check would clear this sign-in's cookie
       const body = { name: name.value, password: password.value };
@@ -871,6 +875,16 @@ function viewAuth() {
     !register && legalLinks(),
     h("p", { class: "muted small center" }, h("a", { href: "/licenses.html", target: "_blank", rel: "noopener" }, "Acknowledgements and licences")),
   );
+}
+
+/**
+ * What the page says of a new password that is too short, or "" when it is long enough. The length is
+ * counted in Unicode code points, as the server counts it (`Credentials` in server/app-helpers.js). A
+ * field's `minlength` counts UTF-16 units, so the two new-password fields carry none
+ * (kindyj/snapandlog#55).
+ */
+function shortPasswordError(password) {
+  return [...password].length < 8 ? "Use at least 8 characters." : "";
 }
 
 /** Google's own mark and wording, as its sign-in branding rules ask. `tag` is "a" or "button". */
@@ -1195,15 +1209,23 @@ function viewMailLink() {
   }
   const password = h("input", {
     id: "new-password", name: "new-password", type: "password", "data-form-type": "password,new",
-    autocomplete: "new-password", required: true, minlength: 8, value: m.password ?? "",
+    autocomplete: "new-password", required: true, value: m.password ?? "",
     oninput: (e) => (m.password = e.target.value),
   });
   const submit = (e) => {
     e.preventDefault();
+    const short = shortPasswordError(password.value);
+    if (short) {
+      state.error = short;
+      return render();
+    }
     run("Saving…", async () => {
       const { name } = await api("POST", "/api/password/reset", { token: m.token, password: password.value }, { anyAccount: true });
       // The server has ended every session of the account, and this browser's.
       forgetAccountData();
+      // The generation moves even when no account was on the page: the start-up's `/api/me` may
+      // still be out, sent with the session this browser held, and its answer is not to be kept.
+      accountEpoch += 1;
       Object.assign(state, {
         mailLink: null, authMode: "login", authName: name,
         goodbye: "Your password is changed, and the account is signed out on every phone and browser. Sign in with your new password.",
@@ -1454,12 +1476,16 @@ function viewSignup() {
   );
 }
 
+/** Said beside a pace above 1% of body weight a week. */
+const PACE_WARNING = "That is faster than usually advised.";
+
 /** One line saying where a calculated goal came from. */
 function planLine(plan) {
   const burn = `You burn about ${plan.tdee.toLocaleString()} a day at ${plan.weight_lb} lb`;
   if (plan.reached_goal) return `${burn}. You are at your goal weight, so the goal is to hold it.`;
   if (plan.deficit === 0) return `${burn}. The goal is to hold your weight.`;
   let pace = `${burn}; ${plan.deficit.toLocaleString()} under that loses ${round2(state.user.pace_pct)}% a week.`;
+  if (state.user.pace_faster_than_advised) pace += ` ${PACE_WARNING}`;
   // Off the goal-weight line: calories are given back when under it, and cut when over it.
   if (plan.adjustment) {
     const off = Math.abs(round1(plan.goal_weight_lb - plan.weight_lb));
@@ -5475,8 +5501,9 @@ function viewSettings() {
             "div",
             { class: "muted small" },
             savedByDate
-              ? `That works out to losing ${round2(u.pace_pct)}% of your weight a week.`
-              : "The pace is worked out when you save, from your weight when the plan starts. The fastest it will go is 1% a week.",
+              ? `That works out to losing ${round2(u.pace_pct)}% of your weight a week.` +
+                (u.pace_faster_than_advised ? ` ${PACE_WARNING}` : "")
+              : "The pace is worked out when you save, from your weight when the plan starts. Above 1% a week, it says so.",
           ),
         ]),
         h(

@@ -5,7 +5,7 @@
 public struct RoadLead: Equatable, Sendable {
     /// The card's big line.
     public enum Big: Equatable, Sendable {
-        /// "31.5" and, smaller, " lb to go".
+        /// "33.8" and, smaller, " lb to go".
         case toGo(String)
         /// "Goal reached".
         case reached

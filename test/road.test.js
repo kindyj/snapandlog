@@ -241,10 +241,10 @@ test("everything is compared as it is shown, to a tenth of a pound, so no two ro
 });
 
 test("a size that falls on the goal weight is a row, but no tick: the end of the bar is the goal", () => {
-  const road = roadToGoal({ ...lou, goal_weight_lb: 247.5 }, louWeights, TODAY, []);
-  assert.ok(row(road, "waist", (r) => r.waist_in === 44 && r.weight_lb === 247.5), "the size is on the road");
+  const road = roadToGoal({ ...lou, waist_weight_lb: 269.8, goal_weight_lb: 247.3 }, louWeights, TODAY, []);
+  assert.ok(row(road, "waist", (r) => r.waist_in === 44 && r.weight_lb === 247.3), "the size is on the road");
   assert.ok(road.bar.ticks.every((t) => t.at > 0 && t.at < 1), "no tick on either end");
-  assert.ok(!road.bar.ticks.some((t) => t.weight_lb === 247.5));
+  assert.ok(!road.bar.ticks.some((t) => t.weight_lb === 247.3));
 });
 
 test("an average exactly at a mark reaches it, and exactly at the goal weight reaches the goal", () => {

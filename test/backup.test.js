@@ -261,14 +261,23 @@ test("the copy is taken in steps: the server keeps answering, reads and writes g
   const before = db.prepare("SELECT count(*) AS n FROM test_writes").get().n;
   // Each step's pages are synced before the next step (fs.fdatasyncSync on the same module
   // object backup.js calls), so the last step has little left to sync.
-  const realSync = fs.fdatasyncSync;
+  const { fdatasyncSync, fsyncSync } = fs;
   let syncs = 0;
-  fs.fdatasyncSync = (fd) => {
+  let syncMs = 0; // spent in those syncs since the last look at the loop
+  const timedSync = (real) => (fd) => {
     syncs += 1;
-    return realSync(fd);
+    const from = performance.now();
+    try {
+      return real(fd);
+    } finally {
+      syncMs += performance.now() - from;
+    }
   };
+  fs.fdatasyncSync = timedSync(fdatasyncSync);
+  fs.fsyncSync = timedSync(fsyncSync);
   t.after(() => {
-    fs.fdatasyncSync = realSync;
+    fs.fdatasyncSync = fdatasyncSync;
+    fs.fsyncSync = fsyncSync;
   });
   // The copy is opened for syncing and closed again: left open, each backup would keep a
   // whole copy's disk space after the copy is deleted, on the disk the plan's apps share.
@@ -292,29 +301,62 @@ test("the copy is taken in steps: the server keeps answering, reads and writes g
     fs.openSync = realOpen;
     fs.closeSync = realClose;
   });
-  // The real sqlite.backup, counting its steps.
+  // The real sqlite.backup, counting its steps, the most pages one step copied, and the steps
+  // after which the event loop went round before the next one ended: an immediate queued as a
+  // step ends runs only if the loop is given back.
   let steps = 0;
+  let mostPages = 0;
+  let pagesCopied = 0;
+  let pagesLeft = 0;
+  let turns = 0;
+  let turnsMissed = 0;
   const backup = (source, file, options) =>
     sqlite.backup(source, file, {
       ...options,
       progress: (progress) => {
+        if (turns !== steps) turnsMissed += 1;
+        turns = steps;
         steps += 1;
+        const copied = progress.totalPages - progress.remainingPages;
+        mostPages = Math.max(mostPages, copied - pagesCopied);
+        pagesCopied = copied;
+        pagesLeft = progress.remainingPages; // what the last step, which has no callback, copies
         options.progress(progress);
+        setImmediate(() => (turns += 1));
       },
     });
 
-  // The app's traffic, every 5 ms on the same connection, and how late each tick comes.
+  // The app's traffic, every 5 ms on the same connection. Between one tick and the next: the
+  // processor time this thread used, which is judged, and the time that passed, which is only
+  // reported, with how much of it went on the copy's syncs and on this test's own queries.
+  const cpuUsage = process.threadCpuUsage ?? process.cpuUsage; // the whole process's, which is more, on a Node without the first
+  const cpuMs = () => {
+    const { user, system } = cpuUsage.call(process);
+    return (user + system) / 1000;
+  };
   const read = db.prepare("SELECT title FROM meals WHERE id = ?");
   const write = db.prepare("INSERT INTO test_writes (n) VALUES (?)");
   let reads = 0;
   let writes = 0;
   const errors = [];
-  let worstLag = 0;
+  let mostCpu = 0;
+  let worst = { held: 0, syncMs: 0, queryMs: 0 };
+  let queryMs = 0;
   let last = performance.now();
-  const traffic = setInterval(() => {
+  let lastCpu = cpuMs();
+  const look = () => {
     const now = performance.now();
-    worstLag = Math.max(worstLag, now - last - 5);
+    const cpu = cpuMs();
+    mostCpu = Math.max(mostCpu, cpu - lastCpu);
+    if (now - last - 5 > worst.held) worst = { held: now - last - 5, syncMs, queryMs };
     last = now;
+    lastCpu = cpu;
+    syncMs = 0;
+    queryMs = 0;
+  };
+  const traffic = setInterval(() => {
+    look();
+    const from = performance.now();
     try {
       read.get(1 + (reads % 1000));
       reads += 1;
@@ -323,6 +365,7 @@ test("the copy is taken in steps: the server keeps answering, reads and writes g
     } catch (err) {
       errors.push(err.message);
     }
+    queryMs = performance.now() - from;
   }, 5);
 
   let inCopy = null;
@@ -331,6 +374,9 @@ test("the copy is taken in steps: the server keeps answering, reads and writes g
   const backups = makeBackups({
     db, backup, tmpDir: path.join(dir, "copies"), log: (line) => said.push(line),
     upload: async (name, file) => {
+      // The copy is made and checked: what follows is this test's own work, not the backup's.
+      look();
+      clearInterval(traffic);
       const copy = new DatabaseSync(file, { readOnly: true });
       inCopy = copy.prepare("SELECT count(*) AS n FROM test_writes").get().n - before;
       integrity = copy.prepare("PRAGMA integrity_check").get().integrity_check;
@@ -343,11 +389,14 @@ test("the copy is taken in steps: the server keeps answering, reads and writes g
   db.close();
   t.diagnostic(
     `${(fs.statSync(path.join(dir, "live.db")).size / 2 ** 20).toFixed(0)} MiB in ${Date.now() - started} ms, ${steps} steps; ` +
-      `event loop held at most ${worstLag.toFixed(0)} ms; ${reads} reads, ${writes} writes meanwhile, ${inCopy} of them in the copy`,
+      `event loop held at most ${worst.held.toFixed(0)} ms (${worst.syncMs.toFixed(0)} in the copy's syncs, ${worst.queryMs.toFixed(0)} in this test's own queries), ` +
+      `at most ${mostCpu.toFixed(0)} ms of processor time; ${reads} reads, ${writes} writes meanwhile, ${inCopy} of them in the copy`,
   );
   assert.equal(stored, true);
   assert.ok(steps > 10, `the copy was made in steps (${steps})`);
-  assert.equal(syncs, steps, "each step's pages were synced before the next step");
+  assert.ok(mostPages <= 256 && pagesLeft <= 256, `no step copied more than 256 pages, 1 MiB (${mostPages}; ${pagesLeft} in the last)`);
+  assert.equal(syncs, steps, "each step's pages were synced once, before the next step, and nothing else was");
+  assert.equal(turnsMissed, 0, "the event loop went round between each step and the next");
   assert.deepEqual(errors, [], "no read or write failed while the copy was made");
   assert.ok(reads > 5 && writes > 5, `reads (${reads}) and writes (${writes}) went on during ${Date.now() - started} ms`);
   assert.ok(inCopy > 0, `writes made while the copy was taken are in it (${inCopy})`);
@@ -358,12 +407,13 @@ test("the copy is taken in steps: the server keeps answering, reads and writes g
   const copied = said.find((line) => line.startsWith("Backup copied "));
   assert.match(copied, /^Backup copied in (\d+) steps in \d+(\.\d)? s, longest sync \d+ ms, longest step \d+ ms; checked in \d+(\.\d)? s$/);
   assert.equal(Number(/in (\d+) steps/.exec(copied)[1]), steps + 1, "every step counted, the last (which has no callback) too");
-  // The event loop is held to a bound only on Linux, where the app runs and the CI tests:
-  // each step's sync took at most 10 ms there. On Windows a single sync takes 0.6 to 1.2 s now
-  // and then, and on a loaded machine this test (at 64 MB) held the loop 1.5 to 6.5 s in 33 of
-  // 104 runs; there the number is reported, not judged. The step and sync counts above are
-  // what pin the design everywhere: the old way, one VACUUM INTO, takes no steps at all.
-  if (process.platform === "linux") assert.ok(worstLag < 250, `the event loop was held at most ${worstLag.toFixed(0)} ms (bound 250 ms)`);
+  // How long the loop is held is the disk's doing as well as the code's: a step's sync, and each
+  // write above, waits for the disk on this thread, and a disk that stalls holds the loop for as
+  // long as it stalls. So that time is reported, not judged. What is judged is the code's part:
+  // the work between two turns of the loop is one step of 1 MiB and one sync (above), and this
+  // thread computes for no more than 250 ms, in processor time, which a slow disk or a machine
+  // busy with other work does not add to.
+  assert.ok(mostCpu < 250, `the event loop was held by at most ${mostCpu.toFixed(0)} ms of processor time (bound 250 ms)`);
 });
 
 test("a copy whose first step meets a write transaction is tried again, and lands with that write", needsBackup, async () => {

@@ -206,6 +206,7 @@ Before a deploy, the deploy script and what its guards rest on, what its real ru
 - The fake's `midDownload` and `afterLastChunk` hooks run from `pull()`, so those stops land while bytes are flowing. The test checks that a write stream was open at the stop for exactly the points where a download is running.
 - Each test asserts exit 130, no write stream open when the run ends, and the folder exactly as before. With spies on `createWriteStream`, `renameSync`, `statSync` of the copy and `rmSync` in the folder, it asserts that the abandoned flow did nothing more to the copies after the stop.
 - The tests wait for the run to end, then for the folder, the output and the fake to stay unchanged for 300 turns of the event loop and 150 ms of real time; the wait is bounded at 10 s. The turns alone take about 2 ms and missed a file written 80 ms after the stop.
+- The two tests with a body that never ends use no clock to check that the exit comes at once. They hold back every `setTimeout` made from the stop to the exit, so the 3-second bound never fires, and assert that it was the only one and was cleared. A stop that needs the bound, or waits it out, never exits there, and the test's 60-second guard fails it.
 - **Which guards a test defends** (each guard taken out in turn, the stop tests run):
 
   | Guard | Defended by |

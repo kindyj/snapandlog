@@ -13,14 +13,23 @@ import { POINT_AT } from "../server/photo-move.js";
 // more than once names its parameters (":user_id") and is bound by an object, which binds alike on
 // both Nodes.
 
-// A numbered parameter as SQL writes one: "?" and digits, not followed by a letter or digit, at the
-// start of a line, or after a space, an operator, a separator or the quote that opens a string or
-// template. After "/" it
-// counts only when "=" does not follow, so a URL's query ("/?01=...") is not one; nor is "?" after
-// a letter or digit ("ABC?17="), a ternary ("a ? 1 : 2"), "??", or a regular expression's "\d?1".
-// What this does not catch: a numbered parameter built in pieces (`?${i}`, "?" + i), and one after
-// a character not listed here (such as ")" or "]"). A "?1" inside a comment that opens mid-line is
-// flagged, which can be a false alarm and never hides one.
+// A numbered parameter as SQL writes one: "?" and digits, not followed by a letter, a digit or "_",
+// at the start of a line, or after a space, an operator, a separator or the quote that opens a
+// string or template. After "/" it counts only when "=" does not follow, so a URL's query
+// ("/?01=...") is not one; nor is "?" after a letter or digit ("ABC?17="), a ternary
+// ("a ? 1 : 2"), "??", or a regular expression's "\d?1".
+// What this does not catch:
+// - a numbered parameter built in pieces (`?${i}`, "?" + i);
+// - one after a character not listed here (such as ")" or "]", or the "n" of a "\n" written in a
+//   string);
+// - one followed straight by a letter or "_", which SQLite still reads as a numbered parameter
+//   ("SELECT ?1_x" is "?1" named "_x");
+// - anything from a line inside a template or a continued string that starts with "/*" up to the
+//   next "*/", because the check takes that line for a block comment;
+// - anything on a line inside a template or a continued string that starts with "//", because the
+//   check takes it for a line comment.
+// A "?1" inside a comment that opens mid-line is flagged, which can be a false alarm and never
+// hides one.
 const NUMBERED = /(?<=^|[\s(,=<>!+\-*|%&~;'"`])\?\d+(?!\w)|(?<=\/)\?\d+(?![\w=])/g;
 
 /**

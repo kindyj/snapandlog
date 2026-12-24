@@ -435,6 +435,21 @@ test("a reset past the visitor's password hashes for the 15 minutes is refused, 
   assert.equal((await env.reset(token)).status, 200);
 });
 
+test("a password reset counts as one of the visitor's password hashes", async (t) => {
+  const env = await start(t, { limits: { hashVisitorPer15Min: 2 } });
+  await env.signUp("Pat", "pat@example.com");
+  await env.confirm("pat@example.com");
+  await env.forgot("pat@example.com");
+  await env.flush();
+  assert.equal((await env.reset(env.mail.token("pat@example.com", "reset"), "a brand new password")).status, 200);
+  const r = await env.browser()("POST", "/api/login", { name: "Pat", password: "a brand new password" });
+  assert.deepEqual(
+    [r.status, r.body.error],
+    [429, "Too many sign-ins or sign-ups from your network. Wait 15 minutes and try again."],
+    "the sign-up and the reset were the two",
+  );
+});
+
 test("a confirming link is no reset link, and a reset link is no confirming link", async (t) => {
   const env = await start(t);
   await env.signUp("Ann", "ann@example.com");

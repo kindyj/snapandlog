@@ -175,8 +175,9 @@ export const LIMITS = {
   // faster than sign-up lets one visitor. A name the rules refuse, or a wrong password, is not counted.
   renamesPerDay: 3,
   // Password hashes started in 15 minutes, whatever came of them (checkHashTurn): sign-ins, sign-ups,
-  // password resets and the password checks of a signed-in account. Why each figure: "Passwords and
-  // hashing" in docs/accounts-and-sign-in.md.
+  // password resets and the password checks of a signed-in account. Not counted: the second hash of a
+  // sign-in that makes an old hash again. Why each figure: "Passwords and hashing" in
+  // docs/accounts-and-sign-in.md.
   hashVisitorPer15Min: 15, // for one visitor (the throttle's key)
   hashNetworkPer15Min: 60, // for one IPv6 /48, however many /64s they come from
   exportStallMs: 60_000, // a download whose client takes nothing for this long is cut off
@@ -558,7 +559,7 @@ export function createApp({
   // Sign-ins and sign-ups under way, by visitor (the key the throttle counts by). Each waits
   // in the one hash queue in auth.js, 9 places shared by everybody, and one that works does
   // not stay counted against the throttle. Without this, one visitor with the invite code or
-  // a few accounts could keep every place taken while everyone else is told the server is
+  // a few accounts could take every place while everyone else is told the server is
   // busy. A visitor may have two under way, each holding its place until it ends, the rehash
   // of an old password included. The second half of a Google sign-up hashes nothing.
   const UNDER_WAY_MAX = 2;
@@ -582,14 +583,15 @@ export function createApp({
     };
   }
 
-  // Password hashes started lately, by visitor (see throttle.js), so one visitor has only a share of
+  // Password hashes counted lately, by visitor (see throttle.js), so one visitor has only a share of
   // the hash queue's time.
   const hashCount = createHashCount({ perVisitor: limits.hashVisitorPer15Min, perNetwork: limits.hashNetworkPer15Min, now });
   /**
-   * Refuses a request that may not start a password hash now: with a 429 when its visitor has started
-   * as many as they may for the 15 minutes, or as busy when the queue is full. Neither is a failed
-   * try. A route calls this, then countHash, then starts the hash, with nothing awaited from the first
-   * to the last, so a burst cannot all pass before any is counted.
+   * Refuses a request that may not start a password hash now: with a 429 when its visitor has had
+   * as many counted as they may for the 15 minutes, or as busy when the queue is full. Neither is a
+   * failed try. A route calls this, then countHash, then starts the hash, with nothing awaited from the
+   * first to the last, so a burst cannot all pass before any is counted. The second hash of a sign-in
+   * that makes an old hash again calls neither.
    */
   function checkHashTurn(req) {
     if (hashCount.full(clientAddress(req))) {

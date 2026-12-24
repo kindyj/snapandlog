@@ -157,10 +157,11 @@ export function createThrottle({ now = Date.now } = {}) {
 }
 
 /**
- * Counts the password hashes started for each visitor, whatever came of them: a hash costs the
- * server the same whether the password was right or wrong. Kept by the visitor's key and, for
- * IPv6, by the /48 around it, as clientAddress gives them. The 15 minutes run from the first hash
- * counted, as for the failures by address above.
+ * Counts the password hashes it is told of (countHash in server/app.js) for each visitor, whatever
+ * came of them: a hash costs the server the same whether the password was right or wrong. It is not
+ * told of the second hash of a sign-in that makes an old hash again. Kept by the visitor's key and,
+ * for IPv6, by the /48 around it, as clientAddress gives them. The 15 minutes run from the first
+ * hash counted, as for the failures by address above.
  */
 export function createHashCount({ perVisitor, perNetwork, now = Date.now }) {
   const counts = new Map(); // visitor key, or IPv6 /48 -> { first, n }

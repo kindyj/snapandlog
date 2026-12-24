@@ -870,12 +870,12 @@ test("a name taken while the password is hashed is refused after the hash, and t
 
 const TOO_MANY_HASHES = "Too many sign-ins or sign-ups from your network. Wait 15 minutes and try again.";
 
-test("five visitors who keep signing in, two at once each, are refused at their limit, and someone else signs in meanwhile", () => {
+test("visitors past their limit on password hashes are refused, and someone else signs in meanwhile", () => {
   const PER_VISITOR = 3;
   const c = clock();
   return site(async ({ phone }) => {
     assert.equal((await signUp(phone(), "Pat", "correct horse")).status, 201);
-    // Each has an account of its own, so no name has enough sign-ins under way to be made to wait.
+    // An account for each visitor: this test is of the limit by visitor, not of the wait on a name.
     const visitors = Array.from({ length: 5 }, () => phone());
     for (const v of visitors.keys()) assert.equal((await signUp(phone(), `Busy${v}`, "correct horse")).status, 201);
     let stop = false;
@@ -906,7 +906,8 @@ test("five visitors who keep signing in, two at once each, are refused at their 
             await until(() => held.length === 1);
             held.shift()();
           }
-          // Every one of the ten is refused by now, or (with no limit) the queue is full again.
+          // Waits until all ten loops have been told of the limit. The other conditions end the wait
+          // when they are not, so that an assertion below fails and says what was wrong.
           await until(() => refused === 10 || held.length === 1);
           const busyBefore = busy;
           await until(() => refused === 10 || busy > busyBefore + 1);
@@ -936,7 +937,7 @@ test("five visitors who keep signing in, two at once each, are refused at their 
   }, { now: c.now, limits: { hashVisitorPer15Min: PER_VISITOR } });
 });
 
-test("a visitor's hashes are counted together on every route that checks or sets a password, and past the limit nothing is hashed or counted as a failed try", () => {
+test("a visitor's hashes for sign-up, sign-in, deleting the account and removing its email address are counted together, and past the limit sign-in, sign-up, deleting and a name change are refused, with nothing hashed or counted as a failed try", () => {
   return site(async ({ phone }) => {
     const me = phone();
     assert.equal((await signUp(me, "Solo", "correct horse")).status, 201);
@@ -965,6 +966,15 @@ test("a visitor's hashes are counted together on every route that checks or sets
     assert.equal((await signIn(phone(), "Solo", "correct horse")).status, 200, "another visitor is not held to it");
   }, { limits: { hashVisitorPer15Min: 5 } });
 });
+
+test("a name change confirmed with the password counts as one of the visitor's password hashes", () =>
+  site(async ({ phone }) => {
+    const me = phone();
+    assert.equal((await signUp(me, "Solo", "correct horse")).status, 201);
+    assert.equal((await me("PUT", "/api/me/name", { name: "Solo Two", password: "correct horse" })).status, 200);
+    const r = await signIn(me, "Solo Two", "correct horse");
+    assert.deepEqual([r.status, r.body.error], [429, TOO_MANY_HASHES], "the sign-up and the name change were the two");
+  }, { limits: { hashVisitorPer15Min: 2 } }));
 
 test("one IPv6 /48 may start only so many hashes, however many /64s they come from, and another /48 still signs in", () =>
   site(async ({ phone }) => {

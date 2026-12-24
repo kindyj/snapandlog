@@ -1,6 +1,16 @@
 import XCTest
 
 extension StubAnswer {
+    /// An account's answer (GET /api/me) with `needs_consent` true, as after the server's wording changed.
+    func needingConsent() throws -> StubAnswer {
+        var answer = self
+        let text = String(decoding: body, as: UTF8.self)
+        let asked = text.replacingOccurrences(of: #""needs_consent":false"#, with: #""needs_consent":true"#)
+        XCTAssertNotEqual(asked, text, "the answer has no needs_consent to turn")
+        answer.body = Data(asked.utf8)
+        return answer
+    }
+
     /// GET /api/config with a consent of new words and a new version, "2026-12-09", as after the server's
     /// wording changed: a config fixture, Fixtures/apple-answers/config-apple.json unless another is
     /// named, with its consent replaced. Made up: the server has had one wording so far.

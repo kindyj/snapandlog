@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SnapLogCore
 import XCTest
 
@@ -67,6 +68,28 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(fetched, 2, "the photo was not kept on disk")
     }
 
+    /// Signing out everywhere, once the server says every session ended (#31, A10): this phone is signed
+    /// out as by Sign out, the token let go of and the photos on disk emptied.
+    @MainActor
+    func testSigningOutEverywhereEmptiesThemAndLetsGoOfTheToken() async throws {
+        let server = AccountStandIn()
+        let place = newFolder()
+        try await anEarlierLaunchFetchedThePhoto(server, place)
+
+        let model = AppModel(api: client(server, KeptToken(outlivesTheLaunch: true)), photoFolder: place)
+        await model.start()
+        try await model.signOutEverywhere()
+        XCTAssertEqual(model.phase, .signedOut)
+        XCTAssertNil(model.user)
+        XCTAssertNil(model.signInNote)
+        XCTAssertNil(model.goodbye)
+        let signedIn = await model.api.isSignedIn
+        XCTAssertFalse(signedIn, "the token was kept")
+        _ = try await model.photos.photo(at: path)
+        let fetched = await server.photos
+        XCTAssertEqual(fetched, 2, "the photo was not kept on disk")
+    }
+
     @MainActor
     func testDeletingTheAccountEmptiesThemAndSignInSaysItWasDeleted() async throws {
         let server = AccountStandIn()
@@ -75,7 +98,7 @@ final class AppModelTests: XCTestCase {
 
         let model = AppModel(api: client(server, KeptToken(outlivesTheLaunch: true)), photoFolder: place)
         await model.start()
-        try await model.deleteAccount(.post("/api/me/delete/apple", json: AppleDeleteBody(identityToken: "fake:pat:x", nonce: "n")))
+        try await model.deleteAccount(.post("/api/me/delete/apple", json: AppleDeleteBody(identityToken: "fake:pat:x", nonce: "n", authorizationCode: nil)))
         XCTAssertEqual(model.phase, .signedOut)
         XCTAssertNil(model.user)
         XCTAssertEqual(model.goodbye, "Your account was deleted, with everything in it.")
@@ -128,6 +151,86 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.takeStartNotice())
     }
 
+    // MARK: - The account asked for again (`refreshUser`)
+
+    /// One request at a time; a call made while one is out has one more follow it, however many call,
+    /// since the one out may be from before what they want to know of.
+    @MainActor
+    func testCallsWhileTheAccountIsAskedForAreAnsweredByOneMoreRequest() async throws {
+        let server = ChangingAccount()
+        let model = AppModel(api: client(server, KeptToken(outlivesTheLaunch: true)), photoFolder: newFolder())
+        await model.start()
+        XCTAssertEqual(model.user?.calorieGoal, 2000)
+
+        await server.hold()
+        let first = Task { await model.refreshUser() }
+        try await server.waitForAsks(2)
+        // Changed elsewhere after the request out was answered, then asked for twice more.
+        await server.change(goal: 1800)
+        let second = Task { await model.refreshUser() }
+        let third = Task { await model.refreshUser() }
+        try await Task.sleep(for: .milliseconds(200))
+        var asks = await server.asks
+        XCTAssertEqual(asks, 2, "a second request went out beside the first")
+        await server.release()
+        await first.value
+        await second.value
+        await third.value
+        asks = await server.asks
+        XCTAssertEqual(asks, 3)
+        XCTAssertEqual(model.user?.calorieGoal, 1800)
+
+        // Over: the next call asks again.
+        await model.refreshUser()
+        asks = await server.asks
+        XCTAssertEqual(asks, 4)
+    }
+
+    /// An answer from before a save, coming after the save's own, does not put the old account back.
+    @MainActor
+    func testAnAnswerFromBeforeASaveIsDropped() async throws {
+        let server = ChangingAccount()
+        let model = AppModel(api: client(server, KeptToken(outlivesTheLaunch: true)), photoFolder: newFolder())
+        await model.start()
+
+        await server.hold()
+        let asking = Task { await model.refreshUser() }
+        try await server.waitForAsks(2)
+        await server.change(goal: 1800)
+        model.update(try JSONDecoder().decode(User.self, from: Data(ChangingAccount.account(goal: 1800).utf8)))
+        let watch = AccountWatch(model)
+        await server.release()
+        await asking.value
+        XCTAssertEqual(model.user?.calorieGoal, 1800)
+        XCTAssertFalse(watch.changed, "the account from before the save was shown")
+        let asks = await server.asks
+        XCTAssertEqual(asks, 3, "the account was not asked for once more")
+    }
+
+    /// No answer leaves the account as it was; a session that ended signs out, as for any request; signed
+    /// out, nothing is asked.
+    @MainActor
+    func testAFailureKeepsTheAccountAndAnEndedSessionSignsOut() async throws {
+        let server = ChangingAccount()
+        let model = AppModel(api: client(server, KeptToken(outlivesTheLaunch: true)), photoFolder: newFolder())
+        await model.start()
+
+        await server.fail(status: 503)
+        await model.refreshUser()
+        XCTAssertEqual(model.phase, .signedIn)
+        XCTAssertEqual(model.user?.calorieGoal, 2000)
+
+        await server.fail(status: 401)
+        await model.refreshUser()
+        XCTAssertEqual(model.phase, .signedOut)
+        XCTAssertNil(model.user)
+        XCTAssertEqual(model.signInNote, "Please sign in.")
+
+        await model.refreshUser()
+        let asks = await server.asks
+        XCTAssertEqual(asks, 3, "the account was asked for with no one signed in")
+    }
+
     // MARK: - Helpers
 
     /// On the main actor, as the tests are: a nonisolated async method would take the test case off it.
@@ -140,7 +243,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(((try? FileManager.default.contentsOfDirectory(atPath: place.path)) ?? []).count, 1, "kept on disk")
     }
 
-    private func client(_ server: AccountStandIn, _ tokens: KeptToken) -> APIClient {
+    private func client(_ server: any HTTPTransport, _ tokens: KeptToken) -> APIClient {
         APIClient(baseURL: URL(string: "http://127.0.0.1:9")!, appVersion: "1.0", transport: server, tokens: tokens)
     }
 
@@ -152,11 +255,11 @@ final class AppModelTests: XCTestCase {
 
 /// Answers /api/me and /api/login with the server's own answers (ServerAnswers.me and .login in the
 /// package's tests), /api/register with the same account given an address, its link sent (as
-/// ServerAnswers.registerMadeWithEmail), /api/logout and /api/me/delete/apple with `{ ok: true }`, and
-/// anything else with a photo, which it counts.
+/// ServerAnswers.registerMadeWithEmail), /api/logout and /api/me/delete/apple with `{ ok: true }`,
+/// /api/logout/all with its own answer, and anything else with a photo, which it counts.
 private actor AccountStandIn: HTTPTransport {
     private(set) var photos = 0
-    private let user = #"{"id":2,"name":"Sam","role":"user","calorie_goal":2000,"sex":null,"birth_date":null,"height_in":null,"activity":null,"pace_pct":null,"goal_weight_lb":null,"protein_goal_g":null,"goal_day":null,"plan_start_day":null,"waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":true,"google":null,"email":null,"health_consent":{"at":"2026-12-08 13:47:35","version":"2026-12-06"},"needs_consent":false,"ai_needs_email":false,"ai":null}"#
+    private let user = #"{"id":2,"name":"Sam","role":"user","calorie_goal":2000,"sex":null,"birth_year":null,"height_in":null,"activity":null,"pace_pct":null,"goal_weight_lb":null,"protein_goal_g":null,"goal_day":null,"plan_start_day":null,"waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":true,"google":null,"email":null,"health_consent":{"at":"2026-12-08 13:47:35","version":"2026-12-06"},"needs_consent":false,"ai_needs_email":false,"ai":null}"#
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         guard let url = request.url else { throw URLError(.badURL) }
@@ -176,9 +279,71 @@ private actor AccountStandIn: HTTPTransport {
             )
         case "/api/logout", "/api/me/delete/apple":
             return answer(Data(#"{"ok":true}"#.utf8), type: "application/json")
+        case "/api/logout/all":
+            // As ServerAnswers.loggedOutEverywhere.
+            return answer(Data(#"{"ok":true,"ended":2}"#.utf8), type: "application/json")
         default:
             photos += 1
             return answer(Data([0xFF, 0xD8, 0xFF, 0xE0, 0x80, 0xFE, 0xFF, 0xD9]), type: "image/jpeg")
+        }
+    }
+}
+
+/// Answers GET /api/me with an account whose goal the test changes, or a failure; an answer is made when
+/// its request comes, and while held it is sent only once the test lets it go.
+private actor ChangingAccount: HTTPTransport {
+    private(set) var asks = 0
+    private var goal = 2000
+    private var status = 200
+    private var holding = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    static func account(goal: Int) -> String {
+        #"{"id":2,"name":"Sam","role":"user","calorie_goal":\#(goal),"has_password":true,"needs_consent":false,"ai_needs_email":false}"#
+    }
+
+    func change(goal: Int) { self.goal = goal }
+    func fail(status: Int) { self.status = status }
+    func hold() { holding = true }
+
+    func release() {
+        holding = false
+        for one in waiting { one.resume() }
+        waiting = []
+    }
+
+    /// Until that many requests have come, or 10 seconds.
+    func waitForAsks(_ count: Int) async throws {
+        for _ in 0..<1000 where asks < count {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(asks, count)
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard let url = request.url, url.path == "/api/me" else { throw URLError(.badURL) }
+        asks += 1
+        let body = status == 200 ? #"{"user":\#(Self.account(goal: goal))}"# : #"{"error":"Please sign in."}"#
+        let answer = HTTPURLResponse(
+            url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]
+        )!
+        if holding {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        return (Data(body.utf8), answer)
+    }
+}
+
+/// Whether the model's account was ever set after this was made.
+@MainActor
+private final class AccountWatch {
+    private(set) var changed = false
+
+    init(_ model: AppModel) {
+        withObservationTracking {
+            _ = model.user
+        } onChange: { [weak self] in
+            MainActor.assumeIsolated { self?.changed = true }
         }
     }
 }

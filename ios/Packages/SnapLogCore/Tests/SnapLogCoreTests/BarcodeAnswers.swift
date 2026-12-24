@@ -41,6 +41,9 @@ extension ServerAnswers {
     static let barcodeBadCheckDigit = #"{"error":"That barcode number is not right. Check the digits."}"#
     /// 5901234123457: a barcode whose numbers another person read from its label: 200, `source: "label"`, `mine: false`.
     static let barcodeOthersLabel = #"{"product":{"barcode":"5901234123457","name":"Oven roasted turkey","brand":"","kcal_100g":110,"protein_100g":18,"carbs_100g":3,"fat_100g":2,"serving_g":56,"serving_text":"2 oz (56g)","unit":"g","source":"label","mine":false}}"#
+    /// The same, printed on 2026-12-23, when the server began to send `label_id` and `reported` with another
+    /// person's label, after this person reported it.
+    static let barcodeOthersLabelReported = #"{"product":{"barcode":"5901234123457","name":"Oven roasted turkey","brand":"","kcal_100g":110,"protein_100g":18,"carbs_100g":3,"fat_100g":2,"serving_g":56,"serving_text":"2 oz (56g)","unit":"g","source":"label","mine":false,"label_id":7,"reported":true}}"#
     /// 5901234123464: a barcode whose numbers this person read from its label: 200, `mine: true`.
     static let barcodeMine = #"{"product":{"barcode":"5901234123464","name":"Oven roasted turkey","brand":"","kcal_100g":110,"protein_100g":18,"carbs_100g":3,"fat_100g":2,"serving_g":56,"serving_text":"2 oz (56g)","unit":"g","source":"label","mine":true}}"#
     /// 5901234123471: with the food databases not answering: 503 with `label: true`.

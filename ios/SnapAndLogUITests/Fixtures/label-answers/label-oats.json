@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"label":{"is_label":true,"name":"Rolled Oats","brand":"Bob's Red Mill","serving_text":"1/2 cup (40g)","serving_amount":40,"serving_unit":"g","calories":150,"protein_g":5,"carbs_g":27,"fat_g":2.5,"notes":""},"per_100":{"kcal_100g":375,"protein_100g":12.5,"carbs_100g":67.5,"fat_100g":6.3}}
+}

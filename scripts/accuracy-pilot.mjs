@@ -21,12 +21,12 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { makeAnalyzer, costUsd } from "../server/analyze.js";
+import { DEFAULT_MODEL, makeAnalyzer, costUsd } from "../server/analyze.js";
 
 const USER_ID = 1;
 const REPEATS = 3;
 const AT_ONCE = 4;
-const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
+const MODEL = process.env.CLAUDE_MODEL || DEFAULT_MODEL;
 
 const args = process.argv.slice(2);
 const run = args.includes("--run");
@@ -83,7 +83,7 @@ const jobs = meals.flatMap((meal) =>
 console.log(`${meals.length} meals with a weighed total, ${jobs.length} questions to ${MODEL}.`);
 for (const m of meals) console.log(`  meal ${m.id}: ${m.grams} g, saved as ${m.savedKcal} kcal, ${m.title}${plates[m.id] ? `, in a ${plates[m.id]}` : ""}`);
 if (!run) {
-  console.log("Nothing was sent. Add --run to ask. Expect roughly 3 to 5 cents a question on Opus.");
+  console.log("Nothing was sent. Add --run to ask. On Opus 5.5 a question cost roughly 3 to 5 cents; Sonnet 5.6 has half its price per token, and its cost here is not measured.");
   process.exit(0);
 }
 if (!process.env.ANTHROPIC_API_KEY) {

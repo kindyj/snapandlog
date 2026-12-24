@@ -10,10 +10,11 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { deletionRecordName, makeDeletionRecords, readDeletionRecordName } from "../server/backup.js";
-import { deleteAccountRows, openDb, photoTag, setAdmins, tagPhotos, vacuum } from "../server/db.js";
+import { deleteAccountRows, keepBirthYears, openDb, photoTag, setAdmins, tagPhotos, vacuum } from "../server/db.js";
 import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
@@ -75,7 +76,7 @@ const OLD_USER_COLUMNS = [
 function oldDatabase(file, journalMode, { lineEnd = "\n", orphan = false } = {}) {
   const current = openDb(":memory:");
   const others = current
-    .prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND tbl_name NOT IN ('users', 'ai_spend', 'serving_guesses', 'food_lookups','signup_days', 'outside_misses', 'photo_tags', 'off_products', 'special_dates', 'health_consents', 'ai_program', 'seats', 'photo_blobs', 'photo_deletes', 'deletion_records', 'sqlite_sequence') AND name NOT IN ('photo_tags_follow', 'photo_blobs_follow', 'products_label_no_origin') ORDER BY rowid")
+    .prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND tbl_name NOT IN ('users', 'ai_spend', 'serving_guesses', 'food_lookups','signup_days', 'outside_misses', 'photo_tags', 'off_products', 'label_reports', 'special_dates', 'health_consents', 'ai_program', 'seats', 'photo_blobs', 'photo_deletes', 'deletion_records', 'sqlite_sequence') AND name NOT IN ('photo_tags_follow', 'photo_blobs_follow', 'products_label_no_origin') ORDER BY rowid")
     .all();
   current.close();
   const db = new DatabaseSync(file);
@@ -101,7 +102,7 @@ function oldDatabase(file, journalMode, { lineEnd = "\n", orphan = false } = {})
     INSERT INTO comparisons (id, user_id, has_photo, meal_id) VALUES (20, 1, 1, 10);
     INSERT INTO comparison_results (comparison_id, model, ms) VALUES (20, 'claude-opus-5-5', 900);
     INSERT INTO identities (provider, subject, user_id, email) VALUES ('google', 'g-bo', 2, 'bo@example.com');
-    INSERT INTO pending_signups VALUES ('p1', 'google', 'g-new', 'new@example.com', 'New', 9999999999);
+    INSERT INTO pending_signups (token_hash, provider, subject, email, name, expires_at) VALUES ('p1', 'google', 'g-new', 'new@example.com', 'New', 9999999999);
   `);
   if (orphan) db.exec("PRAGMA foreign_keys = OFF; INSERT INTO weights VALUES (99, '2026-11-29', 1); PRAGMA foreign_keys = ON;");
   db.close();
@@ -111,7 +112,11 @@ function oldDatabase(file, journalMode, { lineEnd = "\n", orphan = false } = {})
 // them (the upgrade of a database that lacks them is what is under test), so a dump leaves them
 // out, and each is checked on its own by `addedColumnsAreNull`. Add a new column here, not to
 // OLD_USER_COLUMNS.
-const COLUMNS_ADDED_SINCE = { users: ["protein_goal_g", "signup_tag", "email", "email_verified_at", "open_signup", "last_saved_at"], meals: ["slot"], products: ["origin"], ai_calls: ["free", "reserve_microusd", "held_at", "usage_unreadable"] }; // protein_goal_g: 2026-12-02, issue #85; signup_tag: 2026-12-02, issue #58; meals.slot: 2026-12-02, issue #204; products.origin: 2026-12-02, issue #120 (its carrying over is in off-products.test.js); users.email and email_verified_at: 2026-12-06, issue #5; users.open_signup: 2026-12-06, issue #65; users.last_saved_at and ai_calls.free: 2026-12-06, issue #65; ai_calls.reserve_microusd, held_at and usage_unreadable: 2026-12-07, issue #65
+const COLUMNS_ADDED_SINCE = { users: ["birth_year", "protein_goal_g", "signup_tag", "email", "email_verified_at", "open_signup", "last_saved_at"], meals: ["slot"], products: ["origin", "unshared_at"], ai_calls: ["free", "reserve_microusd", "held_at", "usage_unreadable"], identities: ["refresh_token"], pending_signups: ["refresh_token"] }; // birth_year: 2026-12-22, in place of birth_date (DROPPED_SINCE; its years carried over are tested on their own below); protein_goal_g: 2026-12-02, issue #85; signup_tag: 2026-12-02, issue #58; meals.slot: 2026-12-02, issue #204; products.origin: 2026-12-02, issue #120 (its carrying over is in off-products.test.js); products.unshared_at: 2026-12-23; users.email and email_verified_at: 2026-12-06, issue #5; users.open_signup: 2026-12-06, issue #65; users.last_saved_at and ai_calls.free: 2026-12-06, issue #65; ai_calls.reserve_microusd, held_at and usage_unreadable: 2026-12-07, issue #65; identities.refresh_token and pending_signups.refresh_token: 2026-12-23, kindyj/snapandlog#93
+
+// Columns the fixture has that a start takes out: the fixture has nothing in them, so a dump leaves them out too.
+const DROPPED_SINCE = { users: ["birth_date"] };
+const notCompared = (table) => [...(COLUMNS_ADDED_SINCE[table] ?? []), ...(DROPPED_SINCE[table] ?? [])];
 
 /** The upgraded database has each added column, and it is NULL on every row (nothing was there to copy). */
 function addedColumnsAreNull(db) {
@@ -125,11 +130,11 @@ function addedColumnsAreNull(db) {
 }
 
 // Every row of every one of the app's tables but ai_spend, which is new; SQLite's own are left out.
-// Columns in COLUMNS_ADDED_SINCE are left out of the rows.
+// Columns in COLUMNS_ADDED_SINCE and DROPPED_SINCE are left out of the rows.
 const dump = (db) =>
   Object.fromEntries([
-    ...db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name NOT IN ('ai_spend', 'serving_guesses', 'food_lookups','signup_days', 'outside_misses', 'photo_tags', 'products', 'off_products', 'mail_tokens', 'mail_days', 'special_dates', 'health_consents', 'ai_program', 'seats', 'export_days', 'rename_days', 'photo_blobs', 'photo_deletes', 'deletion_records') ORDER BY name").all()
-      .map(({ name }) => [name, JSON.stringify(db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all(), (k, v) => (v instanceof Uint8Array ? [...v] : (COLUMNS_ADDED_SINCE[name] ?? []).includes(k) ? undefined : v))]),
+    ...db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name NOT IN ('ai_spend', 'serving_guesses', 'food_lookups','signup_days', 'outside_misses', 'photo_tags', 'products', 'off_products', 'label_reports', 'mail_tokens', 'mail_days', 'special_dates', 'health_consents', 'ai_program', 'seats', 'export_days', 'rename_days', 'photo_blobs', 'photo_deletes', 'deletion_records') ORDER BY name").all()
+      .map(({ name }) => [name, JSON.stringify(db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all(), (k, v) => (v instanceof Uint8Array ? [...v] : notCompared(name).includes(k) ? undefined : v))]),
     ["products", productRows(db)],
   ]);
 /**
@@ -191,15 +196,16 @@ for (const journalMode of ["WAL", "DELETE", "TRUNCATE"]) {
         const sql = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'users'").get().sql;
         // Columns added since (COLUMNS_ADDED_SINCE) come after the old ones, in the text and in the list.
         const added = COLUMNS_ADDED_SINCE.users;
+        const kept = (columns) => columns.filter((c) => !notCompared("users").includes(c.name)).map(({ cid, ...c }) => c);
         const addedSql = db.prepare("PRAGMA table_info(users)").all().filter((c) => added.includes(c.name)).map((c) => `, ${c.name} ${c.type}`).join("");
-        assert.equal(sql, oldSql.replace("CREATE TABLE users (", 'CREATE TABLE "users" (').replace("INTEGER PRIMARY KEY,", "INTEGER PRIMARY KEY AUTOINCREMENT,").replace(/\)$/, addedSql + ")"));
-        assert.deepEqual(db.prepare("PRAGMA table_info(users)").all().filter((c) => !added.includes(c.name)), oldColumns);
+        assert.equal(sql, oldSql.replace(", birth_date TEXT", "").replace("CREATE TABLE users (", 'CREATE TABLE "users" (').replace("INTEGER PRIMARY KEY,", "INTEGER PRIMARY KEY AUTOINCREMENT,").replace(/\)$/, addedSql + ")"));
+        assert.deepEqual(kept(db.prepare("PRAGMA table_info(users)").all()), kept(oldColumns));
         assert.throws(() => db.prepare("INSERT INTO users (name, pass_hash) VALUES ('ANN', 'x')").run(), /UNIQUE constraint failed: users.name/);
         assert.equal(db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'users'").get().seq, 5);
         // Nothing names the table the rebuild went through, and every other table still points at users.
         assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'users_new' OR sql LIKE '%users_new%'").get().n, 0);
         assert.deepEqual(keysOf(db).filter((k) => k.includes("-> users.")), [
-          "ai_calls.user_id -> users.id CASCADE", "comparisons.user_id -> users.id CASCADE", "export_days.user_id -> users.id CASCADE", "feedback.user_id -> users.id CASCADE", "food_lookups.user_id -> users.id CASCADE", "health_consents.user_id -> users.id CASCADE", "identities.user_id -> users.id CASCADE",
+          "ai_calls.user_id -> users.id CASCADE", "comparisons.user_id -> users.id CASCADE", "export_days.user_id -> users.id CASCADE", "feedback.user_id -> users.id CASCADE", "food_lookups.user_id -> users.id CASCADE", "health_consents.user_id -> users.id CASCADE", "identities.user_id -> users.id CASCADE", "label_reports.user_id -> users.id CASCADE",
           "mail_tokens.user_id -> users.id CASCADE", "meals.user_id -> users.id CASCADE", "photo_blobs.user_id -> users.id CASCADE", "products.user_id -> users.id CASCADE", "rename_days.user_id -> users.id CASCADE", "seats.user_id -> users.id CASCADE", "serving_guesses.user_id -> users.id CASCADE", "sessions.user_id -> users.id CASCADE",
           "special_dates.user_id -> users.id CASCADE", "weights.user_id -> users.id CASCADE",
         ]);
@@ -296,7 +302,143 @@ test("space freed under the old code, before secure_delete, is written over the 
 test("a VACUUM that fails is logged, and the server starts anyway", () => {
   const said = [];
   vacuum({ exec: () => { throw new Error("database is locked"); } }, (line) => said.push(line));
-  assert.deepEqual(said, ["VACUUM failed, so space freed before 2026-12-01 may still hold deleted data: database is locked"]);
+  assert.deepEqual(said, ["VACUUM failed, so the file's unused space may still hold deleted data: database is locked"]);
+});
+
+// ---------- the birth year in place of the birth date (2026-12-22) ----------
+
+/** A database as the code before the birth year left it: `users` holds these birth dates, by name. */
+function withBirthDates(file, dates, journalMode = "DELETE") {
+  openDb(file, journalMode).close();
+  const db = new DatabaseSync(file);
+  db.exec("ALTER TABLE users DROP COLUMN birth_year; ALTER TABLE users ADD COLUMN birth_date TEXT");
+  const add = db.prepare("INSERT INTO users (name, pass_hash, sex, birth_date) VALUES (?, 'x', 'female', ?)");
+  db.exec("BEGIN");
+  for (const [name, date] of Object.entries(dates)) add.run(name, date);
+  db.exec("COMMIT");
+  return db;
+}
+const columnsOf = (db) => db.prepare("PRAGMA table_info(users)").all().map((c) => c.name);
+const birthYears = (db) => Object.fromEntries(db.prepare("SELECT name, birth_year FROM users ORDER BY id").all().map((u) => [u.name, u.birth_year]));
+const DATES = { Ann: "1985-03-14", Bo: null, Cy: "1900-01-01", Di: "2008-12-31" };
+const YEARS = { Ann: 1985, Bo: null, Cy: 1900, Di: 2008 };
+
+for (const journalMode of ["WAL", "DELETE"]) {
+  test(`a start keeps only the year of each birth date, and the next start changes nothing (${journalMode})`, () => {
+    const file = newFile();
+    withBirthDates(file, DATES, journalMode).close();
+    let db;
+    const said = quietly(() => (db = openDb(file, journalMode)));
+    assert.equal(said[0], "Kept only the year of 3 birth dates.");
+    assert.equal(said.length, 2, said.join("\n"));
+    assert.ok(!columnsOf(db).includes("birth_date"), "no column is left behind");
+    assert.deepEqual(birthYears(db), YEARS);
+    assert.deepEqual(db.prepare("SELECT DISTINCT sex, pass_hash FROM users").all().map((u) => ({ ...u })), [{ sex: "female", pass_hash: "x" }], "nothing else changed");
+    db.close();
+    assert.deepEqual(quietly(() => (db = openDb(file, journalMode))), []);
+    assert.deepEqual(birthYears(db), YEARS);
+    db.close();
+  });
+}
+
+test("no birth date is left anywhere in the database file, whatever a page kept of one", () => {
+  // Enough accounts, of enough lengths, that SQLite splits pages; the date's own bytes are looked for.
+  const dates = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => ["n".repeat(1 + (i % 40)) + i, `19${50 + (i % 49)}-0${1 + (i % 9)}-${10 + (i % 19)}`]));
+  const file = newFile();
+  withBirthDates(file, dates).close();
+  const found = () => (fs.readFileSync(file, "latin1").match(/19\d\d-0\d-[12]\d/g) ?? []).length;
+  assert.ok(found() >= 3000);
+  quietly(() => openDb(file, "DELETE").close());
+  assert.equal(found(), 0);
+});
+
+test("a birth date saved by older code after a rollback is changed to its year, over the year kept before", () => {
+  const file = newFile();
+  withBirthDates(file, DATES).close();
+  quietly(() => openDb(file, "DELETE").close());
+  // The older code's start adds its column again, empty, and Bo and Ann save their plans in it.
+  const old = new DatabaseSync(file);
+  old.exec("ALTER TABLE users ADD COLUMN birth_date TEXT; UPDATE users SET birth_date = '1971-07-08' WHERE name IN ('Ann', 'Bo')");
+  old.close();
+  let db;
+  quietly(() => (db = openDb(file, "DELETE")));
+  assert.deepEqual(birthYears(db), { ...YEARS, Ann: 1971, Bo: 1971 });
+  assert.ok(!columnsOf(db).includes("birth_date"));
+  db.close();
+});
+
+test("a start killed at any step of keeping the years loses none, and the next start finishes", () => {
+  // Each run is a process of its own, killed in keepBirthYears just before the step named. A one-page
+  // cache makes SQLite write changed pages to the file before the commit, so the first is killed
+  // with the file half changed and its journal beside it.
+  const script = path.join(tmpDir, "killed.mjs");
+  fs.writeFileSync(script, `
+    import { DatabaseSync } from "node:sqlite";
+    import { keepBirthYears } from ${JSON.stringify(new URL("../server/db.js", import.meta.url).href)};
+    const [file, step] = process.argv.slice(2);
+    const db = new DatabaseSync(file);
+    db.exec("PRAGMA secure_delete = ON; PRAGMA cache_size = 1; ALTER TABLE users ADD COLUMN birth_year INTEGER");
+    const die = () => process.kill(process.pid, "SIGKILL");
+    if (step === "in the update") {
+      db.function("die_at_the_last", (id) => { if (id === 3000) die(); return id; });
+      db.exec("CREATE TEMP TRIGGER die AFTER UPDATE ON main.users BEGIN SELECT die_at_the_last(NEW.id); END");
+    }
+    keepBirthYears({
+      prepare: (sql) => db.prepare(sql),
+      exec: (sql) => { if (sql.startsWith(step)) die(); return db.exec(sql); },
+    }, () => {});
+    console.log("not killed");
+  `);
+  const dates = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`n${i}`, `${1950 + (i % 49)}-06-15`]));
+  for (const step of ["in the update", "VACUUM", "ALTER TABLE users DROP"]) {
+    const file = newFile();
+    withBirthDates(file, dates).close();
+    const run = spawnSync(process.execPath, [script, file, step], { encoding: "utf8" });
+    assert.notEqual(run.status, 0, `${step}: ${run.stderr}`);
+    assert.ok(!run.stdout.includes("not killed"), step);
+    assert.equal(fs.existsSync(`${file}-journal`), step === "in the update", `${step}: ${run.stderr}`);
+    let db;
+    quietly(() => (db = openDb(file, "DELETE")));
+    assert.deepEqual(birthYears(db), Object.fromEntries(Object.entries(dates).map(([name, d]) => [name, Number(d.slice(0, 4))])), step);
+    assert.ok(!columnsOf(db).includes("birth_date"), step);
+    assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok", step);
+    db.close();
+  }
+});
+
+test("when the file cannot be written over, the emptied column waits for the next start", () => {
+  const db = withBirthDates(newFile(), DATES);
+  db.exec("ALTER TABLE users ADD COLUMN birth_year INTEGER");
+  const said = [];
+  const noVacuum = { prepare: (sql) => db.prepare(sql), exec: (sql) => { if (sql === "VACUUM") throw new Error("disk full"); return db.exec(sql); } };
+  assert.equal(keepBirthYears(noVacuum, (line) => said.push(line)), false);
+  assert.match(said[1], /^VACUUM failed, .*disk full$/);
+  assert.equal(db.prepare("SELECT COUNT(birth_date) AS n FROM users").get().n, 0, "no date is left in it");
+  assert.deepEqual(birthYears(db), YEARS);
+  assert.equal(keepBirthYears(db, () => {}), true);
+  assert.ok(!columnsOf(db).includes("birth_date"));
+  assert.deepEqual(birthYears(db), YEARS);
+  db.close();
+});
+
+test("a start waits for a lock another process holds, from its first statement on", async () => {
+  const file = newFile();
+  quietly(() => openDb(file, "DELETE").close());
+  // Held by another thread, as this one stands still while it waits: 700 ms, of the 5 seconds a start waits.
+  const holder = new Worker(`
+    const { DatabaseSync } = require("node:sqlite");
+    const { parentPort, workerData } = require("node:worker_threads");
+    const db = new DatabaseSync(workerData);
+    db.exec("BEGIN EXCLUSIVE");
+    parentPort.postMessage("held");
+    setTimeout(() => { db.exec("COMMIT"); db.close(); }, 700);
+  `, { eval: true, workerData: file });
+  const gone = new Promise((resolve) => holder.once("exit", resolve));
+  await new Promise((resolve, reject) => holder.once("message", resolve).once("error", reject));
+  const db = openDb(file, "DELETE");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users").get().n, 0);
+  db.close();
+  await gone;
 });
 
 test("ai_spend starts with the spend already in ai_calls, copied once and never again", () => {

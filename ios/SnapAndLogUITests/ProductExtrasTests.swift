@@ -2,7 +2,7 @@ import XCTest
 
 /// The amount screen's extras (#31, C4; docs/ios.md, "How much you ate"): the AI asked for the serving of a
 /// product with none, and "Fix the numbers", opened by "Type the serving size" and by "These numbers are
-/// wrong". The server's answers are in Fixtures/product-answers, then Fixtures/barcode-answers for the
+/// wrong" (LabelTests has "Photograph the label"). The server's answers are in Fixtures/product-answers, then Fixtures/barcode-answers for the
 /// lookups; the account and the day come from Fixtures/log-answers, as in BarcodeTests. The expected words,
 /// numbers and bodies are the page's own for the same steps (`EditPage` in the core package's tests).
 final class ProductExtrasTests: ScreenshotTestCase {
@@ -18,14 +18,16 @@ final class ProductExtrasTests: ScreenshotTestCase {
         let server = try startServer(answers, "barcode-answers")
         let today = TodayTests.day(0)
         answerTheAccount(server, today)
-        // Each held back long enough for a picture of the screen while it is out.
+        // Each out until the test has looked at the screen meanwhile.
+        let guessing = StubHold()
+        let keeping = StubHold()
         server.answer(
             "POST", "/api/foods/barcode/0044000001247/serving-guess",
-            try .fixture("POST api_foods_barcode_0044000001247_serving-guess.json", scenario: answers).delayed(by: 5)
+            try .fixture("POST api_foods_barcode_0044000001247_serving-guess.json", scenario: answers).held(by: guessing)
         )
         server.answer(
             "PUT", "/api/foods/barcode/0044000001247",
-            try .fixture("PUT api_foods_barcode_0044000001247.json", scenario: answers).delayed(by: 4)
+            try .fixture("PUT api_foods_barcode_0044000001247.json", scenario: answers).held(by: keeping)
         )
         let app = launchApp(server, token: token)
 
@@ -33,17 +35,16 @@ final class ProductExtrasTests: ScreenshotTestCase {
         lookUp("0044000001247", app)
         XCTAssertTrue(app.navigationBars["Scanned food"].waitForExistence(timeout: 10), "the product was not shown")
         let line = app.staticTexts["amount-serving"]
-        let asking = waitFor(timeout: 3) { line.exists && line.label == "No serving size is known for this product. Asking the AI for the usual one…" }
-        pause(1)
-        snap("product-asking")
+        let asking = waitFor { line.exists && line.label == "No serving size is known for this product. Asking the AI for the usual one…" }
+        snap("product-asking", after: 1)
         XCTAssertTrue(asking, "the AI being asked was not said")
         XCTAssertTrue(app.buttons["Type the serving size"].exists, "no Type the serving size while the AI was asked")
         XCTAssertEqual(app.staticTexts["amount-kcal"].label, "Enter how much you ate.")
+        guessing.release()
 
         let guess = "This serving size is the AI's guess, not what is printed: 1/2 cup (40g). Check it against the package, or give the real one."
         let guessed = waitFor(timeout: 15) { line.label == guess }
-        pause(1)
-        snap("product-guess")
+        snap("product-guess", after: 1)
         XCTAssertTrue(guessed, "the guess was not said")
         expectStep(app, amount: "1", unit: "Servings", note: "1 serving is 40 g", kcal: "150 kcal", detail: "40 g. Protein 5 g, carbs 27 g, fat 2.5 g.")
 
@@ -51,8 +52,7 @@ final class ProductExtrasTests: ScreenshotTestCase {
         reach(typeTheServing, app)
         typeTheServing.tap()
         let form = app.navigationBars["Fix the numbers"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("product-fix-serving")
+        snap("product-fix-serving", after: 1)
         XCTAssertTrue(form, "Type the serving size did not open the form")
         expectForm(app, [
             ("fix-name", "Rolled Oats"), ("fix-brand", "Bob's Red Mill"), ("fix-kcal", "375"), ("fix-protein", "12.5"),
@@ -61,19 +61,19 @@ final class ProductExtrasTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["In 100 g:"].exists)
 
         app.textFields["fix-serving"].tap()
-        app.textFields["fix-serving"].typeText("40")
+        typeAndWait("40", into: app.textFields["fix-serving"])
         app.textFields["fix-printed"].tap()
-        app.textFields["fix-printed"].typeText("1/2 cup (40g)")
+        typeAndWait("1/2 cup (40g)", into: app.textFields["fix-printed"])
         putTheKeyboardAway(app)
         tapInTheForm(app.buttons["Save my numbers"], app)
-        let saving = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Saving")).firstMatch.waitForExistence(timeout: 3)
+        let saving = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Saving")).firstMatch.waitForExistence(timeout: 10)
         snap("product-fix-saving")
         XCTAssertTrue(saving, "the busy screen was not shown")
-        XCTAssertFalse(app.navigationBars["Fix the numbers"].buttons["Back"].exists, "Back could be pressed while saving")
+        XCTAssertTrue(waitFor { !app.navigationBars["Fix the numbers"].buttons["Back"].exists }, "Back could be pressed while saving")
+        keeping.release()
 
         XCTAssertTrue(waitFor(timeout: 15) { !app.navigationBars["Fix the numbers"].exists }, "saved, the form did not close")
-        pause(1)
-        snap("product-fixed-serving")
+        snap("product-fixed-serving", after: 1)
         for words in ["Numbers from your own correction of Open Food Facts.", "Per 100 g: 375 kcal, protein 12.5 g, carbs 67.5 g, fat 6.3 g. Serving: 1/2 cup (40g)."] {
             XCTAssertTrue(text(app, words).exists, "not shown: \(words)")
         }
@@ -91,10 +91,11 @@ final class ProductExtrasTests: ScreenshotTestCase {
         ])
     }
 
-    /// Peanut butter, 2 servings, "These numbers are wrong": the form filled from the product. A number
-    /// field selects what it holds when tapped; Back keeps nothing typed. Calories emptied send nothing and
-    /// take the cursor; 950 is refused in the page's words; the server's refusal is said in the form; saved,
-    /// the screen keeps the 2 servings, says what they now weigh, and counts them in the new numbers.
+    /// Peanut butter, 2 servings, "These numbers are wrong": the form filled from the product. A swipe down
+    /// closes it while nothing has been changed, and not once something has. A number field selects what it
+    /// holds when tapped; Back keeps nothing typed. Calories emptied send nothing and take the cursor; 950
+    /// is refused in the page's words; the server's refusal is said in the form; saved, the screen keeps the
+    /// 2 servings, says what they now weigh, and counts them in the new numbers.
     @MainActor
     func testTheseNumbersAreWrong() throws {
         let server = try startServer(answers, "barcode-answers")
@@ -119,12 +120,10 @@ final class ProductExtrasTests: ScreenshotTestCase {
 
         let wrong = app.buttons["These numbers are wrong"]
         reach(wrong, app)
-        pause(1)
-        snap("product-numbers-wrong")
+        snap("product-numbers-wrong", after: 1)
         wrong.tap()
         let form = app.navigationBars["Fix the numbers"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("product-fix")
+        snap("product-fix", after: 1)
         XCTAssertTrue(form, "These numbers are wrong did not open the form")
         let filled: [(String, String)] = [
             ("fix-name", "Creamy Peanut Butter"), ("fix-brand", "Jif"), ("fix-kcal", "588"), ("fix-protein", "22"), ("fix-carbs", "22"),
@@ -133,12 +132,25 @@ final class ProductExtrasTests: ScreenshotTestCase {
         expectForm(app, filled)
         XCTAssertTrue(text(app, "Type the numbers from your package. They are saved for you alone: the next time you scan it you get these.").exists)
 
-        // Tapped, a number field selects what it holds, so what is typed replaces it. Back keeps none of it.
+        // Nothing changed: a swipe down closes the form.
+        swipeTheSheetDown(app)
+        XCTAssertTrue(waitFor { !app.navigationBars["Fix the numbers"].exists }, "a swipe down did not close the unchanged form")
+        reach(wrong, app)
+        wrong.tap()
+        XCTAssertTrue(app.navigationBars["Fix the numbers"].waitForExistence(timeout: 10))
+
+        // Tapped, a number field selects what it holds, so what is typed replaces it. Once it has, a swipe
+        // down closes nothing; Back keeps none of it.
         let kcal = app.textFields["fix-kcal"]
         kcal.tap()
         kcal.typeText("1")
         XCTAssertTrue(waitFor(timeout: 5) { kcal.value as? String == "1" }, "the calories did not select what they held: \(String(describing: kcal.value))")
         putTheKeyboardAway(app)
+        swipeTheSheetDown(app)
+        pause(2)
+        snap("product-fix-held")
+        XCTAssertTrue(app.navigationBars["Fix the numbers"].exists, "a swipe down threw away what was typed")
+        XCTAssertEqual(kcal.value as? String, "1", "what was typed was not kept")
         app.navigationBars["Fix the numbers"].buttons["Back"].tap()
         XCTAssertTrue(waitFor { !app.navigationBars["Fix the numbers"].exists }, "Back did not close the form")
         reach(wrong, app)
@@ -153,35 +165,47 @@ final class ProductExtrasTests: ScreenshotTestCase {
         putTheKeyboardAway(app)
         let save = app.buttons["Save my numbers"]
         tapInTheForm(save, app)
-        pause(1)
+        XCTAssertTrue(waitForFocus(kcal), "Save did not put the cursor in the empty calories")
+        XCTAssertTrue(app.staticTexts["Type the calories."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("product-edit-empty-calories", after: 1)
         app.typeText("950")
-        XCTAssertTrue(waitFor(timeout: 5) { kcal.value as? String == "950" }, "Save did not put the cursor in the empty calories")
+        XCTAssertTrue(waitFor(timeout: 5) { kcal.value as? String == "950" }, "the calories hold \(String(describing: kcal.value))")
         putTheKeyboardAway(app)
         tapInTheForm(save, app)
         let tooMany = text(app, "That is 950 calories in 100 g, more than any food has. Check the calories and the serving size.").waitForExistence(timeout: 5)
-        pause(1)
-        snap("product-fix-refused")
+        snap("product-fix-refused", after: 1)
         XCTAssertTrue(tooMany, "950 kcal was not refused in the page's words")
         XCTAssertTrue(server.requests("PUT", "/api/foods/barcode/0051500255162").isEmpty, "numbers the page refuses were sent")
 
         kcal.tap()
-        kcal.typeText("600")
+        typeAndWait("600", into: kcal)
         let serving = app.textFields["fix-serving"]
         serving.tap()
-        serving.typeText("30")
+        typeAndWait("30", into: serving)
         putTheKeyboardAway(app)
         tapInTheForm(save, app)
         let refused = text(app, "You have saved your own numbers for 2,000 products, the most an account can.").waitForExistence(timeout: 10)
-        pause(1)
-        snap("product-fix-server-refused")
+        snap("product-fix-server-refused", after: 1)
         XCTAssertTrue(refused, "the server's refusal was not said")
         XCTAssertTrue(app.navigationBars["Fix the numbers"].exists, "a refusal closed the form")
+
+        // Emptied again: the sentence takes the refusal's place, and stays though the refusal left the form.
+        kcal.tap()
+        replaceText(in: kcal, deleting: 3, with: "")
+        putTheKeyboardAway(app)
+        tapInTheForm(save, app)
+        let noCalories = app.staticTexts["Type the calories."]
+        XCTAssertTrue(noCalories.waitForExistence(timeout: 5), "an emptied number was not said")
+        XCTAssertFalse(text(app, "You have saved your own numbers for 2,000 products, the most an account can.").exists, "the refusal before is still said")
+        pause(1)
+        XCTAssertTrue(noCalories.exists, "it went by itself")
+        typeAndWait("600", into: kcal)
+        putTheKeyboardAway(app)
 
         tapInTheForm(save, app)
         XCTAssertTrue(waitFor(timeout: 15) { !app.navigationBars["Fix the numbers"].exists }, "saved, the form did not close")
         let note = app.staticTexts["The serving is now 30 g, so 2 servings is 60 g."].waitForExistence(timeout: 5)
-        pause(1)
-        snap("product-fixed")
+        snap("product-fixed", after: 1)
         XCTAssertTrue(note, "the new weight of the servings was not said")
         expectStep(app, amount: "2", unit: "Servings", note: "1 serving is 30 g", kcal: "360 kcal", detail: "60 g. Protein 13.2 g, carbs 13.2 g, fat 30 g.")
         for words in ["Numbers from your own correction of Open Food Facts.", "Per 100 g: 600 kcal, protein 22 g, carbs 22 g, fat 50 g. Serving: 2 tbsp (32 g)."] {
@@ -234,7 +258,7 @@ final class ProductExtrasTests: ScreenshotTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let typed = (field.value as? String) ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count) + code)
+        replaceText(in: field, deleting: typed.count, with: code)
         putTheKeyboardAway(app)
         let button = app.buttons["Look it up"]
         reach(button, app)
@@ -253,10 +277,18 @@ final class ProductExtrasTests: ScreenshotTestCase {
     @MainActor
     private func tapInTheForm(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
-        for _ in 0..<5 where !element.isHittable {
+        for _ in 0..<5 {
+            if element.isHittable { break }
             app.swipeUp()
         }
         element.tap()
+    }
+
+    /// A swipe down on the form's sheet, from its title bar to the foot of the screen.
+    @MainActor
+    private func swipeTheSheetDown(_ app: XCUIApplication) {
+        app.navigationBars["Fix the numbers"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)), withVelocity: .fast, thenHoldForDuration: 0)
     }
 
     /// What a field holds: "" for an empty one, which may read as its placeholder.

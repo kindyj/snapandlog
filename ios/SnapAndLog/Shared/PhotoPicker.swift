@@ -4,9 +4,10 @@ import SnapLogCore
 import SwiftUI
 import UIKit
 
-/// The way to a photo for the AI: the page's `pickPhoto` and `addPhoto` in public/app.js. It is one
-/// button, drawn by whoever uses it (the Log screen's "Take or choose a photo" target, and "Change
-/// photo" under a photo), as the page's are. Pressed, it asks "Take a photo" or "Choose a photo", as
+/// The way to a photo for the AI: the page's `pickPhoto` and `addPhoto` in public/app.js (and for a
+/// label, `addLabelPhoto`, which keeps only the AI's copy). It is one button, drawn by whoever uses it
+/// (the Log screen's "Take or choose a photo" target, "Change photo" under a photo, and the label
+/// screen's "Add a photo"), as the page's are. Pressed, it asks "Take a photo" or "Choose a photo", as
 /// Safari does for the page's file input; on a phone with no camera it opens the library at once. Hands
 /// back the photo made ready by `PhotoShrink`, or what to tell the person.
 ///
@@ -17,7 +18,8 @@ import UIKit
 /// - While a photo is made ready the button waits and "Preparing the photo…" shows, as on the page.
 /// - In a Debug build launched with `SNAPLOG_TEST_PHOTO=1`, the question is asked though the simulator
 ///   has no camera, so the UI tests see what a phone shows; "Choose a photo" then hands back
-///   `PhotoTestImage` at once, and "Take a photo" does nothing.
+///   `PhotoTestImage` at once, and "Take a photo" does nothing. With `SNAPLOG_TEST_PHOTO=fail` both fail:
+///   "Choose a photo" on a file that is no photo, and "Take a photo" as when the camera is turned off.
 ///
 /// Two buttons side by side, "Choose a photo" and "Take a photo", were tried first and did not fit a
 /// phone set to larger text (2026-12-08): the words broke letter by letter, then were cut short.
@@ -25,6 +27,9 @@ struct PhotoPicker<Content: View>: View {
     /// Called on the main actor once for each photo picked or taken: the photo, or why not.
     private let onPhoto: (Result<ShrunkPhoto, PhotoProblem>) -> Void
     private let label: Content
+    /// The button's accessibility identifier, for the UI tests: "photo-pick" unless a screen with more
+    /// than one names each.
+    private let id: String
 
     @State private var asking = false
     @State private var showingLibrary = false
@@ -32,7 +37,8 @@ struct PhotoPicker<Content: View>: View {
     @State private var showingCamera = false
     @State private var preparing = false
 
-    init(onPhoto: @escaping (Result<ShrunkPhoto, PhotoProblem>) -> Void, @ViewBuilder label: () -> Content) {
+    init(id: String = "photo-pick", onPhoto: @escaping (Result<ShrunkPhoto, PhotoProblem>) -> Void, @ViewBuilder label: () -> Content) {
+        self.id = id
         self.onPhoto = onPhoto
         self.label = label()
     }
@@ -49,7 +55,7 @@ struct PhotoPicker<Content: View>: View {
                 label
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("photo-pick")
+            .accessibilityIdentifier(id)
             .confirmationDialog("Take or choose a photo", isPresented: $asking) {
                 Button("Take a photo") { openCamera() }
                 Button("Choose a photo") { openLibrary() }
@@ -88,7 +94,7 @@ struct PhotoPicker<Content: View>: View {
     private func openLibrary() {
         #if DEBUG
         if PhotoTestImage.isOn {
-            prepare { try await PhotoShrink.shrink(PhotoTestImage.jpeg()) }
+            prepare { try await PhotoShrink.shrink(PhotoTestImage.chosen()) }
             return
         }
         #endif
@@ -96,6 +102,12 @@ struct PhotoPicker<Content: View>: View {
     }
 
     private func openCamera() {
+        #if DEBUG
+        if PhotoTestImage.fails {
+            onPhoto(.failure(photoCameraOff))
+            return
+        }
+        #endif
         guard PhotoCamera.isAvailable else { return }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:

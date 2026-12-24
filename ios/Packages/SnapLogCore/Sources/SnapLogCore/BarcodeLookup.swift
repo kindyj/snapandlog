@@ -85,37 +85,9 @@ public struct BarcodeNotKnown: Equatable, Sendable {
     /// The screen's title.
     public var title: String { store == nil ? "New product" : "The store's own barcode" }
 
-    /// The first thing the screen says: why the barcode has no numbers.
-    public var opening: String {
-        if let store { return store.why }
-        return notAskedBecause == nil
-            ? "No food database knows barcode \(barcode)."
-            : "Barcode \(barcode) could not be looked up just now."
-    }
-
     /// The page's link "No label? Estimate it from a photo instead", back to the Log screen: offered
     /// for a store's own number, and when the databases were not asked.
     public var offersPhotoInstead: Bool { store != nil || notAskedBecause != nil }
-
-    /// `notAskedBecause` as the screen says it until the app reads labels (C3): without the server's
-    /// clause telling the person to photograph the nutrition label, which points at a screen the app does
-    /// not have yet, as `BarcodeScan.noProductNote` leaves out the notes' clause. Words without the clause
-    /// are as they come.
-    public var notAskedLine: String? {
-        notAskedBecause.map(Self.withoutLabelClause)
-    }
-
-    /// The server's limit words (`label: true`) without "photograph the nutrition label instead", as it
-    /// ends them or opens their second sentence: "Wait a minute, or photograph the nutrition label
-    /// instead." is "Wait a minute.", and "Photograph the nutrition label instead, or try again in a few
-    /// minutes." is "Try again in a few minutes."
-    static func withoutLabelClause(_ words: String) -> String {
-        for (clause, end) in [(", or photograph the nutrition label instead.", "."), (" Photograph the nutrition label instead.", "")]
-        where words.hasSuffix(clause) {
-            return String(words.dropLast(clause.count)) + end
-        }
-        return words.replacingOccurrences(of: " Photograph the nutrition label instead, or try ", with: " Try ")
-    }
 
     /// "No, it is something else" on "Is this your food?": the label screen for the question's barcode, as
     /// a store's own number, with the page's reason (`no` in `viewQuestion`).
@@ -145,8 +117,31 @@ public struct BarcodeKept: Decodable, Equatable, Sendable {
     public let product: Product
 }
 
-/// The words of the screens a lookup leads to: the top of `viewProduct`, `viewQuestion`, and what
-/// stands in for the label screen until C3.
+/// "Report these numbers", on another person's label: `labelReport` in public/app.js, and the body of POST
+/// /api/foods/barcode/:code/report, which names the label shown. The server keeps one report a person and
+/// label, and answers a second as the first.
+public struct LabelReport: Encodable, Equatable, Sendable {
+    public static let button = "Report these numbers"
+    public static let done = "You reported these numbers. We will look at them."
+
+    public let labelID: Int
+    /// The request's path, not in its body.
+    public let path: String
+
+    /// Nil for a product that is not another person's label, which has nothing to report.
+    public init?(_ p: Product) {
+        guard let labelID = p.labelID, let barcode = p.barcode else { return nil }
+        self.labelID = labelID
+        path = "\(BarcodeScan.lookUpPath(barcode))/report"
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case labelID = "label_id"
+    }
+}
+
+/// The words of the screens a lookup leads to: the top of `viewProduct`, and `viewQuestion`. The label
+/// screen's are `LabelScreen`'s.
 public enum BarcodeScreens {
     /// `viewQuestion`'s buttons, and the line under them.
     public static let yes = "Yes, that is what I have"
@@ -155,10 +150,6 @@ public enum BarcodeScreens {
     /// Why No opens the label screen: the first thing it says.
     public static let notTheirs =
         "This barcode is a store's own number, and another store can use the same number for a different food. So the food database's answer is for someone else's food."
-
-    /// Under a barcode nobody knows until the app reads labels (C3).
-    public static let labelNotYet =
-        "Reading a nutrition label is not in the app yet. Meanwhile you can log it by typing the numbers."
 
     /// `viewQuestion`'s line above the database's answer.
     public static let questionLine =

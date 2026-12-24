@@ -24,6 +24,13 @@ public struct ProductEditForm: Equatable, Sendable {
     /// What stopped the last save, said in the form: Safari's words for a field, `per100Problem`'s, or the
     /// server's refusal. Nil when nothing did.
     public var error: String?
+    /// The form without its refusal: what a sentence for an empty field watches, so that dropping the
+    /// refusal is not taken for typing.
+    public var typed: Self {
+        var form = self
+        form.error = nil
+        return form
+    }
 
     /// `openEdit`: the product's own name, brand, unit and numbers; its serving in grams when one is known
     /// that is not the AI's guess (the record's, or the weight in its printed text), else none.
@@ -44,6 +51,14 @@ public struct ProductEditForm: Equatable, Sendable {
         }
         servingText = p.servingText
         error = nil
+    }
+
+    /// Whether anything typed or chosen differs from `opened`, the form as it opened. What stopped a save
+    /// is not something typed, so it does not count.
+    public func differs(from opened: ProductEditForm) -> Bool {
+        var typed = self
+        typed.error = opened.error
+        return typed != opened
     }
 
     // MARK: The words
@@ -107,6 +122,18 @@ public struct ProductEditForm: Equatable, Sendable {
         /// field's (Safari's words); `per100Problem`'s, about the numbers together, names none.
         case refused(String, Field?)
         case send(ProductEditBody)
+    }
+
+    /// What is said when `check` answers `.missing(field)`. The serving is not required here.
+    public static func words(missing field: Field, unit: String) -> String {
+        switch field {
+        case .name: MissingField.name
+        case .kcal: MissingField.calories
+        case .protein: MissingField.protein
+        case .carbs: MissingField.carbs
+        case .fat: MissingField.fat
+        case .servingG: MissingField.servingSize(unit: unit)
+        }
     }
 
     /// Safari's checks of the form, field by field from the top, then `per100Problem` on the body the page

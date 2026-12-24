@@ -1,6 +1,6 @@
 # Snap and Log terms of use
 
-Effective date: December 19, 2026
+Effective date: December 24, 2026
 
 ## Who you are agreeing with
 
@@ -18,7 +18,7 @@ By making an account or using the app, you agree to these terms. If you do not a
 ## Your account
 
 - Keep your password to yourself. You are responsible for what is done with your account.
-- If you think someone else has got into your account, use "Sign out everywhere" in Settings on the website, and tell me. An account that signs in only with Apple cannot be used on the website: tell me, and I will sign it out everywhere.
+- If you think someone else has got into your account, use "Sign out everywhere" in Settings, on the website or in the iPhone app, and tell me. An account that signs in only with Apple cannot be used on the website: if you cannot get into the app, tell me, and I will sign it out everywhere.
 - If you forget your password, the app can email you a link to choose a new one, but only if your account has a confirmed email address; without one, the app cannot reset it. If your account has no password because you sign in with Google or with Apple, losing that Google or Apple account means losing your way in.
 
 ## The app is not medical advice
@@ -40,7 +40,7 @@ By making an account or using the app, you agree to these terms. If you do not a
 ## What you put in the app
 
 - What you put in (photos, notes, numbers) stays yours.
-- You give me permission to store it, process it, show it to you, and send it to the services the privacy policy names, to provide the parts of the app you use. You also give me permission to show the numbers from a food label you save for a barcode to other people, as the privacy policy describes, without your name. This permission ends when you delete your account, or when you delete the thing itself where the app lets you, except for the copies the privacy policy lists, which keep it until they expire or are replaced; numbers another person took from a label you saved, which stay in their account; and what Anthropic was sent, which it keeps as the privacy policy says. The app cannot delete a saved food label on its own yet, so it stays shown to others until you delete your account or write to me to remove it.
+- You give me permission to store it, process it, show it to you, and send it to the services the privacy policy names, to provide the parts of the app you use. You also give me permission to show the numbers from a food label you save for a barcode to other people, as the privacy policy describes, without your name. This permission ends when you delete your account, or when you delete the thing itself where the app lets you, except for the copies the privacy policy lists, which keep it until they expire or are replaced; numbers another person took from a label you saved, which stay in their account; and what Anthropic was sent, which it keeps as the privacy policy says. Other people can report the numbers of a label, and I can stop the app showing them to others; they stay in your own account. The app cannot delete a saved food label on its own yet, so otherwise it stays shown to others until you delete your account or write to me to remove it.
 - Only upload what you have the right to upload. Do not upload photos of other people without their permission.
 
 ## Limits on what one account can store
@@ -53,7 +53,7 @@ Do not:
 
 - use someone else's account, or try to get into data that is not yours;
 - try to break, overload or get around the app's security or limits, or send it automated requests;
-- copy or resell the app;
+- resell access to the app, or pass the app off as your own (the app's code is open source, and you may copy the code under its licence, the GNU Affero General Public License, version 3);
 - use the AI for anything but logging food;
 - save label numbers you know are false;
 - upload anything illegal, or anything that breaks someone else's rights.

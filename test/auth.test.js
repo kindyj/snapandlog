@@ -864,3 +864,122 @@ test("a name taken while the password is hashed is refused after the hash, and t
     for (let i = 0; i < 9; i++) assert.deepEqual((await signUp(me, "Twin")).body, { error: TAKEN }, `try ${i + 2}`);
     assert.deepEqual((await signUp(me, "Twin")).body, { error: SHUT_OUT });
   }));
+
+// ---------- the limit on password hashes per visitor ----------
+
+const TOO_MANY_HASHES = "Too many sign-ins or sign-ups from your network. Wait 15 minutes and try again.";
+
+test("visitors past their limit on password hashes are refused, and someone else signs in meanwhile", () => {
+  const PER_VISITOR = 3;
+  const c = clock();
+  return site(async ({ phone }) => {
+    assert.equal((await signUp(phone(), "Pat", "correct horse")).status, 201);
+    // An account for each visitor: this test is of the limit by visitor, not of the wait on a name.
+    const visitors = Array.from({ length: 5 }, () => phone());
+    for (const v of visitors.keys()) assert.equal((await signUp(phone(), `Busy${v}`, "correct horse")).status, 201);
+    let stop = false;
+    let refused = 0; // of the ten below, how many have been told of the limit
+    let busy = 0; // answers that said the queue was full
+    const unexpected = [];
+    const signedIn = visitors.map(() => 0);
+    const keepSigningIn = async (as, v) => {
+      let told = false;
+      while (!stop) {
+        const r = await signIn(as, `Busy${v}`, "correct horse");
+        if (r.status === 200) signedIn[v] += 1;
+        else if (r.status === 503) busy += 1;
+        else if (r.status === 429 && r.body.error === TOO_MANY_HASHES) {
+          if (!told) refused += 1;
+          told = true;
+        } else unexpected.push([r.status, r.body]);
+        if (r.status !== 200) await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    };
+    await watchScrypt(
+      async ({ held, calls, release }) => {
+        const all = visitors.flatMap((as, v) => [0, 1].map(() => keepSigningIn(as, v)));
+        let pat = null;
+        try {
+          // The hashes end one at a time, when they are let: as many as the limit allows the five in all.
+          for (let i = 0; i < 5 * PER_VISITOR; i++) {
+            await until(() => held.length === 1);
+            held.shift()();
+          }
+          // Waits until all ten loops have been told of the limit. The other conditions end the wait
+          // when they are not, so that an assertion below fails and says what was wrong.
+          await until(() => refused === 10 || held.length === 1);
+          const busyBefore = busy;
+          await until(() => refused === 10 || busy > busyBefore + 1);
+
+          const hashesSoFar = calls.length;
+          let patAnswer = null;
+          pat = signIn(phone(), "Pat", "correct horse").then((r) => (patAnswer = r));
+          await until(() => patAnswer !== null || calls.length > hashesSoFar);
+          assert.equal(patAnswer, null, `Pat waits for a hash of their own, and is not turned away: ${JSON.stringify(patAnswer)}`);
+          assert.equal(refused, 10);
+          assert.equal(calls.length, 5 * PER_VISITOR + 1, "the five started what they may, and the one more is Pat's");
+          held.shift()();
+          assert.equal((await pat).status, 200);
+          assert.deepEqual(unexpected, []);
+          assert.deepEqual(signedIn, Array(5).fill(PER_VISITOR), "each signed in as often as the limit allows");
+        } finally {
+          // On a failure too: the hash queue is the whole process's, so it must be empty for the next test.
+          stop = true;
+          release();
+          await Promise.allSettled([...all, pat]);
+        }
+      },
+      { hold: true },
+    );
+    c.t += 15 * 60 * 1000 + 1;
+    assert.equal((await signIn(visitors[0], "Busy0", "correct horse")).status, 200, "let back in once the 15 minutes are up");
+  }, { now: c.now, limits: { hashVisitorPer15Min: PER_VISITOR } });
+});
+
+test("a visitor's hashes for sign-up, sign-in, deleting the account and removing its email address are counted together, and past the limit sign-in, sign-up, deleting and a name change are refused, with nothing hashed or counted as a failed try", () => {
+  return site(async ({ phone }) => {
+    const me = phone();
+    assert.equal((await signUp(me, "Solo", "correct horse")).status, 201);
+    assert.equal((await signIn(me, "Solo", "correct horse")).status, 200);
+    assert.equal((await signIn(me, "Nobody", "wrong password")).status, 401);
+    assert.equal((await deleteMe(me, "wrong password")).status, 401);
+    // A taken name is refused before its hash, so it is not one of them.
+    assert.equal((await signUp(me, "Solo")).status, 409);
+    assert.equal((await me("DELETE", "/api/me/email", { password: "wrong password" })).status, 401);
+    const refusal = [429, TOO_MANY_HASHES];
+    await watchScrypt(async ({ calls }) => {
+      // More refusals than the failed tries that shut an address out, and the answer stays this one.
+      for (let i = 0; i < 3; i++) {
+        for (const r of [
+          await signIn(me, "Solo", "correct horse"),
+          await signIn(me, "Solo", "wrong password"),
+          await signUp(me, "Solo"), // taken and free are answered alike
+          await signUp(me, "Free Name"),
+          await deleteMe(me, "correct horse"),
+          await me("PUT", "/api/me/name", { name: "Solo Two", password: "correct horse" }),
+        ]) assert.deepEqual([r.status, r.body.error], refusal);
+      }
+      assert.equal(calls.length, 0);
+    });
+    assert.equal((await me("GET", "/api/me")).status, 200, "whoever is signed in stays signed in");
+    assert.equal((await signIn(phone(), "Solo", "correct horse")).status, 200, "another visitor is not held to it");
+  }, { limits: { hashVisitorPer15Min: 5 } });
+});
+
+test("a name change confirmed with the password counts as one of the visitor's password hashes", () =>
+  site(async ({ phone }) => {
+    const me = phone();
+    assert.equal((await signUp(me, "Solo", "correct horse")).status, 201);
+    assert.equal((await me("PUT", "/api/me/name", { name: "Solo Two", password: "correct horse" })).status, 200);
+    const r = await signIn(me, "Solo Two", "correct horse");
+    assert.deepEqual([r.status, r.body.error], [429, TOO_MANY_HASHES], "the sign-up and the name change were the two");
+  }, { limits: { hashVisitorPer15Min: 2 } }));
+
+test("one IPv6 /48 may start only so many hashes, however many /64s they come from, and another /48 still signs in", () =>
+  site(async ({ phone }) => {
+    assert.equal((await signUp(phone(), "Pat", "correct horse")).status, 201);
+    for (let i = 1; i <= 3; i++) assert.equal((await signIn(phone(`2001:db8:1:${i}::1`), "Pat", "correct horse")).status, 200);
+    const r = await signIn(phone("2001:db8:1:4::1"), "Pat", "correct horse");
+    assert.deepEqual([r.status, r.body.error], [429, TOO_MANY_HASHES]);
+    assert.equal((await signIn(phone("2001:db8:2:1::1"), "Pat", "correct horse")).status, 200);
+  }, { limits: { hashNetworkPer15Min: 3 } }));

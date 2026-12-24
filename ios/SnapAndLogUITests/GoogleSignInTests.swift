@@ -32,8 +32,7 @@ final class GoogleSignInTests: ScreenshotTestCase {
         let google = app.buttons["google-sign-in"]
         XCTAssertTrue(google.waitForExistence(timeout: 30), "the Google button is not on the sign-in screen")
         reach(google, app)
-        pause(1)
-        snap("google-sign-in")
+        snap("google-sign-in", after: 1)
         XCTAssertEqual(google.label, "Continue with Google")
         let apple = app.buttons["apple-sign-in"]
         XCTAssertTrue(apple.exists, "Apple's button went with Google's on")
@@ -117,8 +116,7 @@ final class GoogleSignInTests: ScreenshotTestCase {
         google.tap()
         let name = app.textFields["signup-name"]
         let opened = name.waitForExistence(timeout: 10)
-        pause(1)
-        snap("google-sign-up")
+        snap("google-sign-up", after: 1)
         XCTAssertTrue(opened, "Finish signing up did not open")
         XCTAssertTrue(app.staticTexts["Finish signing up"].exists)
         XCTAssertTrue(app.staticTexts["You are signing up with your Google account (pat@example.com). A few more things and you are in."].exists)
@@ -141,7 +139,7 @@ final class GoogleSignInTests: ScreenshotTestCase {
         // The code typed; run out: back to sign-in, said under the button.
         reach(app.textFields["signup-code"], app)
         app.textFields["signup-code"].tap()
-        app.typeText("pancakes\n")
+        typeAndWait("pancakes\n", into: app.textFields["signup-code"])
         create(app)
         let ranOut = app.staticTexts["That took too long. Sign in with Google again."].waitForExistence(timeout: 10)
         reach(google, app)
@@ -155,18 +153,19 @@ final class GoogleSignInTests: ScreenshotTestCase {
         XCTAssertNotEqual(app.textFields["signup-code"].value as? String, "pancakes", "the form was not new")
         reach(app.textFields["signup-code"], app)
         app.textFields["signup-code"].tap()
-        app.typeText("pancakes")
+        typeAndWait("pancakes", into: app.textFields["signup-code"])
 
         // The name emptied: nothing sent, the cursor in it, as a browser holds back an empty required field.
         reach(name, app)
         name.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        replaceText(in: name, deleting: 3, with: "")
         create(app)
         pause(1)
         XCTAssertEqual(server.requests("POST", "/api/google/signup").count, 1, "an empty name was sent")
 
         // A name of a space: sent, and the server's words.
-        app.typeText(" ")
+        XCTAssertTrue(waitForFocus(name), "the cursor did not go to the name")
+        typeAndWait(" ", into: name)
         create(app)
         XCTAssertTrue(said("That name shows as blank. Use at least one letter, number, symbol or emoji.", answer: 2, server, app))
         snap("google-sign-up-blank-name")
@@ -175,7 +174,7 @@ final class GoogleSignInTests: ScreenshotTestCase {
         // A name, and neither box: the server's words for the first.
         reach(name, app)
         name.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-        name.typeText(XCUIKeyboardKey.delete.rawValue + "Pat Google")
+        replaceText(in: name, deleting: 1, with: "Pat Google")
         create(app)
         XCTAssertTrue(said("Tick the box to say you are 18 or older. Snap and Log is for adults only.", answer: 3, server, app))
         snap("google-sign-up-refused")
@@ -184,7 +183,7 @@ final class GoogleSignInTests: ScreenshotTestCase {
         XCTAssertEqual(first["adult"] as? Bool, false)
         XCTAssertEqual(first["health_consent"] as? Bool, false)
         XCTAssertEqual(first["familyCode"] as? String, "pancakes")
-        XCTAssertEqual(first["consent_version"] as? String, "2026-12-06")
+        XCTAssertEqual(first["consent_version"] as? String, "2026-12-22")
         XCTAssertEqual(first["signup_token"] as? String, "fWclnYnky4JGqH6jzIWGAddZmuOEAq6nzv7kBOOk0Ck")
         XCTAssertEqual(first.count, 6, "more than the form was sent")
 
@@ -206,6 +205,35 @@ final class GoogleSignInTests: ScreenshotTestCase {
         XCTAssertTrue(server.requests.filter { $0.path != "/api/days/\(today)" }.allSatisfy { $0.header("Authorization") == nil })
     }
 
+    /// "Create account" with the name emptied and the cursor already in it, the page scrolled down to
+    /// the button: nothing is sent, and the screen says what is missing, under the name, where it can be
+    /// seen.
+    @MainActor
+    func testAnEmptyNameSaysSo() throws {
+        let server = try startServer(answers)
+        server.answer("GET", "/api/config", try .fixture("config-google.json", scenario: answers))
+        server.answer("POST", "/api/google/nonce", try .fixture("nonce.json", scenario: answers))
+        server.answer("POST", "/api/google/signin", try .fixture("signin-needs-signup.json", scenario: answers))
+        let app = launchApp(server, environment: [LaunchSetting.google: "pat"])
+
+        let google = app.buttons["google-sign-in"]
+        XCTAssertTrue(google.waitForExistence(timeout: 30))
+        reach(google, app)
+        google.tap()
+        let name = app.textFields["signup-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "Finish signing up did not open")
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        replaceText(in: name, deleting: 3, with: "")
+
+        create(app)
+        let words = app.staticTexts["Type a name."]
+        let said = words.waitForExistence(timeout: 10)
+        snap("google-sign-up-empty-name", after: 1)
+        XCTAssertTrue(said, "an empty name was not said")
+        XCTAssertTrue(waitFor { words.isHittable }, "the sentence is out of sight")
+        XCTAssertTrue(server.requests("POST", "/api/google/signup").isEmpty, "an empty name was sent")
+    }
+
     /// A server with Sign in with Google off for the app (`google_app` false, though the website has it):
     /// no Google button, Apple's still there.
     @MainActor
@@ -216,15 +244,14 @@ final class GoogleSignInTests: ScreenshotTestCase {
 
         let apple = app.buttons["apple-sign-in"]
         XCTAssertTrue(apple.waitForExistence(timeout: 30), "Apple's button is not there")
-        pause(1)
-        snap("google-off")
+        snap("google-off", after: 1)
         XCTAssertFalse(app.buttons["google-sign-in"].exists, "the Google button shows with Google off for the app")
         XCTAssertEqual(sent(server), ["GET /api/config 200"])
     }
 
     /// Larger text, as an accessibility size: the sign-in screen, the button no smaller than Sign in;
     /// "Create a new account" with the line under both buttons; and "Finish signing up" read down to its
-    /// button, then back.
+    /// button, then back. Every text on the way is drawn whole, and every control can be tapped.
     @MainActor
     func testLargerText() throws {
         let server = try startServer(answers)
@@ -236,28 +263,38 @@ final class GoogleSignInTests: ScreenshotTestCase {
         let google = app.buttons["google-sign-in"]
         XCTAssertTrue(google.waitForExistence(timeout: 30))
         reach(google, app)
-        pause(1)
-        snap("google-sign-in-larger-text")
+        snap("google-sign-in-larger-text", after: 1)
         checkTheSize(google, app)
 
         let createNew = app.buttons["Create a new account"]
         reach(createNew, app)
+        checkWordsAreWhole(createNew, at: .accessibilityLarge, app)
         createNew.tap()
         let note = app.staticTexts["After you continue with Apple or Google, you will be asked for a name and the invite code, and to tick two boxes."]
         reach(note, app)
         snap("google-create-account-larger-text")
+        checkWordsAreWhole(note, style: .footnote, at: .accessibilityLarge, app)
         XCTAssertTrue(app.buttons["apple-sign-in"].exists)
 
         reach(google, app)
         google.tap()
         XCTAssertTrue(app.textFields["signup-name"].waitForExistence(timeout: 10))
-        pause(1)
-        snap("google-sign-up-larger-text")
+        snap("google-sign-up-larger-text", after: 1)
+        let intro = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You are signing up with your Google account")).firstMatch
+        checkWordsAreWhole(intro, at: .accessibilityLarge, app)
+        for id in ["signup-name", "signup-code"] { reach(app.textFields[id], app) }
+        reach(checkBox("signup-adult", app), app)
+        // The box and the gap beside the words, at the least.
+        checkWordsAreWhole(checkBox("signup-adult", app), at: .accessibilityLarge, padding: 40, app)
+        checkWordsAreWhole(checkBox("signup-consent", app), at: .accessibilityLarge, padding: 40, app)
         let create = app.buttons["Create account"]
         reach(create, app)
         snap("google-sign-up-larger-text-2")
+        let existing = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Already have an account")).firstMatch
+        checkWordsAreWhole(existing, at: .accessibilityLarge, app)
         let back = app.buttons["Back to sign-in"]
         reach(back, app)
+        checkWordsAreWhole(back, at: .accessibilityLarge, app)
         back.tap()
         XCTAssertTrue(google.waitForExistence(timeout: 10), "Back to sign-in did not come back")
         XCTAssertFalse(app.staticTexts["That took too long. Sign in with Google again."].exists, "going back said something")

@@ -9,6 +9,17 @@ public protocol HTTPTransport: Sendable {
     /// 3xx is the answer. Throws only when there is no answer: no connection or a timeout, or
     /// `CancellationError` when the task was cancelled.
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+    /// Sends the request and writes the answer's body, whatever its status, to a new file at `file`,
+    /// holding no more of it in memory than a piece at a time. Redirects and errors are as for `send`; an
+    /// error may also say that the file could not be written.
+    func download(_ request: URLRequest, to file: URL) async throws -> HTTPURLResponse
+}
+
+extension HTTPTransport {
+    /// For a stand-in whose tests download nothing.
+    public func download(_ request: URLRequest, to file: URL) async throws -> HTTPURLResponse {
+        throw URLError(.unsupportedURL)
+    }
 }
 
 /// Where the session's token is kept between launches: the Keychain in the app (`KeychainTokenStore`).
@@ -111,6 +122,46 @@ public actor APIClient {
         try await exchange(request).0
     }
 
+    /// Sends the request and keeps the body of a success in a new file at `file`, for an answer too big to
+    /// hold in memory: the downloads of Settings (`AccountDownload`). Gives back the name the server gives the
+    /// file. A failure is read and thrown as `send(_:as:)` does, with a `DownloadFailure` when the phone
+    /// could not write the file or the connection was lost part-way, and leaves nothing at `file`.
+    ///
+    /// Only an answer that names its file (`AccountDownload.fileName`) is one: a success without a name is
+    /// something in between answering for the server, such as a Wi-Fi sign-in page.
+    public func download(_ request: APIRequest, to file: URL) async throws -> String {
+        var kept = false
+        defer {
+            if !kept { try? FileManager.default.removeItem(at: file) }
+        }
+        let sent = token
+        let sentAt = epoch
+        let response: HTTPURLResponse
+        do {
+            response = try await transport.download(request.urlRequest(baseURL: baseURL, appVersion: appVersion, token: sent), to: file)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as DownloadFailure {
+            throw error
+        } catch {
+            throw APIError.noConnection
+        }
+        let name = AccountDownload.fileName(response)
+        // A refusal is a line of JSON; a file is not read here at all.
+        let body = name == nil ? Self.start(of: file) : Data()
+        try await check(body, response, to: request, sent: sent, sentAt: sentAt)
+        guard let name else { throw APIError.unreadable(status: response.statusCode) }
+        kept = true
+        return name
+    }
+
+    /// The first 64 KB of a file, more than any refusal of the server's.
+    private static func start(of file: URL) -> Data {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return Data() }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 64 << 10)) ?? Data()
+    }
+
     /// GET /api/config: what the sign-in screen needs.
     public func config() async throws -> Config {
         try await send(.get("/api/config"), as: Config.self)
@@ -199,9 +250,25 @@ public actor APIClient {
     ///
     /// Once the server says it is done, the account and every session of it are gone there, so the
     /// client lets go of the token and the store forgets it, in the same turn of the actor as the answer
-    /// is read, and tells the server nothing more: a logout would only be refused.
-    public func deleteAccount(_ request: APIRequest) async throws {
-        _ = try await exchange(request)
+    /// is read, and tells the server nothing more: a logout would only be refused. A success that cannot be
+    /// read is a deletion all the same, with nothing more to tell the person.
+    @discardableResult
+    public func deleteAccount(_ request: APIRequest) async throws -> AccountDeleted {
+        let (data, _) = try await exchange(request)
+        letGoOfToken()
+        try? tokens.save(nil)
+        return (try? JSONDecoder().decode(AccountDeleted.self, from: data)) ?? AccountDeleted(appleByHand: false)
+    }
+
+    /// Ends every session of the account, this one too: POST /api/logout/all (`SignOutEverywhere`).
+    /// Throws as `send(_:as:)`, and a refusal or no answer ends nothing here: the other sessions may not
+    /// have ended either, so the phone stays signed in, as the website does.
+    ///
+    /// Once the server says they are ended, the client lets go of the token and the store forgets it, in
+    /// the same turn of the actor as the answer is read, and tells the server nothing more, as after a
+    /// deletion: a logout would only be refused.
+    public func signOutEverywhere() async throws {
+        _ = try await exchange(.post("/api/logout/all"))
         letGoOfToken()
         try? tokens.save(nil)
     }
@@ -245,6 +312,13 @@ public actor APIClient {
         let sent = token
         let sentAt = epoch
         let (data, response) = try await transfer(request, token: sent)
+        try await check(data, response, to: request, sent: sent, sentAt: sentAt)
+        return (data, response.statusCode)
+    }
+
+    /// Reads the answer to a request sent with the token `sent` when the epoch was `sentAt`: tells the app
+    /// what it means for the whole app, and throws unless it is a success to keep.
+    private func check(_ data: Data, _ response: HTTPURLResponse, to request: APIRequest, sent: String?, sentAt: Int) async throws {
         // Sent with a token the client has let go of since: not an answer for the session held now.
         // A request sent with no token holds nothing of an account, and is never thrown away.
         func forgotten() -> Bool { sent != nil && epoch != sentAt }
@@ -274,7 +348,6 @@ public actor APIClient {
             if forgotten() { throw StaleAnswer() }
         }
         if let failure { throw failure }
-        return (data, response.statusCode)
     }
 
     /// Signing in: sends the request with the token held, if any (the server ends that session when it

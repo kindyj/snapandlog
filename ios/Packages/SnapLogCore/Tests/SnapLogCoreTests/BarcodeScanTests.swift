@@ -110,12 +110,11 @@ private func asWatchSaysIt(_ line: String) throws -> String {
     #expect(BarcodeScan.tick == .milliseconds(250))
 }
 
-@Test func untilTheAppReadsLabelsTheNotesDoNotOfferThem() {
-    #expect(BarcodeScan.noProductNote(.link) == "That code is a web link, not a product barcode. Look for a barcode with numbers under it.")
-    #expect(BarcodeScan.noProductNote(.text) == "That code holds no product number. Look for a barcode with numbers under it.")
-    #expect(BarcodeScan.noProductNote(.weighed) == "That code is for food sold by weight, which no food database knows. Look for a barcode with numbers under it.")
-    #expect(BarcodeScan.noProductNote(.case) == ScanCodes.noProductNote(.case))
-    #expect(BarcodeScan.noProductNote(.case) == "That barcode is for a case or a pack of several, not one item. Scan the barcode on one item instead.")
+@Test func theNotesUnderTheCameraOfferTheLabelAsThePagesDo() {
+    #expect(ScanCodes.noProductNote(.link) == "That code is a web link, not a product barcode. Look for a barcode with numbers under it, or photograph its Nutrition Facts label.")
+    #expect(ScanCodes.noProductNote(.text) == "That code holds no product number. Look for a barcode with numbers under it, or photograph its Nutrition Facts label.")
+    #expect(ScanCodes.noProductNote(.weighed) == "That code is for food sold by weight, which no food database knows. Look for a barcode with numbers under it, or photograph its Nutrition Facts label.")
+    #expect(ScanCodes.noProductNote(.case) == "That barcode is for a case or a pack of several, not one item. Scan the barcode on one item instead.")
 }
 
 @Test func whyTheCameraIsOffIsSaidInThePagesWordsWhereThereAreSome() {
@@ -204,13 +203,10 @@ private func asWatchSaysIt(_ line: String) throws -> String {
         }
         #expect(notKnown.barcode == barcode)
         #expect(notKnown.title == row.page.title, "\(row.name)")
-        // The page's first paragraph, up to what the app cannot do yet; a store's own number's reason is all of it.
-        if notKnown.store == nil {
-            #expect(row.page.first.hasPrefix(notKnown.opening + " "), "\(row.name): \(notKnown.opening)")
-        } else {
-            #expect(notKnown.opening == row.page.first, "\(row.name)")
-        }
+        let screen = LabelScreen(.notKnown(notKnown))
+        #expect(screen.paragraphs.first == row.page.first, "\(row.name)")
         #expect(notKnown.notAskedBecause == row.page.error, "\(row.name)")
+        #expect(screen.openingError == row.page.error, "\(row.name)")
         #expect(notKnown.offersPhotoInstead == row.page.photoInstead, "\(row.name)")
     }
 
@@ -266,6 +262,35 @@ private func asWatchSaysIt(_ line: String) throws -> String {
     }
 }
 
+@Test func onlyAnotherPersonsLabelCanBeReported() throws {
+    guard case .product(let p) = try answer(ServerAnswers.barcodeOthersLabelReported) else {
+        Issue.record("not a product")
+        return
+    }
+    #expect(p.labelID == 7)
+    #expect(p.reported)
+    let report = try #require(LabelReport(p))
+    #expect(report.path == "/api/foods/barcode/5901234123457/report")
+    #expect(String(decoding: try JSONEncoder().encode(report), as: UTF8.self) == #"{"label_id":7}"#)
+    let again = try JSONDecoder().decode(Product.self, from: JSONEncoder().encode(p))
+    #expect(again == p)
+
+    // A server from before the report sends no `label_id`, so nothing is offered; nor on any other product.
+    for body in [ServerAnswers.barcodeOthersLabel, ServerAnswers.barcodeMine, ServerAnswers.barcodeProductTyped] {
+        guard case .product(let other) = try answer(body) else {
+            Issue.record("not a product")
+            continue
+        }
+        #expect(LabelReport(other) == nil)
+        #expect(!other.reported)
+    }
+
+    // "Use up what's left" keeps the product, so the report is offered there too.
+    var draft = UseUpDraft(calories: 500, slot: nil)
+    draft.show(p)
+    #expect(draft.found?.product == p)
+}
+
 @Test func theQuestionSaysWhatThePagesSays() throws {
     guard case .question(let p, _) = try answer(ServerAnswers.barcodeQuestion) else {
         Issue.record("not a question")
@@ -277,8 +302,4 @@ private func asWatchSaysIt(_ line: String) throws -> String {
     ]
     #expect(lines == BarcodePage.question.lines)
     #expect(BarcodePage.question.title == "Is this your food?")
-}
-
-@Test func whatIsNotInTheAppYetIsSaid() {
-    #expect(BarcodeScreens.labelNotYet == "Reading a nutrition label is not in the app yet. Meanwhile you can log it by typing the numbers.")
 }

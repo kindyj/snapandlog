@@ -30,7 +30,9 @@ async function site(run, options = {}) {
   const app = createApp({
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", google: fakeGoogle, apple: fakeApple, publicUrl: "https://app.example",
-    signupsPerDay: 1000, signupsPerVisitor: 1000, ...options,
+    signupsPerDay: 1000, signupsPerVisitor: 1000,
+    // Every request here comes from one address, so the limit on its password hashes (tested in auth.test.js) is lifted.
+    limits: { hashVisitorPer15Min: 1e6 }, ...options,
   });
   const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;

@@ -1,4 +1,5 @@
-// The free AI program's admin screen (issue #65): its numbers, this month's free spend against the
+// The admin's screens: the food labels people have reported (labelsCard, at the end), and the free AI
+// program's (card, issue #65): its numbers, this month's free spend against the
 // budget, who holds each seat and when it lapses, the waiting line in order, and a seat given or
 // taken by hand. The server sends this file to an admin's session only (GET /admin.js) and the page
 // loads it with import() when an admin opens Settings (adminModuleCard in public/app.js), so the
@@ -14,6 +15,9 @@ let busy = false; // a request is out
 let error = "";
 let form = null; // the five numbers as typed, until saved
 let giveId = ""; // the account id typed to give a seat to
+let labels = null; // GET /api/admin/labels' answer
+let labelsBusy = false;
+let labelsError = "";
 
 /** Forgets everything, when the page forgets the account signed in (forgetAccountData). */
 export function forget() {
@@ -22,6 +26,9 @@ export function forget() {
   error = "";
   form = null;
   giveId = "";
+  labels = null;
+  labelsBusy = false;
+  labelsError = "";
 }
 
 const money = (usd) => `$${usd.toFixed(2)}`;
@@ -214,5 +221,63 @@ export function card({ h, api, render }) {
       }),
       h("button", { type: "submit", disabled: busy || !r.launched_at }, "Give a seat"),
     ),
+  );
+}
+
+/**
+ * The food labels people have reported, as one card. Each stays shown to others until it is removed
+ * here; removed, it stays the numbers of the person who saved it and nobody else is shown it.
+ */
+export function labelsCard({ h, api, render }) {
+  // `drawn` as in card's send.
+  const send = async (method, url, drawn = true) => {
+    labelsBusy = true;
+    labelsError = "";
+    if (drawn) render();
+    try {
+      labels = await api(method, url);
+    } catch (err) {
+      if (!err.stale) labelsError = err.message;
+    }
+    labelsBusy = false;
+    render();
+  };
+  const load = (drawn) => send("GET", "/api/admin/labels", drawn);
+  if (!labels && !labelsBusy && !labelsError) load(false);
+  const called = (l) => (l.brand ? `${l.name} (${l.brand})` : l.name);
+  const remove = (l) => {
+    if (confirm(`Remove ${called(l)}, barcode ${l.barcode}? Nobody else will be shown it. The person who saved it keeps it for themselves. This cannot be undone.`)) {
+      send("DELETE", `/api/admin/labels/${l.id}`);
+    }
+  };
+  return h(
+    "div",
+    { class: "card stack" },
+    h("strong", {}, labels ? `Reported labels: ${labels.total}` : "Reported labels"),
+    h("div", { class: "muted small" }, "Numbers one person saved from a label, which another person who scanned the barcode reported. They are still shown to others until you remove them."),
+    labelsError && h("div", { class: "error", role: "alert" }, labelsError),
+    !labels && !labelsError && h("div", { class: "muted" }, "Loading…"),
+    labels?.labels.length === 0 && h("div", { class: "muted small" }, "None."),
+    labels?.labels.map((l) =>
+      h(
+        "div",
+        { class: "row" },
+        h(
+          "div",
+          { class: "grow", style: "overflow-wrap:anywhere" },
+          h("div", {}, called(l)),
+          h(
+            "div",
+            { class: "muted small" },
+            `Barcode ${l.barcode}. Per 100 ${l.unit}: ${Math.round(l.kcal_100g)} kcal, protein ${l.protein_100g} g, carbs ${l.carbs_100g} g, fat ${l.fat_100g} g.` +
+              (l.serving_text ? ` Serving: ${l.serving_text}.` : ""),
+          ),
+          h("div", { class: "muted small" }, `${l.reports} ${l.reports === 1 ? "report" : "reports"}, the last at ${l.last_reported_at} UTC`),
+        ),
+        h("button", { class: "danger", type: "button", disabled: labelsBusy, onclick: () => remove(l) }, "Remove"),
+      ),
+    ),
+    labels && labels.total > labels.labels.length && h("div", { class: "muted small" }, `And ${labels.total - labels.labels.length} more.`),
+    h("button", { type: "button", class: "wide", disabled: labelsBusy, onclick: () => load() }, "Check again"),
   );
 }

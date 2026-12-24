@@ -25,16 +25,27 @@ import UIKit
 /// - Save and Delete ask iOS to keep the app running until the answer comes, should the person switch
 ///   apps meanwhile (`withTimeInTheBackground`).
 ///
-/// A new meal's photo (`MealDraft.Photo.jpeg`, from the Log screen) is shown from the draft itself; a
-/// saved meal's is fetched (`MealThumb`). A new meal says which day it will be saved to when that is not
-/// the phone's today (`SavingToDay`).
+/// The meal's photo is shown whole. An unsaved estimate's is the copy the AI was sent (`MealDraft.image`);
+/// a saved meal's is fetched (`SavedMealPhoto`), and so is the photo a meal logged again copies
+/// (`thumbFrom`). A new meal says which day it will be saved to when that is not the phone's today (`SavingToDay`).
 ///
-/// Not here yet, for the screens that make a new meal: "Ask the AI again" and the weight field of an
-/// estimate, the admins' comparison of models, and "Log this again in a different amount".
+/// A saved meal has "Log this again in a different amount" under its foods, which opens "Log it again" in
+/// this screen's place on the foods as they are here (`AgainPick(editing:)`), without asking, as the page
+/// does: what was changed here and not saved goes with them, and the saved meal stays as it was.
+///
+/// An unsaved estimate has the weight of the food under its words, and "Ask the AI again", which sends the
+/// same photo with the words and the weight as they are now (`MealDraft.askAgain()`). The new estimate
+/// takes the place of the old one, the name and the foods with it; a refusal, shown above Save in the
+/// server's words, leaves everything as it was. Each asking is an AI use, as on the page, and as on the
+/// page the editor does not say how many are left.
+///
+/// Not here yet: the admins' comparison of models.
 struct MealEditorView: View {
     /// Called once the meal is saved or deleted, with what Today then says: `MealSaved.notice` after a
     /// save, nil after a delete.
     let onFinished: (String?) -> Void
+    /// "Log this again in a different amount": "Log it again" on this meal, in this screen's place.
+    let onLogAgain: (AgainPick) -> Void
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -42,10 +53,10 @@ struct MealEditorView: View {
     /// The draft as the editor opened it, to tell whether leaving would lose anything.
     private let opened: MealDraft
     @State private var draft: MealDraft
-    /// A new meal's photo, read once from the draft's JPEG.
+    /// An unsaved estimate's photo, read once from the draft's JPEG.
     @State private var newPhoto: UIImage?
     @State private var error: String?
-    /// What the overlay says while a request is out ("Saving…", "Deleting…"); nil when none is.
+    /// What the overlay says while a request is out ("Saving…", "Deleting…", "Estimating again…"); nil when none is.
     @State private var busy: String?
     /// "Delete meal" was pressed: the question is up.
     @State private var confirmingDelete = false
@@ -57,7 +68,7 @@ struct MealEditorView: View {
 
     /// The field with the keyboard.
     nonisolated enum Field: Hashable {
-        case title, note
+        case title, note, weight
         case food(UUID, Part)
     }
 
@@ -66,11 +77,12 @@ struct MealEditorView: View {
         case name, portion, grams, calories, protein, carbs, fat
     }
 
-    init(draft: MealDraft, onFinished: @escaping (String?) -> Void) {
+    init(draft: MealDraft, onFinished: @escaping (String?) -> Void, onLogAgain: @escaping (AgainPick) -> Void) {
         opened = draft
         _draft = State(initialValue: draft)
-        _newPhoto = State(initialValue: Self.picture(of: draft.photo))
+        _newPhoto = State(initialValue: draft.image.flatMap { UIImage(data: $0) })
         self.onFinished = onFinished
+        self.onLogAgain = onLogAgain
     }
 
     /// What Back asks before leaving, or nil when nothing would be lost.
@@ -89,16 +101,11 @@ struct MealEditorView: View {
             if draft.id == nil, let other = LogFood.dayToName(draft.day, today: today) {
                 SavingToDay(other)
             }
-            if let id = draft.id, let path = Photo.thumbURL(id: id, thumbV: draft.thumbV) {
-                MealThumb(path: path, size: 120)
+            if let id = draft.id ?? draft.thumbFrom, let path = Photo.thumbURL(id: id, thumbV: draft.thumbV) {
+                // A saved meal's photo, or the one a meal logged again copies (the page's `image: thumbUrl(meal)`).
+                SavedMealPhoto(path: path)
             } else if let newPhoto {
-                Image(uiImage: newPhoto)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 120, height: 120)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .accessibilityLabel("Photo of the meal")
-                    .accessibilityIdentifier("meal-photo")
+                WholeMealPhoto(picture: newPhoto)
             }
             if let ai = draft.ai {
                 aiCard(ai)
@@ -106,17 +113,22 @@ struct MealEditorView: View {
             SlotChooser(slot: $draft.slot)
             Card {
                 LabelledField(label: "Meal name") {
-                    TextField("Meal name", text: $draft.title, prompt: Text("e.g. Lunch"))
+                    TextField("Meal name", text: $draft.title, prompt: Theme.placeholder("e.g. Lunch"))
                         .accessibilityLabel("Meal name")
                         .accessibilityIdentifier("meal-title")
                         .submitLabel(.done)
                         .focused($focus, equals: .title)
                 }
                 LabelledField(label: draft.noteLabel) {
-                    TextField(draft.noteLabel, text: $draft.note, prompt: Text("e.g. large portion, cooked in butter"), axis: .vertical)
+                    TextField(draft.noteLabel, text: $draft.note, prompt: Theme.placeholder("e.g. large portion, cooked in butter"), axis: .vertical)
                         .lineLimit(3, reservesSpace: true)
                         .accessibilityLabel(draft.noteLabel)
+                        .accessibilityIdentifier("meal-note")
                         .focused($focus, equals: .note)
+                }
+                if draft.canAskAgain {
+                    FoodWeightField(weight: $draft.weight, unit: $draft.weightUnit, field: Field.weight, focus: $focus, id: "meal")
+                    WideButton("Ask the AI again") { askAgain() }
                 }
             }
             Card {
@@ -133,6 +145,9 @@ struct MealEditorView: View {
                 Button("+ Add a food") { draft.addFood() }
                     .foregroundStyle(Theme.brand)
                     .frame(minHeight: 44)
+            }
+            if draft.id != nil {
+                WideButton(Again.logThisAgain) { logAgain() }
             }
         }
         // Pinned to the foot of the screen on the page's own colour, down through the home indicator's
@@ -185,14 +200,6 @@ struct MealEditorView: View {
         }
     }
 
-    /// The JPEG of a new meal's photo, as an image; nil for none, and for a saved meal's (`.keep`).
-    private static func picture(of photo: MealDraft.Photo) -> UIImage? {
-        guard case .jpeg(let dataURL) = photo, let comma = dataURL.firstIndex(of: ","),
-              let data = Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...]))
-        else { return nil }
-        return UIImage(data: data)
-    }
-
     // MARK: The fields
 
     /// `d.ai`: what the AI said of the photo, on an unsaved estimate.
@@ -222,7 +229,7 @@ struct MealEditorView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .bottom, spacing: 8) {
                 LabelledField(label: "Food") {
-                    TextField("Food", text: item.name)
+                    TextField("Food", text: item.name, prompt: Theme.placeholder("Food"))
                         .accessibilityLabel("Food")
                         .accessibilityIdentifier("food-\(index)-name")
                         .focused($focus, equals: .food(id, .name))
@@ -234,7 +241,7 @@ struct MealEditorView: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 LabelledField(label: "Portion") {
-                    TextField("Portion", text: item.portion, prompt: Text("e.g. 1 cup"))
+                    TextField("Portion", text: item.portion, prompt: Theme.placeholder("e.g. 1 cup"))
                         .accessibilityLabel("Portion")
                         .focused($focus, equals: .food(id, .portion))
                 }
@@ -271,7 +278,7 @@ struct MealEditorView: View {
             .focused($focus, equals: .food(id, part))
     }
 
-    // MARK: Save and Delete
+    // MARK: Ask again, Save and Delete
 
     /// `.card.totals`, kept at the foot of the screen: the totals, a refusal, Save, and Delete for a saved
     /// meal. Delete is hidden while the keyboard is up, so it is not pressed by mistake while typing, and
@@ -310,6 +317,30 @@ struct MealEditorView: View {
         .padding(14)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line, lineWidth: 1) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("meal-totals")
+    }
+
+    /// "Ask the AI again": `askAgain` in `viewMeal`.
+    private func askAgain() {
+        guard busy == nil, let ask = draft.askAgain() else { return }
+        focus = nil
+        error = nil
+        switch ask {
+        case .refuse(let why):
+            error = why
+        case .send(let request):
+            busy = "Estimating again…"
+            Task {
+                do {
+                    let answer = try await withTimeInTheBackground("Estimate a meal again") { try await model.api.estimate(request) }
+                    draft = draft.estimatedAgain(answer, to: request)
+                } catch {
+                    self.error = APIError.message(for: error)
+                }
+                busy = nil
+            }
+        }
     }
 
     private func save() {
@@ -332,6 +363,14 @@ struct MealEditorView: View {
                 self.error = APIError.message(for: error)
             }
         }
+    }
+
+    /// "Log this again in a different amount": the foods with a name, as they are here. With none named it
+    /// does nothing, as on the page.
+    private func logAgain() {
+        guard busy == nil, let pick = AgainPick(editing: draft) else { return }
+        focus = nil
+        onLogAgain(pick)
     }
 
     private func delete() {

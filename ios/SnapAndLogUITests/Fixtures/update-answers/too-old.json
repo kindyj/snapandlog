@@ -1,0 +1,4 @@
+{
+  "status": 403,
+  "body": {"error":"This version of the app is too old. Update Snap and Log to keep using it.","app_too_old":true,"min_app_version":"2.1"}
+}

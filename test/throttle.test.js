@@ -3,10 +3,10 @@ import { test } from "node:test";
 import v8 from "node:v8";
 import vm from "node:vm";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
-import { HEALTH_CONSENT, createApp } from "../server/app.js";
+import { HEALTH_CONSENT, LIMITS, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
 import { makeOriginCheck } from "../server/origin.js";
-import { bareAddress, clientAddress, createThrottle } from "../server/throttle.js";
+import { bareAddress, clientAddress, createHashCount, createThrottle } from "../server/throttle.js";
 import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
@@ -195,4 +195,38 @@ test("old counts are swept out of memory", () => {
   time += 15 * 60 * 1000 + 1;
   throttle.sweep();
   assert.equal(throttle.size(), 0);
+});
+
+test("hashes are counted by visitor and by /48, for 15 minutes from the first, and then swept out of memory", () => {
+  let time = 0;
+  const count = createHashCount({ perVisitor: 2, perNetwork: 3, now: () => time });
+  const ann = { key: ANN, wide: null };
+  const home = { key: "2001:db8:1:1::/64", wide: "2001:db8:1::/48" };
+  const nextDoor = { key: "2001:db8:1:2::/64", wide: "2001:db8:1::/48" };
+  count.add(ann);
+  assert.equal(count.full(ann), false);
+  time += 60 * 1000;
+  count.add(ann);
+  assert.equal(count.full(ann), true);
+  assert.equal(count.full({ key: BOB, wide: null }), false);
+  count.add(home);
+  count.add(home);
+  assert.deepEqual([count.full(home), count.full(nextDoor)], [true, false]);
+  count.add(nextDoor);
+  assert.equal(count.full(nextDoor), true, "the /48 has had its three");
+  assert.equal(count.size(), 4);
+  time = 15 * 60 * 1000;
+  assert.equal(count.full(ann), true);
+  time += 1;
+  assert.equal(count.full(ann), false, "15 minutes from the first of them");
+  count.sweep();
+  assert.equal(count.size(), 3);
+  time += 60 * 1000;
+  count.sweep();
+  assert.equal(count.size(), 0);
+});
+
+test("a visitor may start more hashes than the ten failures that shut an address out", () => {
+  assert.ok(LIMITS.hashVisitorPer15Min > 10);
+  assert.ok(LIMITS.hashNetworkPer15Min > LIMITS.hashVisitorPer15Min);
 });

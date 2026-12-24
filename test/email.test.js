@@ -420,6 +420,35 @@ test("a third removal of the address at once from one visitor is refused before 
   assert.equal((await ann("DELETE", "/api/me/email", { password: PASSWORD })).status, 200, "the places came back");
 });
 
+test("a reset past the visitor's password hashes for the 15 minutes is refused, and its link still works after them", async (t) => {
+  const env = await start(t, { limits: { hashVisitorPer15Min: 2 } });
+  await env.signUp("Pat", "pat@example.com");
+  await env.confirm("pat@example.com");
+  await env.forgot("pat@example.com");
+  await env.flush();
+  const token = env.mail.token("pat@example.com", "reset");
+  assert.equal((await env.browser()("POST", "/api/login", { name: "Pat", password: PASSWORD })).status, 200);
+  const refused = await env.reset(token);
+  assert.deepEqual([refused.status, refused.body.error], [429, "Too many sign-ins or sign-ups from your network. Wait 15 minutes and try again."]);
+  env.tick(15 * 60 * 1000 + 1);
+  assert.equal((await env.reset(token)).status, 200);
+});
+
+test("a password reset counts as one of the visitor's password hashes", async (t) => {
+  const env = await start(t, { limits: { hashVisitorPer15Min: 2 } });
+  await env.signUp("Pat", "pat@example.com");
+  await env.confirm("pat@example.com");
+  await env.forgot("pat@example.com");
+  await env.flush();
+  assert.equal((await env.reset(env.mail.token("pat@example.com", "reset"), "a brand new password")).status, 200);
+  const r = await env.browser()("POST", "/api/login", { name: "Pat", password: "a brand new password" });
+  assert.deepEqual(
+    [r.status, r.body.error],
+    [429, "Too many sign-ins or sign-ups from your network. Wait 15 minutes and try again."],
+    "the sign-up and the reset were the two",
+  );
+});
+
 test("a confirming link is no reset link, and a reset link is no confirming link", async (t) => {
   const env = await start(t);
   await env.signUp("Ann", "ann@example.com");
@@ -1365,4 +1394,76 @@ test("Settings tells an admin whether email reset is off, and warns an admin wit
   assert.match(shown("admin", null), /Without a confirmed email address, the host cannot bring back a forgotten password for this account\./);
   assert.match(shown("admin", { address: "ann@example.com", confirmed: false }), /the host cannot bring back a forgotten password/);
   assert.match(shown("user", null), /NO-ADMIN-WARNING/);
+});
+
+test("when the hour's cap and a daily cap both refuse a confirming ask, the answer gives the later time", async (t) => {
+  // Ann's account has asked for its two confirming emails, then four forgotten-password asks from
+  // the same visitor fill the hour. With the real limits, the hour's cap used to answer "in an
+  // hour" and the account's cap, an hour later, "in about 23 hours".
+  const env = await start(t);
+  const ann = await env.signUp("Ann", "ann@example.com");
+  assert.equal((await ann("POST", "/api/me/email/resend")).status, 200);
+  for (let i = 0; i < 4; i++) assert.deepEqual((await env.forgot(`someone${i}@example.com`)).body, { ok: true });
+  env.tick(10 * MINUTE);
+  const refused = await ann("POST", "/api/me/email/resend");
+  assert.equal(refused.status, 429);
+  assert.equal(refused.body.error, "This account has asked for 2 emails in the last 24 hours, the most it can. Try again in about 24 hours.");
+  // The same answer from the route that changes the address.
+  const changed = await ann("PUT", "/api/me/email", { email: "ann2@example.com", password: PASSWORD });
+  assert.equal(changed.status, 429);
+  assert.equal(changed.body.error, refused.body.error);
+  // And the person is let in at the time they were told.
+  env.tick(24 * HOUR - 10 * MINUTE);
+  assert.equal((await ann("POST", "/api/me/email/resend")).status, 200);
+});
+
+test("when the hour's cap and the network's daily cap both refuse, the answer is the network's 24 hours", async (t) => {
+  const env = await start(t, { limits: { mailVisitorPerHour: 3, mailVisitorConfirmPerDay: 2 } });
+  const ann = await env.signUp("Ann", "ann@example.com");
+  assert.equal((await ann("POST", "/api/me/email/resend")).status, 200);
+  assert.deepEqual((await env.forgot("someone@example.com")).body, { ok: true });
+  const refused = await ann("POST", "/api/me/email/resend");
+  assert.equal(refused.status, 429);
+  assert.equal(refused.body.error, "A lot of confirming emails have been asked for from your network in the last 24 hours. Try again in 24 hours.");
+});
+
+test("when the hour's cap and the day's total of confirming asks both refuse, the answer is tomorrow's", async (t) => {
+  // The clock starts at noon UTC, twelve hours before the day ends.
+  const env = await start(t, { limits: { mailVisitorPerHour: 3, mailAccountPerDay: 1e6, mailsPerDay: 4, mailResetReserve: 2 } });
+  const ann = await env.signUp("Ann", "ann@example.com");
+  assert.equal((await ann("POST", "/api/me/email/resend")).status, 200);
+  assert.deepEqual((await env.forgot("someone@example.com")).body, { ok: true });
+  const refused = await ann("POST", "/api/me/email/resend");
+  assert.deepEqual([refused.status, refused.body.error], [503, "Snap and Log cannot send any more of these emails today. Try again tomorrow."]);
+});
+
+test("when the account's cap and the day's total both refuse, the later of the two is given", async (t) => {
+  const env = await start(t, { limits: { mailsPerDay: 4, mailResetReserve: 2 } });
+  env.tick(11 * HOUR); // 23:00 UTC
+  const ann = await env.signUp("Ann", "ann@example.com");
+  assert.equal((await ann("POST", "/api/me/email/resend")).status, 200);
+  env.tick(2 * HOUR); // 01:00 UTC the next day: Ann's asks leave at 23:00, the day ends at midnight
+  const bob = await env.signUp("Bob", "bob@example.com");
+  assert.equal((await bob("POST", "/api/me/email/resend")).status, 200);
+  const later = await ann("POST", "/api/me/email/resend");
+  assert.deepEqual([later.status, later.body.error], [503, "Snap and Log cannot send any more of these emails today. Try again tomorrow."]);
+
+  // Ann's asks made at noon leave at noon the next day, after midnight: her time is the later.
+  const noon = await start(t, { limits: { mailsPerDay: 4, mailResetReserve: 2 } });
+  const cat = await noon.signUp("Cat", "cat@example.com");
+  assert.equal((await cat("POST", "/api/me/email/resend")).status, 200);
+  const dan = await noon.signUp("Dan", "dan@example.com");
+  assert.equal((await dan("POST", "/api/me/email/resend")).status, 503, "the day's total is reached");
+  const own = await cat("POST", "/api/me/email/resend");
+  assert.deepEqual([own.status, own.body.error], [429, "This account has asked for 2 emails in the last 24 hours, the most it can. Try again in about 24 hours."]);
+});
+
+test("when the account's cap would let the person in sooner than the hour's cap, the hour's time is given", async (t) => {
+  const env = await start(t, { limits: { mailVisitorPerHour: 3 } });
+  const ann = await env.signUp("Ann", "ann@example.com");
+  assert.equal((await ann("POST", "/api/me/email/resend")).status, 200);
+  env.tick(23 * HOUR + 30 * MINUTE);
+  for (let i = 0; i < 3; i++) assert.deepEqual((await env.forgot(`someone${i}@example.com`)).body, { ok: true });
+  const refused = await ann("POST", "/api/me/email/resend");
+  assert.equal(refused.body.error, "A lot of emails have been asked for from your network in the last hour. Try again in an hour.");
 });

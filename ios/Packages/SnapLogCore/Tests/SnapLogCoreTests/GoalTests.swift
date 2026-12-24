@@ -7,7 +7,8 @@ import Testing
 // the line under a goal day, and the server's answers (GoalAnswers). Every expected value from the page
 // was printed on 2026-12-19 by Node 22.13.1 running `planFormFrom`, `suggestedGoalWeights`, the save's
 // two bodies and the pace line cut out of public/app.js at commit b633982, on these cases; the refusals
-// are WebKit's words, as in WeightTests.swift.
+// are WebKit's words, as in WeightTests.swift. The birth year took the birth date's place on 2026-12-22,
+// in the page, the bodies and the answers alike.
 
 private func decode<T: Decodable>(_ type: T.Type, _ text: String) throws -> T {
     try JSONDecoder().decode(type, from: Data(text.utf8))
@@ -38,11 +39,11 @@ private func account(_ fields: [String: Any?]) throws -> User {
 
 /// An account with the plan's fields as the page's cases had them.
 private func planAccount(
-    calorieGoal: Int = 2000, sex: String?, birthDate: String?, heightIn: Double?, activity: Double?, pacePct: Double?,
+    calorieGoal: Int = 2000, sex: String?, birthYear: Int?, heightIn: Double?, activity: Double?, pacePct: Double?,
     goalWeightLb: Double?, goalDay: String?, planStartDay: String?
 ) throws -> User {
     try account([
-        "calorie_goal": calorieGoal, "sex": sex, "birth_date": birthDate, "height_in": heightIn, "activity": activity,
+        "calorie_goal": calorieGoal, "sex": sex, "birth_year": birthYear, "height_in": heightIn, "activity": activity,
         "pace_pct": pacePct, "goal_weight_lb": goalWeightLb, "goal_day": goalDay, "plan_start_day": planStartDay,
     ])
 }
@@ -56,7 +57,7 @@ private func patForm() throws -> GoalForm {
     var f = form(try decode(UserAnswer.self, ServerAnswers.goalPat).user)
     f.mode = .plan
     f.sex = "male"
-    f.birthDate = "1990-05-01"
+    f.birthYear = "1990"
     f.feet = "5"
     f.inches = "10"
     f.goalWeight = "180"
@@ -69,56 +70,56 @@ private func patForm() throws -> GoalForm {
     struct Row {
         let user: User
         let mode: GoalForm.Mode
-        let calorieGoal, sex, birthDate, feet, inches: String
+        let calorieGoal, sex, birthYear, feet, inches: String
         let activity: Double
         let pace: GoalForm.Pace
         let goalWeight, goalDay, startDay: String
     }
     let rows: [Row] = [
         // A new account: the goal it began with, and the plan's defaults.
-        Row(user: try decode(UserAnswer.self, ServerAnswers.goalSam).user, mode: .fixed, calorieGoal: "2000", sex: "", birthDate: "",
+        Row(user: try decode(UserAnswer.self, ServerAnswers.goalSam).user, mode: .fixed, calorieGoal: "2000", sex: "", birthYear: "",
             feet: "", inches: "", activity: 1.375, pace: .percent(0.5), goalWeight: "", goalDay: "", startDay: today),
         Row(user: try decode(UserAnswer.self, ServerAnswers.goalPatPlan).user, mode: .plan, calorieGoal: "2000", sex: "male",
-            birthDate: "1990-05-01", feet: "5", inches: "10", activity: 1.375, pace: .percent(0.5), goalWeight: "180", goalDay: "",
+            birthYear: "1990", feet: "5", inches: "10", activity: 1.375, pace: .percent(0.5), goalWeight: "180", goalDay: "",
             startDay: "2026-12-19"),
         Row(user: try decode(UserAnswer.self, ServerAnswers.goalKimPlan).user, mode: .plan, calorieGoal: "2000", sex: "female",
-            birthDate: "1985-03-14", feet: "5", inches: "5.5", activity: 1.55, pace: .percent(0.5), goalWeight: "150", goalDay: "",
+            birthYear: "1985", feet: "5", inches: "5.5", activity: 1.55, pace: .percent(0.5), goalWeight: "150", goalDay: "",
             startDay: "2026-12-01"),
         // A goal day: the pace is "by a date", whatever the pace the server worked out.
         Row(user: try decode(UserAnswer.self, ServerAnswers.goalKimByDate).user, mode: .plan, calorieGoal: "2000", sex: "female",
-            birthDate: "1985-03-14", feet: "5", inches: "5.5", activity: 1.55, pace: .byDate, goalWeight: "150",
+            birthYear: "1985", feet: "5", inches: "5.5", activity: 1.55, pace: .byDate, goalWeight: "150",
             goalDay: "2027-06-01", startDay: "2026-12-01"),
         // The plan ended: a number again, the plan's answers kept, and today as the start of the next.
         Row(user: try decode(UserAnswer.self, ServerAnswers.goalKimPlanEnded).user, mode: .fixed, calorieGoal: "1900", sex: "female",
-            birthDate: "1985-03-14", feet: "5", inches: "5.5", activity: 1.55, pace: .byDate, goalWeight: "150",
+            birthYear: "1985", feet: "5", inches: "5.5", activity: 1.55, pace: .byDate, goalWeight: "150",
             goalDay: "2027-06-01", startDay: today),
-        Row(user: try planAccount(sex: "female", birthDate: "1990-05-01", heightIn: 65.5, activity: 1.375, pacePct: 0.5, goalWeightLb: 140,
+        Row(user: try planAccount(sex: "female", birthYear: 1990, heightIn: 65.5, activity: 1.375, pacePct: 0.5, goalWeightLb: 140,
                                   goalDay: "2027-06-01", planStartDay: "2026-12-01"),
-            mode: .plan, calorieGoal: "2000", sex: "female", birthDate: "1990-05-01", feet: "5", inches: "5.5", activity: 1.375,
+            mode: .plan, calorieGoal: "2000", sex: "female", birthYear: "1990", feet: "5", inches: "5.5", activity: 1.375,
             pace: .byDate, goalWeight: "140", goalDay: "2027-06-01", startDay: "2026-12-01"),
         // Six feet: 0 inches; a pace of 0 is "Hold my weight", not the default.
-        Row(user: try planAccount(calorieGoal: 2500, sex: "male", birthDate: "1970-01-31", heightIn: 72, activity: 1.9, pacePct: 0,
+        Row(user: try planAccount(calorieGoal: 2500, sex: "male", birthYear: 1970, heightIn: 72, activity: 1.9, pacePct: 0,
                                   goalWeightLb: nil, goalDay: nil, planStartDay: "2026-01-05"),
-            mode: .plan, calorieGoal: "2500", sex: "male", birthDate: "1970-01-31", feet: "6", inches: "0", activity: 1.9,
+            mode: .plan, calorieGoal: "2500", sex: "male", birthYear: "1970", feet: "6", inches: "0", activity: 1.9,
             pace: .percent(0), goalWeight: "", goalDay: "", startDay: "2026-01-05"),
         // The inches to a tenth (10.25 is 10.3), and an activity and a pace that are none of the menus'.
-        Row(user: try planAccount(calorieGoal: 1500, sex: "female", birthDate: "1960-02-29", heightIn: 70.25, activity: 1.3, pacePct: 0.3,
+        Row(user: try planAccount(calorieGoal: 1500, sex: "female", birthYear: 1960, heightIn: 70.25, activity: 1.3, pacePct: 0.3,
                                   goalWeightLb: 160.4, goalDay: nil, planStartDay: "2026-12-10"),
-            mode: .plan, calorieGoal: "1500", sex: "female", birthDate: "1960-02-29", feet: "5", inches: "10.3", activity: 1.3,
+            mode: .plan, calorieGoal: "1500", sex: "female", birthYear: "1960", feet: "5", inches: "10.3", activity: 1.3,
             pace: .percent(0.3), goalWeight: "160.4", goalDay: "", startDay: "2026-12-10"),
         // 71.96 in is 5 ft and 12 in, as the page writes it.
-        Row(user: try planAccount(calorieGoal: 10000, sex: "male", birthDate: "1999-12-31", heightIn: 71.96, activity: 1.2, pacePct: 1,
+        Row(user: try planAccount(calorieGoal: 10000, sex: "male", birthYear: 1999, heightIn: 71.96, activity: 1.2, pacePct: 1,
                                   goalWeightLb: 1500, goalDay: nil, planStartDay: "2100-12-31"),
-            mode: .plan, calorieGoal: "10000", sex: "male", birthDate: "1999-12-31", feet: "5", inches: "12", activity: 1.2,
+            mode: .plan, calorieGoal: "10000", sex: "male", birthYear: "1999", feet: "5", inches: "12", activity: 1.2,
             pace: .percent(1), goalWeight: "1500", goalDay: "", startDay: "2100-12-31"),
-        Row(user: try planAccount(calorieGoal: 500, sex: "male", birthDate: "1900-01-01", heightIn: 95.99, activity: 1.725, pacePct: 0.75,
+        Row(user: try planAccount(calorieGoal: 500, sex: "male", birthYear: 1900, heightIn: 95.99, activity: 1.725, pacePct: 0.75,
                                   goalWeightLb: 20, goalDay: nil, planStartDay: nil),
-            mode: .fixed, calorieGoal: "500", sex: "male", birthDate: "1900-01-01", feet: "7", inches: "12", activity: 1.725,
+            mode: .fixed, calorieGoal: "500", sex: "male", birthYear: "1900", feet: "7", inches: "12", activity: 1.725,
             pace: .percent(0.75), goalWeight: "20", goalDay: "", startDay: today),
         // An empty start day is no plan, and stays empty (`??` keeps ""); an empty goal day is no date.
-        Row(user: try planAccount(sex: nil, birthDate: nil, heightIn: 36, activity: nil, pacePct: 0.25, goalWeightLb: nil, goalDay: "",
+        Row(user: try planAccount(sex: nil, birthYear: nil, heightIn: 36, activity: nil, pacePct: 0.25, goalWeightLb: nil, goalDay: "",
                                   planStartDay: ""),
-            mode: .fixed, calorieGoal: "2000", sex: "", birthDate: "", feet: "3", inches: "0", activity: 1.375, pace: .percent(0.25),
+            mode: .fixed, calorieGoal: "2000", sex: "", birthYear: "", feet: "3", inches: "0", activity: 1.375, pace: .percent(0.25),
             goalWeight: "", goalDay: "", startDay: ""),
     ]
     for (i, row) in rows.enumerated() {
@@ -126,7 +127,7 @@ private func patForm() throws -> GoalForm {
         #expect(f.mode == row.mode, "row \(i)")
         #expect(f.calorieGoal == row.calorieGoal, "row \(i)")
         #expect(f.sex == row.sex, "row \(i)")
-        #expect(f.birthDate == row.birthDate, "row \(i)")
+        #expect(f.birthYear == row.birthYear, "row \(i)")
         #expect(f.feet == row.feet, "row \(i)")
         #expect(f.inches == row.inches, "row \(i)")
         #expect(f.activity == row.activity, "row \(i)")
@@ -171,7 +172,7 @@ private func patForm() throws -> GoalForm {
 
 @Test func aMenuShowsItsFirstChoiceForAValueNotInIt() throws {
     // As a browser shows a `<select>` none of whose options is selected; what is held is still sent.
-    var f = form(try planAccount(sex: "female", birthDate: "1960-02-29", heightIn: 70.25, activity: 1.3, pacePct: 0.3, goalWeightLb: nil,
+    var f = form(try planAccount(sex: "female", birthYear: 1960, heightIn: 70.25, activity: 1.3, pacePct: 0.3, goalWeightLb: nil,
                                  goalDay: nil, planStartDay: "2026-12-10"))
     #expect(f.shownActivity == 1.2)
     #expect(f.shownPace == .percent(0))
@@ -284,29 +285,29 @@ private func patForm() throws -> GoalForm {
 @Test func aPlanIsSentAsThePageSendsIt() throws {
     var f = try patForm()
     #expect(try f.check(today: today).sent() ==
-        #"{"activity":1.375,"birth_date":"1990-05-01","goal_weight_lb":180,"height_in":70,"pace_pct":0.5,"sex":"male","start_day":"2026-12-19"}"#)
+        #"{"activity":1.375,"birth_year":1990,"goal_weight_lb":180,"height_in":70,"pace_pct":0.5,"sex":"male","start_day":"2026-12-19"}"#)
     // No goal weight: null, not left out.
     f.goalWeight = ""
     #expect(try f.check(today: today).sent() ==
-        #"{"activity":1.375,"birth_date":"1990-05-01","goal_weight_lb":null,"height_in":70,"pace_pct":0.5,"sex":"male","start_day":"2026-12-19"}"#)
+        #"{"activity":1.375,"birth_year":1990,"goal_weight_lb":null,"height_in":70,"pace_pct":0.5,"sex":"male","start_day":"2026-12-19"}"#)
     f.inches = "10.5"
     f.goalWeight = "183"
     #expect(try f.check(today: today).sent() ==
-        #"{"activity":1.375,"birth_date":"1990-05-01","goal_weight_lb":183,"height_in":70.5,"pace_pct":0.5,"sex":"male","start_day":"2026-12-19"}"#)
+        #"{"activity":1.375,"birth_year":1990,"goal_weight_lb":183,"height_in":70.5,"pace_pct":0.5,"sex":"male","start_day":"2026-12-19"}"#)
     // A goal day the same as the start is its `min`, so sent; with a date, no pace.
     f.inches = "10"
     f.goalWeight = "180"
     f.pace = .byDate
     f.goalDay = "2026-12-19"
     #expect(try f.check(today: today).sent() ==
-        #"{"activity":1.375,"birth_date":"1990-05-01","goal_day":"2026-12-19","goal_weight_lb":180,"height_in":70,"sex":"male","start_day":"2026-12-19"}"#)
+        #"{"activity":1.375,"birth_year":1990,"goal_day":"2026-12-19","goal_weight_lb":180,"height_in":70,"sex":"male","start_day":"2026-12-19"}"#)
 }
 
 @Test func plansFromTheAccountAndAsTypedAreSentAsPrinted() throws {
     // Kim's plan by a date, as the account fills the form.
     let byDate = form(try decode(UserAnswer.self, ServerAnswers.goalKimByDate).user)
     #expect(try byDate.check(today: today).sent() ==
-        #"{"activity":1.55,"birth_date":"1985-03-14","goal_day":"2027-06-01","goal_weight_lb":150,"height_in":65.5,"sex":"female","start_day":"2026-12-01"}"#)
+        #"{"activity":1.55,"birth_year":1985,"goal_day":"2027-06-01","goal_weight_lb":150,"height_in":65.5,"sex":"female","start_day":"2026-12-01"}"#)
     // A pace chosen over the date: the goal day is not sent.
     var typed = byDate
     typed.feet = "6"
@@ -314,19 +315,19 @@ private func patForm() throws -> GoalForm {
     typed.pace = .percent(0.75)
     typed.goalWeight = ""
     #expect(try typed.check(today: today).sent() ==
-        #"{"activity":1.55,"birth_date":"1985-03-14","goal_weight_lb":null,"height_in":72.3,"pace_pct":0.75,"sex":"female","start_day":"2026-12-01"}"#)
+        #"{"activity":1.55,"birth_year":1985,"goal_weight_lb":null,"height_in":72.3,"pace_pct":0.75,"sex":"female","start_day":"2026-12-01"}"#)
     // An activity and a pace the menus do not hold, as the account has them.
-    let unlisted = form(try planAccount(calorieGoal: 1500, sex: "female", birthDate: "1960-02-29", heightIn: 70.25, activity: 1.3, pacePct: 0.3,
+    let unlisted = form(try planAccount(calorieGoal: 1500, sex: "female", birthYear: 1960, heightIn: 70.25, activity: 1.3, pacePct: 0.3,
                                         goalWeightLb: 160.4, goalDay: nil, planStartDay: "2026-12-10"))
     #expect(try unlisted.check(today: today).sent() ==
-        #"{"activity":1.3,"birth_date":"1960-02-29","goal_weight_lb":160.4,"height_in":70.3,"pace_pct":0.3,"sex":"female","start_day":"2026-12-10"}"#)
+        #"{"activity":1.3,"birth_year":1960,"goal_weight_lb":160.4,"height_in":70.3,"pace_pct":0.3,"sex":"female","start_day":"2026-12-10"}"#)
     var tenths = try patForm()
     tenths.inches = "10.1"
     tenths.activity = 1.2
     tenths.pace = .percent(0)
     tenths.goalWeight = "170.3"
     #expect(try tenths.check(today: today).sent() ==
-        #"{"activity":1.2,"birth_date":"1990-05-01","goal_weight_lb":170.3,"height_in":70.1,"pace_pct":0,"sex":"male","start_day":"2026-12-19"}"#)
+        #"{"activity":1.2,"birth_year":1990,"goal_weight_lb":170.3,"height_in":70.1,"pace_pct":0,"sex":"male","start_day":"2026-12-19"}"#)
     // Every field at the end of its range.
     var tallest = try patForm()
     tallest.feet = "7"
@@ -336,10 +337,10 @@ private func patForm() throws -> GoalForm {
     tallest.goalWeight = "1500"
     tallest.startDay = "2100-12-31"
     #expect(try tallest.check(today: today).sent() ==
-        #"{"activity":1.9,"birth_date":"1990-05-01","goal_weight_lb":1500,"height_in":95.9,"pace_pct":1,"sex":"male","start_day":"2100-12-31"}"#)
+        #"{"activity":1.9,"birth_year":1990,"goal_weight_lb":1500,"height_in":95.9,"pace_pct":1,"sex":"male","start_day":"2100-12-31"}"#)
     var shortest = try patForm()
     shortest.sex = "female"
-    shortest.birthDate = "1900-01-01"
+    shortest.birthYear = "1900"
     shortest.feet = "3"
     shortest.inches = "0"
     shortest.activity = 1.725
@@ -347,7 +348,7 @@ private func patForm() throws -> GoalForm {
     shortest.goalWeight = "20"
     shortest.startDay = "2000-01-01"
     #expect(try shortest.check(today: today).sent() ==
-        #"{"activity":1.725,"birth_date":"1900-01-01","goal_weight_lb":20,"height_in":36,"pace_pct":0.25,"sex":"female","start_day":"2000-01-01"}"#)
+        #"{"activity":1.725,"birth_year":1900,"goal_weight_lb":20,"height_in":36,"pace_pct":0.25,"sex":"female","start_day":"2000-01-01"}"#)
 }
 
 @Test func aPlanIsCheckedFieldByFieldInTheFormsOrder() throws {
@@ -358,8 +359,11 @@ private func patForm() throws -> GoalForm {
         return f.check(today: today)
     }
     #expect(check { $0.sex = "" } == .refused("Select an item in the list", .sex))
-    #expect(check { $0.birthDate = "" } == .missing(.birthDate))
-    #expect(check { $0.birthDate = "2026-12-20" } == .refused("Value must be less than or equal to 2026-12-19", .birthDate))
+    #expect(check { $0.birthYear = "" } == .missing(.birthYear))
+    #expect(check { $0.birthYear = "1899" } == .refused("Value must be greater than or equal to 1900", .birthYear))
+    #expect(check { $0.birthYear = "2027" } == .refused("Value must be less than or equal to 2026", .birthYear))
+    #expect(check { $0.birthYear = "1990.5" } == .refused("Enter a valid value", .birthYear))
+    #expect(check { $0.birthYear = "1990-05-01" } == .refused("Enter a number", .birthYear))
     #expect(check { $0.feet = "" } == .missing(.feet))
     #expect(check { $0.feet = "2" } == .refused("Value must be greater than or equal to 3", .feet))
     #expect(check { $0.feet = "8" } == .refused("Value must be less than or equal to 7", .feet))
@@ -384,8 +388,8 @@ private func patForm() throws -> GoalForm {
     #expect(check { $0.feet = "8"; $0.inches = "" } == .refused("Value must be less than or equal to 7", .feet))
     #expect(check { $0.inches = "12"; $0.goalWeight = "1" } == .refused("Value must be less than or equal to 11.9", .inches))
     #expect(check { $0.pace = .byDate; $0.goalWeight = "1" } == .missing(.goalDay))
-    // A birth date of today is its `max`; the server refuses a child in its own words.
-    #expect(check { $0.birthDate = today }.isSent)
+    // This year is the birth year's `max`; the server refuses a child in its own words.
+    #expect(check { $0.birthYear = "2026" }.isSent)
     // The number chosen is not on the page with the plan, so not checked.
     #expect(check { $0.calorieGoal = "abc" }.isSent)
 }
@@ -393,14 +397,14 @@ private func patForm() throws -> GoalForm {
 // ---- the line under a goal day
 
 @Test func theLineUnderAGoalDayIsThePages() throws {
-    let saved = try planAccount(sex: "female", birthDate: "1985-03-14", heightIn: 65.5, activity: 1.55, pacePct: 0.4977752033086369,
+    let saved = try planAccount(sex: "female", birthYear: 1985, heightIn: 65.5, activity: 1.55, pacePct: 0.4977752033086369,
                                 goalWeightLb: 150, goalDay: "2027-06-01", planStartDay: "2026-12-01")
     var f = form(saved)
     #expect(f.paceLine(user: saved) == "That works out to losing 0.5% of your weight a week.")
     // The goal weight as typed, read as a number.
     f.goalWeight = "150.0"
     #expect(f.paceLine(user: saved) == "That works out to losing 0.5% of your weight a week.")
-    let workedOut = "The pace is worked out when you save, from your weight when the plan starts. The fastest it will go is 1% a week."
+    let workedOut = "The pace is worked out when you save, from your weight when the plan starts. Above 1% a week, it says so."
     let changes: [(inout GoalForm) -> Void] = [
         { $0.goalWeight = "149" }, { $0.goalWeight = "" }, { $0.goalDay = "2027-06-02" }, { $0.startDay = "2026-12-02" },
     ]
@@ -410,7 +414,7 @@ private func patForm() throws -> GoalForm {
         #expect(changed.paceLine(user: saved) == workedOut)
     }
     // The plan ended: what the form holds is no saved plan.
-    let ended = try planAccount(sex: "female", birthDate: "1985-03-14", heightIn: 65.5, activity: 1.55, pacePct: 0.4977752033086369,
+    let ended = try planAccount(sex: "female", birthYear: 1985, heightIn: 65.5, activity: 1.55, pacePct: 0.4977752033086369,
                                 goalWeightLb: 150, goalDay: "2027-06-01", planStartDay: nil)
     #expect(GoalForm.atGoalWeight(ended, today: today).paceLine(user: ended) == workedOut)
     // Worked out in either mode, as on the page, which draws it only with the plan.
@@ -420,9 +424,16 @@ private func patForm() throws -> GoalForm {
     // With a pace, no line.
     f.pace = .percent(0.5)
     #expect(f.paceLine(user: saved) == nil)
+    // Above 1% a week the line says so; at 1%, and just under it, it does not.
+    for (pace, words, warned) in [(1.0, "1", false), (1.000000001, "1", false), (1.01, "1.01", true), (3.456, "3.46", true)] {
+        let user = try planAccount(sex: "female", birthYear: 1985, heightIn: 65.5, activity: 1.55, pacePct: pace, goalWeightLb: 150,
+                                   goalDay: "2027-06-01", planStartDay: "2026-12-01")
+        let line = "That works out to losing \(words)% of your weight a week."
+        #expect(form(user).paceLine(user: user) == (warned ? "\(line) That is faster than usually advised." : line), "\(pace)")
+    }
     // `round2`, as printed: half up, on the double as it is.
     for (pace, words) in [(1.0, "1"), (0.125, "0.13"), (0.285, "0.28"), (0.3333333333333333, "0.33")] {
-        let user = try planAccount(sex: "female", birthDate: "1985-03-14", heightIn: 65.5, activity: 1.55, pacePct: pace, goalWeightLb: 150,
+        let user = try planAccount(sex: "female", birthYear: 1985, heightIn: 65.5, activity: 1.55, pacePct: pace, goalWeightLb: 150,
                                    goalDay: "2027-06-01", planStartDay: "2026-12-01")
         #expect(form(user).paceLine(user: user) == "That works out to losing \(words)% of your weight a week.", "\(pace)")
     }
@@ -432,9 +443,7 @@ private func patForm() throws -> GoalForm {
 
 @Test func anEmptyDayOpensOnTodayWithinItsRange() throws {
     var f = try patForm()
-    f.birthDate = ""
     f.goalDay = ""
-    #expect(f.openingDay(.birthDate, today: today) == today)
     #expect(f.openingDay(.goalDay, today: today) == today)
     #expect(f.openingDay(.startDay, today: today) == today)
     #expect(f.firstGoalDay == "2026-12-19")
@@ -444,9 +453,26 @@ private func patForm() throws -> GoalForm {
     #expect(f.openingDay(.goalDay, today: today) == "2027-01-10")
     f.startDay = ""
     #expect(f.firstGoalDay == "2000-01-01")
-    #expect(GoalForm.firstBirthDate == "1900-01-01")
     #expect(GoalForm.firstDay == "2000-01-01")
     #expect(GoalForm.lastDay == "2100-12-31")
+}
+
+@Test func anEmptyCalendarDayTakesItsOpeningDay() throws {
+    var f = try patForm()
+    f.goalDay = ""
+    f.startDay = ""
+    // A calendar's empty day takes the day it opens on, as a tap on that day would change nothing.
+    f.opened(.startDay, today: today)
+    #expect(f.startDay == today)
+    f.opened(.goalDay, today: today)
+    #expect(f.goalDay == today)
+    #expect(f.shownDay(.goalDay, today: today) == today)
+
+    // A day already there is kept, and shown.
+    f.startDay = "2027-01-10"
+    f.opened(.startDay, today: today)
+    #expect(f.startDay == "2027-01-10")
+    #expect(f.shownDay(.startDay, today: today) == "2027-01-10")
 }
 
 // ---- the server's answers
@@ -476,7 +502,7 @@ private func patForm() throws -> GoalForm {
 @Test func theGoalCardsRefusalsAreTheServersWords() throws {
     for (body, words) in [
         (ServerAnswers.goalPlanChild, "The calculated goal is for adults (18 and over). Use a fixed goal instead."),
-        (ServerAnswers.goalTooSoon, "That date needs 2.01% a week, and the fastest safe pace is 1%. The soonest date is 2027-03-02."),
+        (ServerAnswers.goalDayNotAfterStart, "The date to reach your goal weight must be after the plan starts."),
         (ServerAnswers.goalNoWeighIn, "Log your weight on the Weight tab first, so the pace can be worked out."),
     ] {
         let read = APIError.from(status: 400, body: Data(body.utf8), retryAfter: nil)

@@ -1,15 +1,14 @@
 import SnapLogCore
 import SwiftUI
 
-/// The screens a lookup leads to, besides the amount screen (ProductAmountView.swift): the question for a
-/// store's own number, and a barcode no food database answered for. C3 replaces the end of
-/// `BarcodeNotKnownView` with the label screen. `ProductCard`, `ProductName` and `FoodCredit` are the
-/// amount screen's too.
+/// The question a lookup leads to for a store's own number, and the parts of the amount screen
+/// (ProductAmountView.swift) it shares: `ProductCard`, `ProductName` and `FoodCredit`. A barcode no food
+/// database answered for leads to the label screen (LabelViews.swift).
 
 /// "Is this your food?": a store's own number that a food database knows, which another store can use
 /// for another food, so the answer is never shown as this barcode's. `viewQuestion`'s line and card, then
 /// Yes, which keeps the answer as the person's own numbers and opens the amount screen on them, and No,
-/// which opens the label screen for the barcode (until C3, the screen that stands in for it).
+/// which opens the label screen for the barcode, as a store's own number.
 struct StoreQuestionView: View {
     let product: Product
     /// Yes refused, in the server's words.
@@ -48,37 +47,12 @@ struct StoreQuestionView: View {
     }
 }
 
-/// A barcode no food database answered for, until C3: the top of `viewLabel` (why), the server's words
-/// when the databases were not asked (without their clause on photographing the label: `notAskedLine`),
-/// what the app cannot do yet, and for a store's own number or a lookup not made, the page's way back to
-/// the photo estimate. No on "Is this your food?" opens it too, as a store's own number.
-struct BarcodeNotKnownView: View {
-    let notKnown: BarcodeNotKnown
-    let numbers: () -> Void
-    /// "No label? Estimate it from a photo instead": back to the Log screen.
-    let photoInstead: () -> Void
-
-    var body: some View {
-        Text(notKnown.opening)
-            .foregroundStyle(Theme.ink)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("not-known-opening")
-        if let why = notKnown.notAskedLine {
-            ErrorLine(why)
-        }
-        NotYetCard(text: BarcodeScreens.labelNotYet, numbers: numbers)
-        if notKnown.offersPhotoInstead {
-            Button("No label? Estimate it from a photo instead", action: photoInstead)
-                .foregroundStyle(Theme.brand)
-                .frame(minHeight: 44)
-        }
-    }
-}
-
 /// The top card of `viewProduct`: the product's name and brand, whose numbers they are, a warning on
-/// numbers nobody has checked, the numbers per 100 g, the credit, and the barcode.
+/// numbers nobody has checked with the way to report them, the numbers per 100 g, the credit, and the barcode.
 struct ProductCard: View {
     let product: Product
+    /// What the screen's overlay says while a report is sent.
+    @Binding var busy: String?
 
     var body: some View {
         Card {
@@ -93,6 +67,8 @@ struct ProductCard: View {
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            LabelReportControl(product: product, busy: $busy)
+                .id(product.labelID)
             Text(ProductInfo.per100Line(product))
                 .font(.subheadline)
                 .foregroundStyle(Theme.muted)
@@ -103,6 +79,48 @@ struct ProductCard: View {
             Text(BarcodeScreens.barcodeLine(product))
                 .font(.subheadline)
                 .foregroundStyle(Theme.muted)
+        }
+    }
+}
+
+/// On another person's label, "Report these numbers" (`labelReport` in public/app.js), and once this person has
+/// reported it, that they have; nothing for any other product. A refusal is said under the button. Give it the
+/// label's id as its identity, so that what it says goes with that label.
+struct LabelReportControl: View {
+    let product: Product
+    @Binding var busy: String?
+    @Environment(AppModel.self) private var model
+    @State private var sent = false
+    @State private var error: String?
+
+    var body: some View {
+        if let report = LabelReport(product) {
+            if sent || product.reported {
+                Text(LabelReport.done)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                LinkButton(LabelReport.button) { send(report) }
+                if let error {
+                    ErrorLine(error)
+                }
+            }
+        }
+    }
+
+    private func send(_ report: LabelReport) {
+        guard busy == nil else { return }
+        error = nil
+        busy = "Sending…"
+        Task {
+            do {
+                try await withTimeInTheBackground("Report a label") { try await model.api.reportLabel(report) }
+                sent = true
+            } catch {
+                self.error = APIError.message(for: error)
+            }
+            busy = nil
         }
     }
 }
@@ -151,21 +169,5 @@ struct FoodCredit: View {
             }
         }
         return out
-    }
-}
-
-/// What the app cannot do yet, and Numbers, which it can.
-private struct NotYetCard: View {
-    let text: String
-    let numbers: () -> Void
-
-    var body: some View {
-        Card {
-            Text(text)
-                .foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            WideButton("Numbers", action: numbers)
-                .accessibilityLabel("Numbers: enter the numbers myself")
-        }
     }
 }

@@ -432,7 +432,7 @@ test("a full database still reads, edits in place, deletes, signs in, asks the A
       await ok(ann, "PUT", "/api/shirt", { size: "XL", weight_lb: 200 });
       await ok(ann, "PUT", `/api/special-dates/${dateId}`, { name: "Beach trip to Maui", day: "2027-06-02", yearly: false });
       await ok(ann, "PUT", "/api/plan", {
-        sex: "female", birth_date: "1980-01-01", height_in: 66, activity: 1.4, pace_pct: 0.5, start_day: "2026-12-01",
+        sex: "female", birth_year: 1980, height_in: 66, activity: 1.4, pace_pct: 0.5, start_day: "2026-12-01",
       });
       await ok(ann, "DELETE", "/api/plan");
 

@@ -1,6 +1,8 @@
 // The barcode routes, all after the sign-in check: scanning a barcode (GET /api/foods/barcode/:code),
 // a person's own numbers for a product (PUT), "Yes, that is my food" for a database's answer about a
-// store's own number (POST .../keep), the AI's guess at a serving size (POST .../serving-guess), and
+// store's own number (POST .../keep), the AI's guess at a serving size (POST .../serving-guess), a report
+// of the numbers another person read from a label (POST .../report) with the admin's list of those labels
+// and the way to remove one (GET /api/admin/labels, DELETE /api/admin/labels/:id), and
 // reading a nutrition label (POST /api/foods/label). With them go the helpers only they use, the
 // answers held for a person's "Yes" (offers), the memory of barcodes no database knows, and the
 // limits on asking the outside food databases. createApp adds them to its one router stack by calling
@@ -41,7 +43,7 @@ const ProductEdit = z.object({
 });
 
 /** Adds the routes to `app`. `ctx` is createApp's, described where it is built in server/app.js. */
-export function registerBarcodes(app, { aiCall, db, guessServing, limits, lookupBarcode, now, readLabel, refuseWhenFull, runAiCall, startAiCall, utcToday }) {
+export function registerBarcodes(app, { aiCall, db, guessServing, limits, lookupBarcode, now, readLabel, refuseWhenFull, runAiCall, startAiCall, transaction, utcToday }) {
   // Packaged foods by barcode. Whose numbers are used, in order: this person's own row; the
   // catalogue row cached from an outside database; the outside databases themselves (a hit
   // is cached as a catalogue row); and only then the newest row another person read from a
@@ -84,6 +86,10 @@ export function registerBarcodes(app, { aiCall, db, guessServing, limits, lookup
       ...(guess === undefined ? {} : { guess_asked: true, serving_guess: guess }),
     };
   };
+  // The row another person read from a label, as opposed to this person's own or a food database's.
+  const othersLabel = (row, userId) => row.source === "label" && row.user_id !== null && row.user_id !== userId;
+  const reportedBy = (userId, productId) =>
+    db.prepare("SELECT 1 FROM label_reports WHERE user_id = ? AND product_id = ?").get(userId, productId) !== undefined;
   const productFields = (row, userId) => ({
     barcode: displayBarcode(row.barcode),
     name: row.name,
@@ -99,6 +105,8 @@ export function registerBarcodes(app, { aiCall, db, guessServing, limits, lookup
     origin: row.origin ?? undefined, // the database a person's own numbers began as (issue #120); left out when none
     mine: row.user_id === userId,
     store_barcode: storeBarcode(row.barcode) ?? undefined, // undefined is left out of the JSON
+    // Only on another person's label: what a report of it names, and whether this person has reported it.
+    ...(othersLabel(row, userId) ? { label_id: row.id, reported: reportedBy(userId, row.id) } : {}),
   });
   const ownProduct = (gtin, userId) =>
     db.prepare("SELECT * FROM products WHERE barcode = ? AND user_id = ?").get(gtin, userId);
@@ -337,6 +345,7 @@ export function registerBarcodes(app, { aiCall, db, guessServing, limits, lookup
       row = db
         .prepare(
           `SELECT * FROM products WHERE barcode = ? AND user_id IS NOT NULL AND user_id != ? AND source = 'label'
+              AND unshared_at IS NULL
             ORDER BY id DESC LIMIT 1`,
         )
         .get(gtin, req.user.id);
@@ -372,6 +381,74 @@ export function registerBarcodes(app, { aiCall, db, guessServing, limits, lookup
     if (o.id !== id) throw new HttpError(409, "The food database's answer for this barcode has changed since this screen was shown. Scan it again.");
     saveOwnProduct(gtin, req.user.id, o.product, o.product.source);
     res.json({ product: productOut(ownProduct(gtin, req.user.id), req.user.id) });
+  });
+
+  // "Report these numbers", on the numbers another person read from a label: one report for each person
+  // and label, so a second changes nothing. The label stays visible to others until an admin removes it
+  // (below). `label_id` is the row the person was shown: by the time they report, the newest label for the
+  // barcode may be another person's. It counts only with its own barcode, since a row's id is given out
+  // again after its account is deleted.
+  app.post("/api/foods/barcode/:code/report", (req, res) => {
+    const gtin = parse(Barcode, req.params.code);
+    const { label_id: id } = parse(z.object({ label_id: z.number().int().positive() }), req.body ?? {});
+    const row = db.prepare("SELECT * FROM products WHERE id = ? AND barcode = ? AND unshared_at IS NULL").get(id, gtin);
+    if (!row || !othersLabel(row, req.user.id) || storeBarcode(gtin)) {
+      throw new HttpError(404, "These numbers are no longer shown to other people, so there is nothing to report.");
+    }
+    if (reportedBy(req.user.id, id)) return res.json({ ok: true });
+    // The checks, the full-database guard and the insert are one synchronous step, so nothing comes between.
+    const time = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+    const mine = db
+      .prepare("SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE created_at > ?) AS recent FROM label_reports WHERE user_id = ?")
+      .get(time(now() - 24 * 60 * 60_000), req.user.id);
+    if (mine.recent >= limits.labelReportsPer24h) {
+      throw new HttpError(429, `You have reported ${many(limits.labelReportsPer24h)} labels in the last 24 hours, the most an account can. Please try again tomorrow.`);
+    }
+    if (mine.total >= limits.labelReports) {
+      throw new HttpError(429, `You have ${many(limits.labelReports)} reports waiting to be looked at, the most an account can.`);
+    }
+    refuseWhenFull();
+    db.prepare("INSERT INTO label_reports (user_id, product_id, created_at) VALUES (?, ?, ?)").run(req.user.id, id, time(now()));
+    res.status(201).json({ ok: true });
+  });
+
+  // The labels people have reported that others are still shown, the latest reported first. It names
+  // neither who saved a label nor who reported it.
+  const REPORTED = `FROM label_reports r JOIN products p ON p.id = r.product_id WHERE p.source = 'label' AND p.unshared_at IS NULL`;
+  const reportedLabels = () => ({
+    labels: db
+      .prepare(
+        `SELECT p.id, p.barcode, p.name, p.brand, p.kcal_100g, p.protein_100g, p.carbs_100g, p.fat_100g, p.serving_g, p.serving_text,
+                p.unit, COUNT(*) AS reports, MAX(r.created_at) AS last_reported_at
+           ${REPORTED} GROUP BY p.id ORDER BY last_reported_at DESC, p.id DESC LIMIT ?`,
+      )
+      .all(limits.reportedLabelsShown)
+      .map((r) => ({ ...r, barcode: displayBarcode(r.barcode) })),
+    total: db.prepare(`SELECT COUNT(DISTINCT p.id) AS n ${REPORTED}`).get().n,
+  });
+  const adminOnly = (req) => {
+    if (req.user.role !== "admin") throw new HttpError(403, "Only an admin can do that.");
+  };
+  app.get("/api/admin/labels", (req, res) => {
+    adminOnly(req);
+    res.json(reportedLabels());
+  });
+
+  // Removes a reported label: nobody but the person who saved it is shown it again. Their own row stays
+  // as it is and still answers their scans; only the sharing stops, and it stays stopped if they save
+  // over it. The reports, dealt with, go. Only a label with a report can be removed: the id is from a
+  // list that may be old, and an id given out again since to another row has none.
+  app.delete("/api/admin/labels/:id", (req, res) => {
+    adminOnly(req);
+    const { id } = parse(z.object({ id: z.string().regex(/^\d{1,15}$/).transform(Number) }), req.params);
+    transaction(() => {
+      if (!db.prepare("DELETE FROM label_reports WHERE product_id = ?").run(id).changes) {
+        throw new HttpError(404, "That label is no longer in the list. Check the list again.");
+      }
+      db.prepare("UPDATE products SET unshared_at = ? WHERE id = ?").run(new Date(now()).toISOString().slice(0, 19).replace("T", " "), id);
+    });
+    console.log(`Reported label: admin ${req.user.id} removed label ${id} from what other people are shown.`);
+    res.json(reportedLabels());
   });
 
   // The AI's guess at the serving size of a scanned product that no food database gives one for

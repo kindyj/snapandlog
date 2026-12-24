@@ -1,8 +1,8 @@
 import XCTest
 
 /// Deleting the account from Settings (`DeleteAccountCard`, issue #51), on the real server's answers kept
-/// in Fixtures/apple-answers and Fixtures/today-signed-in, with Apple's sheet stood in for by
-/// `AppleStandIn`. Deleted, the app is on sign-in with the website's words, holding no token.
+/// in Fixtures/apple-answers and Fixtures/today-signed-in (Settings' AI estimates in
+/// Fixtures/settings-answers), with Apple's sheet stood in for by `AppleStandIn`. Deleted, the app is on sign-in with the website's words, holding no token.
 final class DeleteAccountTests: ScreenshotTestCase {
     private let answers = "apple-answers"
     private let token = "a-made-up-token-for-the-ui-tests"
@@ -14,14 +14,14 @@ final class DeleteAccountTests: ScreenshotTestCase {
     /// to another Apple account refused; then deleted, and on sign-in with no token.
     @MainActor
     func testAnAppleAccountIsDeletedAfterItsConfirmation() throws {
-        let server = try startServer(answers)
+        let server = try startServer(answers, "settings-answers")
         let today = TodayTests.day(0)
         server.answer("GET", "/api/me", try .fixture("me-apple.json", scenario: answers))
         server.answer("GET", "/api/days/\(today)", try .fixture("day-empty.json", scenario: "today-answers"))
         server.answer("POST", "/api/me/delete/apple/nonce", try .fixture("delete-nonce.json", scenario: answers))
         server.answer(
             "POST", "/api/me/delete/apple",
-            try .fixture("delete-wrong-account.json", scenario: answers), try .fixture("deleted.json", scenario: answers)
+            try .fixture("delete-wrong-account.json", scenario: answers), try .fixture("deleted-by-hand.json", scenario: answers)
         )
         server.answer("GET", "/api/config", try .fixture("config-apple.json", scenario: answers))
         let app = launchApp(server, token: token, environment: [LaunchSetting.apple: "cancel,pat"])
@@ -30,8 +30,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         app.tabBars.buttons["Settings"].tap()
         let delete = app.buttons["Delete my account…"]
         reach(delete, app)
-        pause(1)
-        snap("settings-delete-apple")
+        snap("settings-delete-apple", after: 1)
         XCTAssertTrue(app.staticTexts["Backup copies of the database still hold it for up to about 120 days. Then it is gone from those too."].exists)
         XCTAssertFalse(app.secureTextFields.firstMatch.exists, "an Apple account is asked for a password")
 
@@ -64,15 +63,14 @@ final class DeleteAccountTests: ScreenshotTestCase {
         // Deleted.
         delete.tap()
         app.alerts["Delete your account?"].buttons["Delete"].tap()
-        let goodbye = app.staticTexts["Your account was deleted, with everything in it."].waitForExistence(timeout: 10)
+        let goodbye = app.staticTexts.matching(NSPredicate(format: "label == %@", goodbyeAppleByHand)).firstMatch.waitForExistence(timeout: 10)
         XCTAssertTrue(waitFor { server.requests("GET", "/api/config").count == 1 }, "the sign-in screen did not ask for the config")
-        pause(1)
-        snap("deleted-goodbye")
-        XCTAssertTrue(goodbye, "sign-in does not say the account was deleted")
-        XCTAssertTrue(app.buttons["apple-sign-in"].exists)
+        snap("deleted-goodbye", after: 1)
+        XCTAssertTrue(goodbye, "sign-in does not say the account was deleted, and how to take the app off the Apple Account")
+        XCTAssertTrue(waitFor { app.buttons["apple-sign-in"].exists }, "the sign-in screen has no Apple button")
 
         XCTAssertEqual(sent(server), [
-            "GET /api/me 200", "GET /api/days/\(today) 200",
+            "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200",
             "POST /api/me/delete/apple/nonce 200",
             "POST /api/me/delete/apple/nonce 200", "POST /api/me/delete/apple 403",
             "POST /api/me/delete/apple/nonce 200", "POST /api/me/delete/apple 200",
@@ -81,6 +79,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         for request in server.requests("POST", "/api/me/delete/apple") {
             let sent = body(request)
             XCTAssertEqual(sent["identity_token"] as? String, "fake:pat:\(claim)")
+            XCTAssertEqual(sent["authorization_code"] as? String, "fake-code:pat")
             XCTAssertEqual(sent["nonce"] as? String, nonce)
             XCTAssertEqual(request.header("Authorization"), "Bearer \(token)")
         }
@@ -92,7 +91,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
     /// server's 409, the account asked for again, and the password's way; a wrong password, then deleted.
     @MainActor
     func testAPasswordAddedMeanwhileIsAskedFor() throws {
-        let server = try startServer(answers, "today-signed-in")
+        let server = try startServer(answers, "today-signed-in", "settings-answers")
         let today = TodayTests.day(0)
         server.answer(
             "GET", "/api/me",
@@ -121,20 +120,27 @@ final class DeleteAccountTests: ScreenshotTestCase {
         // Now the password's way: its second step in the card.
         reach(delete, app)
         delete.tap()
-        let password = app.secureTextFields["Your password, to confirm"]
+        // By its identifier: the name card above has a password field with the same label now.
+        let password = app.secureTextFields["delete-password"]
         XCTAssertTrue(password.waitForExistence(timeout: 5), "the password is not asked for")
         // Empty: nothing sent, the cursor in it.
         let forGood = app.buttons["Delete everything for good"]
         reach(forGood, app)
         forGood.tap()
+        XCTAssertTrue(app.staticTexts["Type your password."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("settings-delete-empty", after: 1)
+        XCTAssertTrue(waitForFocus(password), "the cursor did not go to the password")
+        // Again with the cursor already there, which moves nothing: still said, and nothing sent.
+        reach(forGood, app)
+        forGood.tap()
+        XCTAssertTrue(app.staticTexts["Type your password."].waitForExistence(timeout: 5), "it was not said again")
         pause(1)
         XCTAssertTrue(server.requests("DELETE", "/api/me").isEmpty, "an empty password was sent")
-        app.typeText("not-the-password")
+        typeAndWait("not-the-password", into: password)
         reach(forGood, app)
         forGood.tap()
         let wrong = app.staticTexts["Wrong password."].waitForExistence(timeout: 10)
-        pause(1)
-        snap("delete-password-wrong")
+        snap("delete-password-wrong", after: 1)
         XCTAssertTrue(wrong, "a wrong password was not said")
         XCTAssertTrue(app.tabBars.buttons["Settings"].exists, "a wrong password signed out")
 
@@ -144,7 +150,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         XCTAssertTrue(waitFor { server.requests("GET", "/api/config").count == 1 })
 
         XCTAssertEqual(sent(server), [
-            "GET /api/me 200", "GET /api/days/\(today) 200",
+            "GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/usage 200",
             "POST /api/me/delete/apple/nonce 200", "POST /api/me/delete/apple 409", "GET /api/me 200",
             "DELETE /api/me 401", "DELETE /api/me 200",
             "GET /api/config 200",
@@ -153,3 +159,7 @@ final class DeleteAccountTests: ScreenshotTestCase {
         XCTAssertNil(server.requests("GET", "/api/config").first?.header("Authorization"), "the token was kept after the deletion")
     }
 }
+
+/// What sign-in, or "Update the app", says after a deletion the server could not tell Apple about
+/// (`AccountDeletion.goodbyeAppleByHand`). Looked for by a predicate: a query by subscript refuses over 128 characters.
+let goodbyeAppleByHand = "Your account was deleted, with everything in it. To take Snap and Log off your Apple Account too, open the Settings app on your iPhone, tap your name, then Sign in with Apple, then Snap and Log, then Delete."

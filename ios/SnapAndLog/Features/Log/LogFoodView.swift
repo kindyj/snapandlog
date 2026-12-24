@@ -316,7 +316,7 @@ struct LogFoodView: View {
             held = nil
             if barInPage {
                 error = nil
-                photoFailure = Held(.photo, problem.message)
+                photoFailure = Held(.photo, problem.message, movesCursor: false)
             } else {
                 error = problem.message
             }

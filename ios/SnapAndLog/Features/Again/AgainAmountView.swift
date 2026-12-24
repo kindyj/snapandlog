@@ -12,7 +12,8 @@ import SwiftUI
 ///   said above the part of the day, in the server's words.
 /// - "Change the foods first" opens the editor on a new meal of those foods, in place of every screen over
 ///   Today (`AgainPick.draft`), with the photo shown and copied when it is saved.
-/// - With no amount, neither sends anything: the cursor goes to the field, where the page greys both out.
+/// - With no amount, neither sends anything: what to type or what is wrong is said under the field
+///   (`AgainPick.words(held:)`) and the cursor goes there, where the page greys both out.
 /// - While saving, neither Back nor a swipe leaves the screen, and the tab bar is hidden, so nothing can
 ///   replace the screen before the answer comes.
 struct AgainAmountView: View {
@@ -30,10 +31,16 @@ struct AgainAmountView: View {
     @State private var selection: TextSelection?
     @State private var slot: String?
     @State private var error: String?
+    /// What a button says under the field with no amount.
+    @State private var held: Held<Missing>?
     /// What the overlay says while the meal is saved; nil when nothing is out.
     @State private var busy: String?
     @FocusState private var focused: Bool
     @ScaledMetric(relativeTo: .largeTitle) private var bigSize: CGFloat = 52
+
+    private nonisolated enum Missing: Hashable {
+        case amount
+    }
 
     /// `slot` is the part of the day to start at: the Log screen's, or the clock's when nil.
     init(pick: AgainPick, day: String, slot: String?, openEditor: @escaping (MealDraft) -> Void, onAdded: @escaping (String?) -> Void) {
@@ -70,6 +77,7 @@ struct AgainAmountView: View {
                     .accessibilityIdentifier("again-amount")
                     .focused($focused)
                 }
+                HeldLine(held, at: .amount)
                 if let foods {
                     Text("\(Text(wholeNumber(Nutrients.totals(foods).calories)).font(.system(size: bigSize, weight: .bold)).foregroundStyle(Theme.ink))\(Text(" kcal").font(.title3).foregroundStyle(Theme.muted))")
                         .accessibilityIdentifier("again-kcal")
@@ -80,7 +88,7 @@ struct AgainAmountView: View {
                     ForEach(Array(foods.enumerated()), id: \.offset) { _, food in
                         FoodRow(food: food)
                     }
-                } else {
+                } else if held == nil {
                     Text(pick.enterAmount)
                         .font(.title3)
                         .foregroundStyle(Theme.muted)
@@ -112,6 +120,8 @@ struct AgainAmountView: View {
                 BusyOverlay(busy)
             }
         }
+        .onChange(of: amount) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         .onChange(of: focused) { _, now in
             guard now else { return }
             // The page's `onfocus: select()`. On the next turn of the main thread, once the field has put its
@@ -127,7 +137,7 @@ struct AgainAmountView: View {
     private func add() {
         guard busy == nil else { return }
         guard let foods = pick.scaled(amount) else {
-            focused = true
+            hold()
             return
         }
         focused = false
@@ -146,11 +156,17 @@ struct AgainAmountView: View {
         }
     }
 
+    /// Says under the field why there is no amount, and puts the cursor in it.
+    private func hold() {
+        held = Held(.amount, pick.words(held: amount))
+        focused = true
+    }
+
     /// "Change the foods first": the editor on a new meal of these foods, in this part of the day.
     private func changeFirst() {
         guard busy == nil else { return }
         guard let foods = pick.scaled(amount) else {
-            focused = true
+            hold()
             return
         }
         focused = false

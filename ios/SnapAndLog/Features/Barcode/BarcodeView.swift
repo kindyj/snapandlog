@@ -103,6 +103,8 @@ struct BarcodeView: View {
     /// Why this device can never scan, worked out once: no "Use the camera again" then.
     @State private var deviceProblem: BarcodeScan.CameraProblem?
     @State private var typed = ""
+    /// The typed number's `MissingField` sentence, after "Look it up" with nothing typed.
+    @State private var held: Held<Field>?
     /// A refusal said on the scan page, or Yes refused on the question.
     @State private var error: String?
     /// What the overlay says while a request is out (the lookup, Yes, or the meal saved); nil when none is.
@@ -337,8 +339,11 @@ struct BarcodeView: View {
                     .focused($focus, equals: .typed)
                     .onSubmit { lookUpTyped() }
             }
+            HeldLine(held, at: .typed)
             WideButton("Look it up") { lookUpTyped() }
         }
+        .onChange(of: typed) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         if let error {
             ErrorLine(error)
         }
@@ -520,12 +525,13 @@ struct BarcodeView: View {
 
     // MARK: Looking it up
 
-    /// `lookUpTyped`: nothing typed puts the cursor in the field; not 8 to 14 digits is said, the camera
-    /// still looking; else the digits are looked up.
+    /// `lookUpTyped`: nothing typed is said under the field, the cursor put in it; not 8 to 14 digits is
+    /// said, the camera still looking; else the digits are looked up.
     private func lookUpTyped() {
         guard busy == nil else { return }
         switch BarcodeScan.typed(typed) {
         case .empty:
+            held = Held(.typed, MissingField.barcodeNumber)
             focus = .typed
         case .notANumber:
             error = ScanCodes.typedNumberError
@@ -541,6 +547,8 @@ struct BarcodeView: View {
         guard busy == nil else { return }
         stopCamera()
         error = nil
+        // A code the camera found: what the field was asked for is no longer wanted.
+        held = nil
         busy = "Looking up the barcode…"
         Task {
             do {

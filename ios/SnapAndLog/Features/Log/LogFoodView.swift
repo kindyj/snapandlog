@@ -9,11 +9,12 @@ import UIKit
 ///
 /// - An account the AI is not on for yet, or with no use left, is told why where the photo and words
 ///   would be (`LogFood.ai(for:)`), and Numbers stays.
-/// - "Estimate with AI" is never greyed out: with nothing to send it puts the cursor in the words, and a
-///   weight that is not one is said under the button, as the page does. While the estimate is out the
-///   screen is covered, and neither Back nor a swipe leaves it, so it cannot be sent twice; iOS is asked
-///   to keep the app running until the answer comes, should the person switch apps meanwhile
-///   (`withTimeInTheBackground`). A refusal is shown in the server's words, with everything entered kept.
+/// - "Estimate with AI" is never greyed out: with nothing to send it says so under the words
+///   (`MissingField.meal`) and puts the cursor in them, where the page greys the button out; a weight that
+///   is not one is said above the button. While the estimate is out the screen is covered, and neither
+///   Back nor a swipe leaves it, so it cannot be sent twice; iOS is asked to keep the app running until
+///   the answer comes, should the person switch apps meanwhile (`withTimeInTheBackground`). A refusal is
+///   shown in the server's words, with everything entered kept.
 /// - The unit of weight is remembered on this phone (`FoodWeight.unitKey`), as the page remembers it in
 ///   the browser.
 /// - When the day the meal will be saved to is not the phone's today ("Log a food" pressed on another
@@ -47,6 +48,8 @@ struct LogFoodView: View {
     @State private var weight = ""
     @State private var unit = FoodWeight.savedUnit(UserDefaults.standard.string(forKey: FoodWeight.unitKey))
     @State private var error: String?
+    /// The words' `MissingField` sentence, after "Estimate with AI" with neither a photo nor words.
+    @State private var held: Held<Field>?
     /// What the overlay says while a request is out; nil when none is.
     @State private var busy: String?
     @FocusState private var focus: Field?
@@ -117,6 +120,9 @@ struct LogFoodView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { composeBar }
+        .onChange(of: words) { held = nil }
+        // A photo will do in place of words.
+        .onChange(of: photo != nil) { held = nil }
         .navigationTitle("Log a food")
         .navigationBarTitleDisplayMode(.inline)
         // While the estimate is out, nothing leaves the screen: not Back, not a swipe.
@@ -209,6 +215,7 @@ struct LogFoodView: View {
                 .accessibilityIdentifier("log-words")
                 .focused($focus, equals: .words)
             }
+            HeldLine(held, at: .words)
             FoodWeightField(weight: $weight, unit: $unit, field: Field.weight, focus: $focus, id: "log")
         }
     }
@@ -278,6 +285,8 @@ struct LogFoodView: View {
             error = nil
         case .failure(let problem):
             error = problem.message
+            // The newer of the two is said alone.
+            held = nil
         }
     }
 
@@ -292,6 +301,7 @@ struct LogFoodView: View {
         guard busy == nil else { return }
         error = nil
         guard LogFood.canEstimate(hasPhoto: photo != nil, words: words) else {
+            held = Held(.words, MissingField.meal)
             focus = .words
             return
         }

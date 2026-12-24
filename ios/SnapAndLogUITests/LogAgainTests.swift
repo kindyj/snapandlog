@@ -80,6 +80,7 @@ final class LogAgainTests: ScreenshotTestCase {
         add.tap()
         let missing = app.staticTexts["Type how much you had."]
         assertSaidInSight(missing, app)
+        snap("again-amount-missing", after: 1)
         XCTAssertTrue(server.requests("POST", "/api/meals").isEmpty, "Add sent a meal with no amount")
         XCTAssertTrue(waitForFocus(field), "Add did not put the cursor in the amount")
         app.typeText("2")

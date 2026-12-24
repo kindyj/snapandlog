@@ -11,7 +11,8 @@ import SwiftUI
 ///   page's field does, it selects what it holds when it gains the cursor, so typing replaces it.
 /// - A lone comma typed is the decimal point (`ProductAmount.typed`).
 /// - A change of unit converts the amount and keeps the grams behind it (`Serving.switchUnit`).
-/// - "Add it" with no amount sends nothing and puts the cursor in the field, where the page disables it.
+/// - "Add it" with no amount sends nothing, says under the field what to type or what is wrong
+///   (`ProductAmount.words(held:)`) and puts the cursor there, where the page disables the button.
 /// - A refusal is said in the server's words, above the part of the day.
 /// - A product a food database gave with no serving has the AI asked for the usual one as the screen opens
 ///   (`Serving.asksForGuess`, POST …/serving-guess), with nothing over the screen; the serving line says so
@@ -66,6 +67,8 @@ struct ProductAmountView: View {
     @State private var shown: String
     @State private var selection: TextSelection?
     @State private var error: String?
+    /// What "Add it" says under the field with no amount.
+    @State private var held: Held<BarcodeView.Field>?
 
     init(
         product: Product, day: String, slot: Binding<String?>, busy: Binding<String?>, focus: FocusState<BarcodeView.Field?>.Binding,
@@ -88,6 +91,7 @@ struct ProductAmountView: View {
         ProductCard(product: product)
         Card {
             amountRow
+            HeldLine(held, at: .amount)
             let unitNote = Serving.unitNote(product, amount.mode)
             if !unitNote.isEmpty {
                 Text(unitNote)
@@ -120,6 +124,8 @@ struct ProductAmountView: View {
             SlotChooser(slot: $slot)
             PrimaryButton(ProductAmount.addLabel(dayName: DayName.of(day, today: Days.localDay(Date())))) { add() }
         }
+        .onChange(of: amount) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         .onChange(of: focus.wrappedValue) { _, now in
             guard now == .amount else { return }
             // The page's `onfocus: select()`. On the next turn of the main thread, once the field has put
@@ -213,7 +219,8 @@ struct ProductAmountView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The calories, large, and the grams and macros under them; or, with no amount, what to do.
+    /// The calories, large, and the grams and macros under them; or, with no amount, what to do, which
+    /// gives way to the sentence under the field once "Add it" has said it.
     @ViewBuilder private var caloriesLines: some View {
         if let eaten = Serving.eaten(product, amount) {
             Text("\(Text(wholeNumber(eaten.calories)).font(.system(size: bigSize, weight: .bold)).foregroundStyle(Theme.ink))\(Text(" kcal").font(.title3).foregroundStyle(Theme.muted))")
@@ -223,7 +230,7 @@ struct ProductAmountView: View {
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("amount-detail")
-        } else {
+        } else if held == nil {
             Text(ProductAmount.enterAmount)
                 .font(.title3)
                 .foregroundStyle(Theme.muted)
@@ -330,12 +337,13 @@ struct ProductAmountView: View {
         amount = next
     }
 
-    /// "Add it": the food as a meal of its own on the day, then Today. With no amount, nothing is sent and
-    /// the cursor goes to the field. iOS is asked for time to finish should the person switch apps, as a
-    /// save in the editor does: tried again, it would add the food twice.
+    /// "Add it": the food as a meal of its own on the day, then Today. With no amount, nothing is sent, why
+    /// is said under the field and the cursor goes there. iOS is asked for time to finish should the person
+    /// switch apps, as a save in the editor does: tried again, it would add the food twice.
     private func add() {
         guard busy == nil else { return }
         guard let body = ProductAmount.body(product, amount, day: day, slot: slot ?? Slots.slotForTime(Date())) else {
+            held = Held(.amount, ProductAmount.words(held: amount))
             focus.wrappedValue = .amount
             return
         }

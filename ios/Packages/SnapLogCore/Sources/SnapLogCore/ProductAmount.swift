@@ -10,8 +10,16 @@ public enum ProductAmount {
     public static let amountLabel = "How much you ate"
     /// The unit list's name.
     public static let countedIn = "Counted in"
-    /// The calories' place while there is no amount.
+    /// The calories' place while there is no amount, unless "Add it" has just said why under the field.
     public static let enterAmount = "Enter how much you ate."
+    /// Said of an amount that is typed and is none: 0, or no number.
+    public static let notAnAmount = "The amount must be a number above 0."
+
+    /// What "Add it" says under the field when `body` is nil: what to type into an empty one, else what
+    /// is wrong with what it holds.
+    public static func words(held s: Serving.Amount) -> String {
+        JS.trim(s.amount).isEmpty ? MissingField.amountEaten : notAnAmount
+    }
 
     /// The amount once `text` is typed into the field: `typeAmount`, with a lone comma read as the
     /// decimal point (`Numbers.withPoint`), so "1,5" is 1.5 servings where the page has no amount.

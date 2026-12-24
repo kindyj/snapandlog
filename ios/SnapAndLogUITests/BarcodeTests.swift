@@ -38,6 +38,7 @@ final class BarcodeTests: ScreenshotTestCase {
         let field = app.textFields["scan-typed"]
         let missing = app.staticTexts["Type the number under the barcode."]
         assertSaidInSight(missing, app)
+        snap("barcode-typed-missing", after: 1)
         XCTAssertTrue(waitForFocus(field), "the field was not given the cursor")
         app.typeText("1234567")
         XCTAssertTrue(waitFor { field.value as? String == "1234567" }, "the field holds \(String(describing: field.value))")
@@ -215,8 +216,8 @@ final class BarcodeTests: ScreenshotTestCase {
     /// The amount screen. A product with no serving starts empty, in grams, and says so once the AI, asked
     /// for one, has none (ProductExtrasTests has a guess). Peanut butter
     /// starts at one serving; the field selects what it holds when tapped, so "2" replaces it; a change of
-    /// unit converts the amount; emptied, Add sends nothing and puts the cursor in the field; a refusal is
-    /// said in the card; added, Today comes back and loads the day again. Each step's words and numbers,
+    /// unit converts the amount; emptied or 0, Add sends nothing, says why and puts the cursor in the field;
+    /// a refusal is said in the card; added, Today comes back and loads the day again. Each step's words and numbers,
     /// and the body sent, are the page's own for the same steps (`AmountPage.steps`, `stepsBody`, which also
     /// go through grams).
     @MainActor
@@ -278,6 +279,7 @@ final class BarcodeTests: ScreenshotTestCase {
         add.tap()
         let missing = app.staticTexts["Type how much you ate."]
         assertSaidInSight(missing, app)
+        snap("barcode-amount-missing", after: 1)
         XCTAssertTrue(server.requests("POST", "/api/meals").isEmpty, "Add sent a meal with no amount")
         XCTAssertTrue(waitForFocus(field), "Add did not put the cursor in the amount")
         app.typeText("0")

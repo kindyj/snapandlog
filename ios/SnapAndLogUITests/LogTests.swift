@@ -183,6 +183,7 @@ final class LogTests: ScreenshotTestCase {
         let words = field(app, "log-words")
         let missing = app.staticTexts["Type what the meal was, or add a photo."]
         assertSaidInSight(missing, app)
+        snap("log-words-missing", after: 1)
         XCTAssertLessThan(missing.frame.maxY, app.buttons["Estimate with AI"].frame.minY, "it is under the foot bar")
         XCTAssertTrue(waitForFocus(words), "the words were not given the cursor")
         app.typeText("egg")

@@ -73,8 +73,8 @@ final class FeedbackCardTests: ScreenshotTestCase {
             "the placeholder is not shown"
         )
         let note = "We read these, but we cannot answer: the app sends no replies, by email or here, so do not wait for a reply. "
-            + "Do not write anything you want kept private. Your message is saved with your name and the time, and goes when you "
-            + "delete your account (backup copies keep it for up to about 120 days)."
+            + "Do not write anything you want kept private. Your message is saved with your name and the time for up to 90 days, or "
+            + "until you delete your account if that is sooner (backup copies keep it for up to about 120 days more)."
         // By its label: a query by text longer than 128 characters throws.
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", note)).firstMatch.exists, "the note is not the page's")
 

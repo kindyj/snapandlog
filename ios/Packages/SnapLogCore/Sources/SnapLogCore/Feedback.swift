@@ -1,8 +1,8 @@
 import Foundation
 
 /// Settings' "Send feedback" card (#31, C7): `feedbackCard` in public/app.js, and POST /api/feedback in
-/// server/feedback-routes.js, which keeps the message with the account's name and the time for the
-/// people who run the app to read. Nobody answers, and the card says so. The server's limits (a
+/// server/feedback-routes.js, which keeps the message with the account's name and the time, for up to 90
+/// days, for the people who run the app to read. Nobody answers, and the card says so. The server's limits (a
 /// message's length, how many a day and in all) are refused in its own words, shown as any refusal is.
 /// Tested on Linux in FeedbackTests.swift.
 public struct FeedbackForm: Equatable, Sendable {
@@ -29,7 +29,7 @@ public struct FeedbackForm: Equatable, Sendable {
     public static let placeholder = "A bug, an idea, or something that annoyed you"
     /// What VoiceOver says of the field (`aria-label`).
     public static let fieldName = "Your message"
-    public static let note = "We read these, but we cannot answer: the app sends no replies, by email or here, so do not wait for a reply. Do not write anything you want kept private. Your message is saved with your name and the time, and goes when you delete your account (backup copies keep it for up to about 120 days)."
+    public static let note = "We read these, but we cannot answer: the app sends no replies, by email or here, so do not wait for a reply. Do not write anything you want kept private. Your message is saved with your name and the time for up to 90 days, or until you delete your account if that is sooner (backup copies keep it for up to about 120 days more)."
     public static let thanks = "Thank you. Your message was sent."
     public static let button = "Send"
     public static let empty = "Write a message first."

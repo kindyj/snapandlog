@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { after, before, test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
-import { HEALTH_CONSENT, createApp } from "../server/app.js";
+import { HEALTH_CONSENT, LIMITS, createApp } from "../server/app.js";
 import { openDb, setAdmins } from "../server/db.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 
 // Messages to the people who run the app (issue #101): who may send and read them, the limits,
-// that they are only ever text, that they go with the account, and that the export carries them.
+// that they are only ever text, that they go with the account, after 90 days or when an admin deletes
+// one, and that the export carries them.
 
 let clock = Date.parse("2026-12-02T12:00:00Z");
 
@@ -102,7 +106,7 @@ test("a person may send feedbackPer24h messages in 24 hours and feedback in all,
     clock += 24 * 60 * 60_000 + 1000;
     const fourth = await send(t, ann.cookie, "four");
     assert.equal(fourth.status, 429);
-    assert.match(fourth.body.error, /3 messages, the most an account can/);
+    assert.match(fourth.body.error, /3 messages, the most an account can have stored\. Each is deleted 90 days after you sent it/);
     assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM feedback WHERE user_id = ?").get(ann.body.user.id).n, 3);
     // The stored ones are kept, not rolled off: the oldest is still there.
     assert.equal(t.db.prepare("SELECT message FROM feedback WHERE user_id = ? ORDER BY id").get(ann.body.user.id).message, "one");
@@ -276,4 +280,188 @@ test("messages go with the account, and the export carries only the person's own
   } finally {
     t.close();
   }
+});
+
+// ---------- 90 days, and an admin's delete ----------
+
+const DAY = 24 * 60 * 60_000;
+const messagesIn = (db) => db.prepare("SELECT message FROM feedback ORDER BY id").all().map((r) => r.message);
+/** Waits for `done()`, for at most 5 seconds. */
+async function until(done, what) {
+  const end = Date.now() + 5000;
+  while (!done()) {
+    if (Date.now() > end) assert.fail(`waited 5 seconds for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+test("a message is deleted 90 days after it was sent, to the second, when the app starts", async () => {
+  const t = await start();
+  let again;
+  try {
+    const ann = await t.register("Ann");
+    const sentAt = clock;
+    await send(t, ann.cookie, "first");
+    clock += 1000;
+    await send(t, ann.cookie, "a second later");
+    clock = sentAt + 90 * DAY - 1000;
+    again = await start({}, t.db);
+    assert.deepEqual(messagesIn(t.db), ["first", "a second later"], "a second before its 90 days it is kept");
+    again.close();
+    clock = sentAt + 90 * DAY;
+    again = await start({}, t.db);
+    assert.deepEqual(messagesIn(t.db), ["a second later"], "at 90 days it is gone, and the one sent after it is kept");
+    const ex = await again.call("POST", "/api/login", { name: "Ann", password: "longenough" });
+    assert.deepEqual((await again.call("GET", "/api/export", undefined, ex.cookie)).body.feedback.map((m) => m.message), ["a second later"]);
+  } finally {
+    again?.close();
+    t.close();
+  }
+});
+
+test("an app that keeps running deletes them too, every feedbackSweepMs, and one stored no longer counts", async () => {
+  const t = await start({ feedbackSweepMs: 20, feedback: 1 });
+  try {
+    const ann = await t.register("Ann");
+    await send(t, ann.cookie, "old");
+    clock += 90 * DAY - 1000;
+    const session = (await t.call("POST", "/api/login", { name: "Ann", password: "longenough" })).cookie;
+    assert.equal((await send(t, session, "no room")).status, 429);
+    await new Promise((resolve) => setTimeout(resolve, 200)); // several sweeps
+    assert.deepEqual(messagesIn(t.db), ["old"], "kept until its 90 days");
+    clock += 1000;
+    await until(() => messagesIn(t.db).length === 0, "the sweep");
+    assert.equal((await send(t, session, "new")).status, 201);
+  } finally {
+    t.close();
+  }
+  assert.equal(LIMITS.feedbackSweepMs, 60_000, "every minute on the real site");
+});
+
+test("only an admin deletes a message: 401 signed out, 403 for anyone else, its sender too", async () => {
+  const t = await start();
+  try {
+    const ann = await t.register("Ann");
+    const bo = await t.register("Bo");
+    const admin = await t.register("Al");
+    await send(t, ann.cookie, "one");
+    await send(t, ann.cookie, "two");
+    setAdmins(t.db, [admin.body.user.id]);
+    const { messages } = (await t.call("GET", "/api/admin/feedback", undefined, admin.cookie)).body;
+    const url = (m) => `/api/admin/feedback/${encodeURIComponent(`${m.created_at},${m.id}`)}`;
+    const two = messages.find((m) => m.message === "two");
+    assert.equal((await t.call("DELETE", url(two))).status, 401);
+    for (const who of [ann, bo]) assert.equal((await t.call("DELETE", url(two), undefined, who.cookie)).status, 403);
+    assert.deepEqual(messagesIn(t.db), ["one", "two"], "nothing deleted by those refused");
+    for (const bad of [String(two.id), "x", `${two.created_at},x`, "2026-12-02,1"]) {
+      assert.equal((await t.call("DELETE", `/api/admin/feedback/${encodeURIComponent(bad)}`, undefined, admin.cookie)).status, 400, bad);
+    }
+    assert.equal((await t.call("DELETE", url(two), undefined, admin.cookie)).status, 200);
+    assert.deepEqual(messagesIn(t.db), ["one"], "that one, and no other");
+    assert.equal((await t.call("DELETE", url(two), undefined, admin.cookie)).status, 404);
+    // The deleted message's id is given out again: the old place does not reach the message that has it now.
+    clock += 1000;
+    await send(t, bo.cookie, "Bo's");
+    assert.equal(t.db.prepare("SELECT id FROM feedback WHERE message = ?").get("Bo's").id, two.id);
+    assert.equal((await t.call("DELETE", url(two), undefined, admin.cookie)).status, 404);
+    assert.deepEqual(messagesIn(t.db), ["one", "Bo's"]);
+  } finally {
+    t.close();
+  }
+});
+
+test("the index on (created_at, id) is made on a new database and an existing one, and the admin's page reads by it", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "feedback-index-"));
+  const columns = (db) => db.prepare("PRAGMA index_info(feedback_created)").all().map((c) => c.name);
+  let db;
+  try {
+    db = openDb(path.join(dir, "test.db"));
+    assert.deepEqual(columns(db), ["created_at", "id"], "a new database");
+    db.exec("DROP INDEX feedback_created"); // as a database made before it
+    db.close();
+    db = openDb(path.join(dir, "test.db"));
+    assert.deepEqual(columns(db), ["created_at", "id"], "an existing one, at its next start");
+    // The route's own statement, as it prepared it.
+    const t = await start({}, db);
+    try {
+      const admin = await t.register("Al");
+      setAdmins(db, [admin.body.user.id]);
+      const prepare = db.prepare;
+      let sql;
+      db.prepare = (text) => {
+        if (/FROM feedback f/.test(text)) sql = text;
+        return prepare.call(db, text);
+      };
+      assert.equal((await t.call("GET", "/api/admin/feedback", undefined, admin.cookie)).status, 200);
+      delete db.prepare;
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all("9999-12-31 23:59:59", 1).map((r) => r.detail).join("; ");
+      assert.match(plan, /feedback_created/);
+      assert.doesNotMatch(plan, /TEMP B-TREE/, "nothing is sorted");
+    } finally {
+      t.close();
+    }
+  } finally {
+    db?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
+test("every text that says how long a message is kept says feedbackDays", () => {
+  const days = `up to ${LIMITS.feedbackDays} days`;
+  const note = /"(Do not write anything you want kept private\. Your message is saved [^"]*)"/.exec(read("public/app.js"))?.[1];
+  assert.ok(note?.includes(days), "the website's card");
+  assert.ok(read("ios/Packages/SnapLogCore/Sources/SnapLogCore/Feedback.swift").includes(note), "the iPhone app's card, in the same words");
+  assert.ok(read("docs/legal/privacy-policy.md").includes(`Each message is stored with your name for ${days}.`));
+  assert.ok(read("docs/legal/consumer-health-data-policy.md").includes(`A feedback message is stored with your name for ${days}`));
+  assert.ok(read("public/app.js").includes(`Each message is deleted ${LIMITS.feedbackDays} days after it was sent.`), "the admin's card");
+});
+
+// The page runs only in a browser, so the admin's card is cut out of public/app.js and run with stand-ins.
+test("the admin's card deletes a message in two steps, and drops one that is already gone", async () => {
+  const source = read("public/app.js");
+  const from = source.indexOf("function feedbackReadCard() {");
+  const code = source.slice(from, source.indexOf("\n}\n", from) + 2);
+  assert.ok(from >= 0);
+  const el = (tag, attrs, ...kids) => ({ tag, attrs: attrs ?? {}, kids: kids.flat().filter((k) => k !== false && k != null) });
+  const buttons = (node, found = []) => {
+    if (node.tag === "button") found.push(node);
+    for (const kid of node.kids ?? []) buttons(kid, found);
+    return found;
+  };
+  const m = (id, message) => ({ id, user_id: 2, name: "Ann", created_at: "2026-12-02 12:00:00", message });
+  const state = { user: { role: "admin" }, feedbackList: { messages: [m(3, "c"), m(2, "b"), m(1, "a")], next_before: null, error: "" } };
+  const sent = [];
+  let answer = null;
+  const api = async (method, url) => {
+    sent.push([method, decodeURIComponent(url)]);
+    if (answer) throw answer;
+    return { ok: true };
+  };
+  const card = new Function("state", "h", "api", "run", "render", `${code}\nreturn feedbackReadCard;`)(state, el, api, (text, fn) => fn(), () => {});
+  const press = async (label, nth = 0) => {
+    buttons(card()).filter((b) => b.kids[0] === label)[nth].attrs.onclick();
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  const left = () => state.feedbackList.messages.map((x) => x.message).join("");
+
+  await press("Delete…", 1);
+  assert.equal(sent.length, 0, "the first press only asks");
+  await press("Keep it");
+  assert.equal(buttons(card()).filter((b) => b.kids[0] === "Delete…").length, 3, "kept, and nothing asked");
+  await press("Delete…", 1);
+  await press("Delete for good");
+  assert.deepEqual(sent, [["DELETE", "/api/admin/feedback/2026-12-02 12:00:00,2"]]);
+  assert.equal(left(), "ca");
+
+  answer = Object.assign(new Error("The server had a problem."), { status: 500 });
+  await press("Delete…");
+  await press("Delete for good");
+  assert.equal(left(), "ca", "a failure keeps it");
+  assert.equal(state.feedbackList.error, "The server had a problem.");
+  answer = Object.assign(new Error("That message has already been deleted."), { status: 404 });
+  await press("Delete for good");
+  assert.equal(left(), "a", "already gone: off the list, with no error");
+  assert.equal(state.feedbackList.error, "");
 });

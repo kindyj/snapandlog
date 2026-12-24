@@ -177,6 +177,7 @@ export function openDb(path, journalMode = "WAL") {
 
     -- Added 2026-12-02 (issue #101): what a signed-in person wrote to the people who run the app.
     -- Plain text, read back only by an admin (GET /api/admin/feedback) and in the person's own export.
+    -- Deleted 90 days after it was sent, or sooner by an admin (server/feedback-routes.js).
     CREATE TABLE IF NOT EXISTS feedback (
       id         INTEGER PRIMARY KEY,
       user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -184,6 +185,8 @@ export function openDb(path, journalMode = "WAL") {
       message    TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS feedback_user_created ON feedback (user_id, created_at);
+    -- For the admin's pages, newest first, and for finding the messages past their 90 days.
+    CREATE INDEX IF NOT EXISTS feedback_created ON feedback (created_at, id);
 
     -- One row per photo sent to the AI, so a per-person daily cap can bound spend.
     CREATE TABLE IF NOT EXISTS ai_calls (

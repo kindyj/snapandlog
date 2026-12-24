@@ -31,7 +31,7 @@ import { makePhotoClearer } from "./photo-clear.js";
 import { makePhotoMover } from "./photo-move.js";
 import { makePhotoCleaner } from "./photos.js";
 import { registerPlanWeight } from "./plan-weight-routes.js";
-import { validProteinGoal } from "./plan.js";
+import { paceAboveAdvised, validProteinGoal } from "./plan.js";
 import {
   registerAppleSignedIn, registerAppleSignedOut, registerGoogleAppSignedIn, registerGoogleAppSignedOut, registerGoogleUnlink, registerGoogleWebsite,
 } from "./provider-routes.js";
@@ -634,6 +634,7 @@ export function createApp({
     height_in: u.height_in ?? null,
     activity: u.activity ?? null,
     pace_pct: u.pace_pct ?? null,
+    pace_faster_than_advised: paceAboveAdvised(u.pace_pct ?? null), // above 1% a week: the screens say so (docs/plan-and-weight.md)
     goal_weight_lb: u.goal_weight_lb ?? null,
     protein_goal_g: validProteinGoal(u.protein_goal_g), // the person own number only (null if not valid); the default is worked out
     goal_day: u.goal_day ?? null,

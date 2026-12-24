@@ -51,7 +51,7 @@ public struct RoadLead: Equatable, Sendable {
         offersGoalWeight = road.state == .noGoal
     }
 
-    /// `averageSentence(s)`: "Your 7-day average is 229.5 lb, 14.2 lb above today's goal of 215.3 lb."
+    /// `averageSentence(s)`: "Your 7-day average is 247.8 lb, 15.2 lb above today's goal of 232.6 lb."
     /// Today's goal is the goal line's weight today.
     public static func averageSentence(_ summary: WeightSummary) -> String {
         let average = JS.string(summary.avgLb)
@@ -69,7 +69,7 @@ public struct RoadLead: Equatable, Sendable {
 
 /// The bar from the start weight to the goal weight (`roadBar` in public/app.js): filled to the 7-day
 /// average, a tick at each 10 lb mark and size between the two, the next milestone's weight over its
-/// tick, and "Start 248 lb" and "Goal 198 lb" under its two ends.
+/// tick, and "Start 268 lb" and "Goal 214 lb" under its two ends.
 public struct RoadBar: Equatable, Sendable {
     /// How far along the bar is filled, from 0 to 1.
     public let filled: Double
@@ -214,9 +214,9 @@ public struct RoadCard: Equatable, Sendable {
     public struct RowWords: Equatable, Sendable {
         /// "Next ", in the brand colour before the thing, on the row that is the short-term goal.
         public let next: String?
-        /// The thing: "Start", "Now", "220 lb", "Pants size 43", "Shirt size L", a date's name, "Goal weight".
+        /// The thing: "Start", "Now", "240 lb", "Pants size 44", "Shirt size L", a date's name, "Goal weight".
         public let thing: String
-        /// Its weight at the line's end, "227.8 lb"; nil for a 10 lb mark, whose weight is the thing, and
+        /// Its weight at the line's end, "247.5 lb"; nil for a 10 lb mark, whose weight is the thing, and
         /// for a date with no weight.
         public let weight: String?
         /// Under them, its day: "Reached Thu, Oct 1"; nil when there is nothing to say.

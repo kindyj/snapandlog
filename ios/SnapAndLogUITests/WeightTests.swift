@@ -389,12 +389,12 @@ final class WeightTests: ScreenshotTestCase {
         let shown = big.waitForExistence(timeout: 10)
         snap("weight-road", after: 1)
         XCTAssertTrue(shown, "no lead card")
-        XCTAssertEqual(big.label, "31.5 lb to go")
+        XCTAssertEqual(big.label, "33.8 lb to go")
         XCTAssertEqual(
             app.descendants(matching: .any)["road-bar"].label,
-            "From 248 lb at the start to your goal of 198 lb. Your 7-day average is 229.5 lb, and the next milestone is 227.8 lb."
+            "From 268 lb at the start to your goal of 214 lb. Your 7-day average is 247.8 lb, and the next milestone is 247.5 lb."
         )
-        XCTAssertTrue(app.staticTexts["Your 7-day average is 229.5 lb, 14.2 lb above today's goal of 215.3 lb."].exists)
+        XCTAssertTrue(app.staticTexts["Your 7-day average is 247.8 lb, 15.2 lb above today's goal of 232.6 lb."].exists)
         XCTAssertFalse(app.descendants(matching: .any)["road-set-goal-weight"].exists, "a goal weight is offered to one who has one")
 
         XCTAssertTrue(app.staticTexts["What comes next"].exists)
@@ -403,15 +403,15 @@ final class WeightTests: ScreenshotTestCase {
         XCTAssertFalse(app.staticTexts["Start"].exists, "the rows passed are shown before their fold is opened")
         XCTAssertTrue(app.staticTexts["Now"].exists)
         XCTAssertTrue(app.staticTexts["Today, your 7-day average"].exists)
-        XCTAssertTrue(app.staticTexts["Next Pants size 43"].exists, "the next row does not say Next")
-        XCTAssertTrue(app.staticTexts["227.8 lb"].exists)
-        XCTAssertTrue(app.staticTexts["220 lb"].exists)
-        // The goal line passed 220 lb on 2026-11-24, before the answer was printed: "Was due".
-        let due = try Self.ahead("2026-11-24", today: today)
-        XCTAssertTrue(app.staticTexts[due].exists, "the 220 lb row does not say \"\(due)\"")
+        XCTAssertTrue(app.staticTexts["Next Pants size 44"].exists, "the next row does not say Next")
+        XCTAssertTrue(app.staticTexts["247.5 lb"].exists)
+        XCTAssertTrue(app.staticTexts["240 lb"].exists)
+        // The goal line passed 240 lb on 2026-11-18, before the answer was printed: "Was due".
+        let due = try Self.ahead("2026-11-18", today: today)
+        XCTAssertTrue(app.staticTexts[due].exists, "the 240 lb row does not say \"\(due)\"")
         XCTAssertTrue(app.staticTexts["Weigh-in with Sam"].exists)
         XCTAssertTrue(app.staticTexts["Goal weight"].exists)
-        XCTAssertTrue(app.staticTexts["198 lb"].exists)
+        XCTAssertTrue(app.staticTexts["214 lb"].exists)
         let goalDay = try Self.ahead("2027-02-06", today: today)
         XCTAssertTrue(app.staticTexts[goalDay].exists, "the goal weight's row does not say \"\(goalDay)\"")
         XCTAssertFalse(app.staticTexts["Shirt size L"].exists, "more than four rows ahead are shown")
@@ -424,7 +424,7 @@ final class WeightTests: ScreenshotTestCase {
         XCTAssertEqual(showAll.label, "Show fewer")
         reach(showAll, app)
         snap("weight-road-all")
-        for text in ["212.5 lb", "Christmas", "210.4 lb", "210 lb", "Pants size 39", "200 lb", "Birthday"] {
+        for text in ["230.8 lb", "230 lb", "Christmas", "227.4 lb", "Pants size 40", "220 lb", "Birthday"] {
             XCTAssertTrue(app.staticTexts[text].exists, text)
         }
         // A date says its day, or "Today", and that it comes every year; it is never "due".
@@ -439,13 +439,13 @@ final class WeightTests: ScreenshotTestCase {
         XCTAssertTrue(app.staticTexts["Start"].waitForExistence(timeout: 5), "the fold did not open")
         reach(app.staticTexts["Start"], app)
         snap("weight-road-passed")
-        for text in ["248 lb", "240 lb", "Old trip", "Pants size 45", "238.4 lb", "230 lb"] {
+        for text in ["268 lb", "260 lb", "Old trip", "Pants size 46", "258.8 lb", "250 lb"] {
             XCTAssertTrue(app.staticTexts[text].exists, text)
         }
         let started = try "Started " + Self.roadWord("2026-09-01", today: today)
         XCTAssertTrue(app.staticTexts[started].exists, "the start does not say \"\(started)\"")
         let reached = try "Reached " + Self.roadWord("2026-10-01", today: today)
-        XCTAssertTrue(app.staticTexts[reached].exists, "the 240 lb row does not say \"\(reached)\"")
+        XCTAssertTrue(app.staticTexts[reached].exists, "the 260 lb row does not say \"\(reached)\"")
 
         XCTAssertEqual(sent(server), ["GET /api/me 200", "GET /api/days/\(today) 200", "GET /api/weights?today=\(today) 200"])
     }

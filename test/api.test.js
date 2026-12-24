@@ -923,7 +923,8 @@ test("shirt sizes are equal steps in weight up from XXS, dated by the goal line"
 });
 
 // 300 lb falling 1% a week is 300 * (1 - 0.01/7)^70 = 271.4 lb after 10 weeks, so asking for
-// 271.5 lb in 70 days should come back as a pace just under 1%, and asking sooner is too fast.
+// 271.5 lb in 70 days should come back as a pace just under 1%, and asking sooner is accepted
+// with a pace above 1%, which is flagged as faster than usually advised, not refused.
 test("a pace can be picked as a goal weight and the date to reach it by", async () => {
   const ann = client();
   await ann("POST", "/api/register", { name: "Ann", password: "longenough", familyCode: "pancakes", ...BOXES });
@@ -942,11 +943,13 @@ test("a pace can be picked as a goal weight and the date to reach it by", async 
   assert.equal((await ann("PUT", "/api/plan", byDate({ goal_weight_lb: 300 }))).status, 400, "nothing to lose");
 
   res = await ann("PUT", "/api/plan", byDate({ goal_weight_lb: 271.5, goal_day: "2026-10-01" }));
-  assert.equal(res.status, 400, "faster than 1% a week");
-  assert.match(res.body.error, /soonest date is 2026-11-10/);
+  assert.equal(res.status, 200, "faster than 1% a week is no longer refused");
+  assert.ok(res.body.user.pace_pct > 1, `pace ${res.body.user.pace_pct}`);
+  assert.equal(res.body.user.pace_faster_than_advised, true);
   res = await ann("PUT", "/api/plan", byDate({ goal_weight_lb: 271.5, goal_day: "2026-11-10" }));
-  assert.equal(res.status, 200, "the soonest date it offers is accepted");
+  assert.equal(res.status, 200);
   assert.ok(Math.abs(res.body.user.pace_pct - 1) < 0.01, `pace ${res.body.user.pace_pct}`);
+  assert.equal(res.body.user.pace_faster_than_advised, false, "just under 1% is not flagged");
 
   // 182 days to lose 20 of 300 lb.
   res = await ann("PUT", "/api/plan", byDate());

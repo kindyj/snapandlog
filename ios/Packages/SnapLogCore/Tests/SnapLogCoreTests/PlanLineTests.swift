@@ -3,8 +3,9 @@ import SnapLogCore
 import Testing
 
 // Today's line about a calculated goal, on the server's answers in PlanLineAnswers.swift. The website has no
-// unit tests for it: each line expected was printed by Node running `planLine` cut out of public/app.js at
-// commit 52700b2 on the same answer.
+// unit tests for it: each line expected was printed by Node running `planLine` cut out of public/app.js on
+// the same answer: `lines` at commit 52700b2, `paceLines` at commit ecf47d6, with the account's
+// `pace_faster_than_advised` as the server's `paceAboveAdvised` gives it for that pace.
 
 private func day(_ text: String) throws -> DayAnswer {
     try JSONDecoder().decode(DayAnswer.self, from: Data(text.utf8))
@@ -33,6 +34,25 @@ private let lines: [(answer: String, pace: Double, line: String)] = [
 @Test func eachStateOfACalculatedGoalIsSaidAsThePageSaysIt() throws {
     for row in lines {
         #expect(line(try day(row.answer), pace: row.pace) == row.line)
+    }
+}
+
+/// The warning beside a pace above 1% a week. The pace is the account's, set beside an answer's plan.
+private let paceLines: [(answer: String, pace: Double?, line: String)] = [
+    (ServerAnswers.planOnPace, 1, "You burn about 2,291 a day at 178.2 lb; 446 under that loses 1% a week."),
+    (ServerAnswers.planOnPace, 1.000000001, "You burn about 2,291 a day at 178.2 lb; 446 under that loses 1% a week."),
+    (ServerAnswers.planOnPace, 1.01, "You burn about 2,291 a day at 178.2 lb; 446 under that loses 1.01% a week. That is faster than usually advised."),
+    (ServerAnswers.planOver, 2.0127, "You burn about 2,296 a day at 178.9 lb; 447 under that loses 2.01% a week. That is faster than usually advised. You are 1.2 lb over your goal weight for today, so 224 more is cut to catch up."),
+    (ServerAnswers.planUnder, 1.5, "You burn about 2,281 a day at 176.8 lb; 442 under that loses 1.5% a week. That is faster than usually advised. You are 0.9 lb under your goal weight for today, so 221 is added back."),
+    (ServerAnswers.planFloored, 3.456, "You burn about 1,398 a day at 128.4 lb; 321 under that loses 3.46% a week. That is faster than usually advised. The goal is held at the 1,200 minimum."),
+    (ServerAnswers.planReached, 2, "You burn about 2,090 a day at 149.6 lb. You are at your goal weight, so the goal is to hold it."),
+    (ServerAnswers.planHold, 2, "You burn about 2,283 a day at 177 lb. The goal is to hold your weight."),
+    (ServerAnswers.planOnPace, nil, "You burn about 2,291 a day at 178.2 lb; 446 under that loses 0% a week."),
+]
+
+@Test func aPaceAboveOnePercentAWeekIsSaidWithTheWarningAsThePageSaysIt() throws {
+    for row in paceLines {
+        #expect(line(try day(row.answer), pace: row.pace) == row.line, "\(row.pace ?? -1)")
     }
 }
 

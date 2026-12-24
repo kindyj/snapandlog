@@ -21,6 +21,7 @@ public enum PlanLine {
         if plan.reachedGoal { return "\(burn). You are at your goal weight, so the goal is to hold it." }
         if plan.deficit == 0 { return "\(burn). The goal is to hold your weight." }
         var pace = "\(burn); \(number(plan.deficit)) under that loses \(JS.string(Numbers.round2(pacePct ?? 0)))% a week."
+        if GoalForm.isFasterThanAdvised(pacePct) { pace += " \(GoalForm.paceFasterThanAdvised)" }
         // Off the goal-weight line: calories are given back when under it, and cut when over it.
         if plan.adjustment != 0 {
             let off = JS.string(abs(Numbers.round1((plan.goalWeightLb ?? 0) - plan.weightLb)))

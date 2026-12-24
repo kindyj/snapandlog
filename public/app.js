@@ -335,7 +335,7 @@ function beginAccount(user) {
  * when the start-up code has not run (the tests) or is over.
  */
 let startCheck = Promise.resolve();
-let accountEpoch = 0; // moves when the page forgets an account it held, and when one signs in or up
+let accountEpoch = 0; // moves when the page forgets an account it held, when one signs in or up, and on a password reset
 let adminModule = null; // the admin screen's module (adminModuleCard), once an admin has opened Settings
 
 /** A request whose answer came after the page forgot the account it was sent for, or another signed in: nothing to show. */
@@ -1224,6 +1224,9 @@ function viewMailLink() {
       const { name } = await api("POST", "/api/password/reset", { token: m.token, password: password.value }, { anyAccount: true });
       // The server has ended every session of the account, and this browser's.
       forgetAccountData();
+      // The generation moves even when no account was on the page: the start-up's `/api/me` may
+      // still be out, sent with the session this browser held, and its answer is not to be kept.
+      accountEpoch += 1;
       Object.assign(state, {
         mailLink: null, authMode: "login", authName: name,
         goodbye: "Your password is changed, and the account is signed out on every phone and browser. Sign in with your new password.",

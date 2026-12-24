@@ -1,6 +1,6 @@
 # Snap and Log privacy policy
 
-Effective date: December 23, 2026
+Effective date: December 24, 2026
 
 ## Who runs Snap and Log
 
@@ -64,7 +64,7 @@ Why: to show you your day, your progress and your plan, and so you can log a mea
 
 ### What the app does not keep
 
-- **Your internet address.** Cloudflare passes it to the app with each request. The app uses it, in memory only, to slow down password guessing and to limit what one network can do: how many accounts it makes, emails it asks for and barcodes it looks up, and how many sign-ins it has under way at once. A restart of the app forgets it. In the same way, the app holds in memory for up to a day the email addresses it has sent email to, to limit how many emails go to each.
+- **Your internet address.** Cloudflare passes it to the app with each request. The app uses it, in memory only, to slow down password guessing and to limit what one network can do: how many accounts it makes, emails it asks for and barcodes it looks up, how many sign-ins it has under way at once, and how many times it has a password checked or set in 15 minutes. A restart of the app forgets it. In the same way, the app holds in memory for up to a day the email addresses it has sent email to, to limit how many emails go to each.
 - **Your location.** The app does not ask for it. A photo's file can record where it was taken; the iPhone app sends a new copy made from the photo's picture alone, which records nothing else.
 - **The photos sent to the AI:** the larger copy of a meal photo (1568 pixels on its long side), and the photos of a nutrition label and of the front of a package. The app holds them in memory only while it asks the AI, and does not store them. Only the label's numbers are kept, once you have checked them.
 - **An email address**, unless you give one, or sign in with Apple, which gives the app the address Apple gives it. Signing in with Google does not give the app your Google email address to keep.

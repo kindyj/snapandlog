@@ -64,6 +64,8 @@ before(async () => {
   const claude = new Anthropic({ apiKey: "test-key", maxRetries: 0, fetch: stubFetch });
   const app = createApp({
     db, familyCode: "pancakes", dailyAiLimit: 50, signupsPerDay: 1000, signupsPerVisitor: 1000,
+    // Every request here comes from one address, so the limit on its password hashes (tested in auth.test.js) is lifted.
+    limits: { hashVisitorPer15Min: 1e6 },
     analyze: makeAnalyzer({ client: claude }),
     compareAnalyzers: [{ model: HAIKU, analyze: makeAnalyzer({ model: HAIKU, client: claude }) }],
     lookupFood: makeFoodLookup({ client: claude }),

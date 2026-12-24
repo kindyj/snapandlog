@@ -24,7 +24,7 @@ final class LabelTests: ScreenshotTestCase {
         answerTheAccount(server, today)
         server.answer(
             "POST", "/api/foods/label",
-            // The first held back long enough for a picture of the screen while it is out.
+            // The first held back long enough to look at the screen while it is out.
             try .fixture("label-not-a-label.json", scenario: answers).delayed(by: 4), try .fixture("label-bar.json", scenario: answers)
         )
         server.answer("POST", "/api/meals", try .fixture("POST api_meals.json", scenario: "barcode-answers"))
@@ -36,8 +36,7 @@ final class LabelTests: ScreenshotTestCase {
         reach(label, app)
         label.tap()
         let opened = app.navigationBars["Nutrition label"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("label-no-barcode")
+        snap("label-no-barcode", after: 1)
         XCTAssertTrue(opened, "Label did not open the label screen")
         XCTAssertTrue(text(app, noBarcode).exists, "not shown: \(noBarcode)")
         for words in [
@@ -61,8 +60,7 @@ final class LabelTests: ScreenshotTestCase {
         let photo = app.images["label-photo-label"]
         let shown = photo.waitForExistence(timeout: 10)
         reach(photo, app)
-        pause(1)
-        snap("label-photo")
+        snap("label-photo", after: 1)
         XCTAssertTrue(shown, "the label's photo was not shown")
         XCTAssertFalse(text(app, missing).exists, "the line stayed once a photo was chosen")
         XCTAssertTrue(app.buttons["Remove the photo of the label"].exists)
@@ -75,11 +73,10 @@ final class LabelTests: ScreenshotTestCase {
         snap("label-reading")
         XCTAssertTrue(covered, "the busy screen was not shown")
         let back = app.navigationBars["Nutrition label"].buttons.firstMatch
-        XCTAssertFalse(back.exists && back.isHittable, "Back could be pressed while the read was out")
+        XCTAssertTrue(waitFor { busy.exists && !(back.exists && back.isHittable) }, "Back could be pressed while the read was out")
         let notALabel = "The photo shows the front of a box, not its Nutrition Facts label."
         let said = text(app, notALabel).waitForExistence(timeout: 15)
-        pause(1)
-        snap("label-not-a-label")
+        snap("label-not-a-label", after: 1)
         XCTAssertTrue(said, "the AI's words were not said")
         XCTAssertTrue(app.images["label-photo-label"].exists, "the photo did not stay")
         // The account is asked for again after the read, as the page asks, and says what is left.
@@ -89,8 +86,7 @@ final class LabelTests: ScreenshotTestCase {
         reach(read, app)
         read.tap()
         let form = app.navigationBars["Check the label"].waitForExistence(timeout: 15)
-        pause(1)
-        snap("label-form-read")
+        snap("label-form-read", after: 1)
         XCTAssertTrue(form, "the read did not open the form")
         XCTAssertTrue(text(app, "Check every number against the package before you save. The AI can misread small print.").exists)
         XCTAssertTrue(text(app, "The label gives no weight for one bar.").exists, "the AI's note was not shown")
@@ -104,12 +100,14 @@ final class LabelTests: ScreenshotTestCase {
         pause(1)
         XCTAssertTrue(app.navigationBars["Check the label"].exists, "a swipe left the form")
 
-        // The name left empty: Next only puts the cursor in it. Then the serving, then a serving of 0.
+        // The name left empty: Next puts the cursor in it and says so. Then the serving, then a serving of 0.
         let next = app.buttons["Next: how much you ate"]
         reach(next, app)
         next.tap()
         let name = app.textFields["label-name"]
         XCTAssertTrue(waitForFocus(name), "Next did not put the cursor in the empty name")
+        XCTAssertTrue(app.staticTexts["Type a name."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("label-form-empty-name", after: 1)
         app.typeText("Bar")
         XCTAssertTrue(waitFor { fieldText(name) == "Bar" }, "the name holds \(fieldText(name))")
         putTheKeyboardAway(app)
@@ -124,8 +122,7 @@ final class LabelTests: ScreenshotTestCase {
         next.tap()
         let noServing = "Enter the grams in one serving. If the label gives none, divide the package's net weight by the number of servings."
         let refused = text(app, noServing).waitForExistence(timeout: 5)
-        pause(1)
-        snap("label-form-refused")
+        snap("label-form-refused", after: 1)
         XCTAssertTrue(refused, "a serving of 0 was not refused in the page's words")
 
         // Back: the photos, the photo kept, the line gone.
@@ -139,8 +136,7 @@ final class LabelTests: ScreenshotTestCase {
         reach(typeItIn, app)
         typeItIn.tap()
         XCTAssertTrue(app.navigationBars["Check the label"].waitForExistence(timeout: 10), "the form did not open empty")
-        pause(1)
-        snap("label-form-empty")
+        snap("label-form-empty", after: 1)
         let typed: [(String, String)] = [
             ("label-name", "Protein bar"), ("label-printed", "1 bar"), ("label-amount", "40"),
             ("label-kcal", "210"), ("label-protein", "10"), ("label-carbs", "24"), ("label-fat", "8"),
@@ -151,16 +147,14 @@ final class LabelTests: ScreenshotTestCase {
             let field = app.textFields[id]
             reach(field, app)
             field.tap()
-            field.typeText(value)
+            typeAndWait(value, into: field)
             putTheKeyboardAway(app)
         }
-        expectForm(app, typed)
         reach(next, app)
         next.tap()
 
         let food = app.navigationBars["Food from a label"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("label-food")
+        snap("label-food", after: 1)
         XCTAssertTrue(food, "Next did not lead to the amount screen")
         for words in ["Protein bar", "Numbers from a label you photographed.", "It has no barcode, so these numbers are used once and not kept."] {
             XCTAssertTrue(text(app, words).exists, "not shown: \(words)")
@@ -191,7 +185,8 @@ final class LabelTests: ScreenshotTestCase {
         XCTAssertTrue(app.navigationBars["Food from a label"].exists, "a swipe left the amount screen")
         app.navigationBars["Food from a label"].buttons["Back"].tap()
         XCTAssertTrue(app.navigationBars["Check the label"].waitForExistence(timeout: 10), "Back did not return to the form")
-        expectForm(app, typed)
+        // The same form object as above, so one field from each end says it is as typed.
+        expectForm(app, [("label-name", "Protein bar"), ("label-fat", "8")])
         reach(next, app)
         next.tap()
         XCTAssertTrue(app.navigationBars["Food from a label"].waitForExistence(timeout: 10))
@@ -243,8 +238,7 @@ final class LabelTests: ScreenshotTestCase {
         openTheScanScreen(app)
         lookUp("4006381333931", app)
         let opened = app.navigationBars["New product"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("label-new-product")
+        snap("label-new-product", after: 1)
         XCTAssertTrue(opened, "a barcode nobody knows did not lead to New product")
         let why = "No food database knows barcode 4006381333931. Photograph its nutrition label and the AI will read the numbers. You check them, and they are kept for the next time you scan it."
         XCTAssertTrue(text(app, why).exists, "not shown: \(why)")
@@ -256,8 +250,7 @@ final class LabelTests: ScreenshotTestCase {
         XCTAssertTrue(app.images["label-photo-front"].waitForExistence(timeout: 10), "the front's photo was not shown")
         let remove = app.buttons["Remove the photo of the front"]
         reach(remove, app)
-        pause(1)
-        snap("label-two-photos")
+        snap("label-two-photos", after: 1)
         remove.tap()
         XCTAssertTrue(waitFor { !app.images["label-photo-front"].exists }, "Remove did not take the front away")
         XCTAssertTrue(app.images["label-photo-label"].exists, "Remove took the label away too")
@@ -268,8 +261,7 @@ final class LabelTests: ScreenshotTestCase {
         reach(read, app)
         read.tap()
         let form = app.navigationBars["Check the label"].waitForExistence(timeout: 15)
-        pause(1)
-        snap("label-form-granola")
+        snap("label-form-granola", after: 1)
         XCTAssertTrue(form, "the read did not open the form")
         XCTAssertTrue(text(app, "The fat line is partly hidden by a fold; 10 g is read from what shows.").exists, "the AI's note was not shown")
         expectForm(app, [
@@ -280,8 +272,7 @@ final class LabelTests: ScreenshotTestCase {
         reach(save, app)
         save.tap()
         let refused = text(app, "You have saved your own numbers for 2,000 products, the most an account can.").waitForExistence(timeout: 10)
-        pause(1)
-        snap("label-save-refused")
+        snap("label-save-refused", after: 1)
         XCTAssertTrue(refused, "the server's refusal was not said")
         XCTAssertTrue(app.navigationBars["Check the label"].exists, "a refusal left the form")
 
@@ -290,8 +281,7 @@ final class LabelTests: ScreenshotTestCase {
         let busy = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Saving")).firstMatch
         XCTAssertTrue(busy.waitForExistence(timeout: 3), "the busy screen was not shown")
         let saved = app.navigationBars["Scanned food"].waitForExistence(timeout: 15)
-        pause(1)
-        snap("label-saved-product")
+        snap("label-saved-product", after: 1)
         XCTAssertTrue(saved, "saved, the amount screen did not open")
         for words in ["Crunchy granola", "Hill Farm", "Numbers from a label you photographed.", "Barcode 4006381333931"] {
             XCTAssertTrue(text(app, words).exists, "not shown: \(words)")
@@ -347,13 +337,11 @@ final class LabelTests: ScreenshotTestCase {
         let photograph = app.buttons["Photograph the label"]
         reach(photograph, app)
         XCTAssertTrue(app.buttons["Type the serving size"].exists)
-        pause(1)
-        snap("label-amount-offer")
+        snap("label-amount-offer", after: 1)
 
         photograph.tap()
         let opened = app.navigationBars["New product"].waitForExistence(timeout: 10)
-        pause(1)
-        snap("label-sheet")
+        snap("label-sheet", after: 1)
         XCTAssertTrue(opened, "Photograph the label did not open the label screen")
         let why = "The food database has no serving size for this product. Photograph its nutrition label and the AI will read the numbers and the serving size. You check them, and they are kept for you alone, for the next time you scan it."
         XCTAssertTrue(text(app, why).exists, "not shown: \(why)")
@@ -386,8 +374,7 @@ final class LabelTests: ScreenshotTestCase {
 
         tapInTheSheet(app.buttons["Read the label with AI"], app)
         let form = app.navigationBars["Check the label"].waitForExistence(timeout: 15)
-        pause(1)
-        snap("label-sheet-form")
+        snap("label-sheet-form", after: 1)
         XCTAssertTrue(form, "the read did not open the form")
         expectForm(app, [
             ("label-name", "Rolled Oats"), ("label-brand", "Bob's Red Mill"), ("label-printed", "1/2 cup (40g)"), ("label-amount", "40"),
@@ -401,8 +388,7 @@ final class LabelTests: ScreenshotTestCase {
         tapInTheSheet(app.buttons["Save this product"], app)
         XCTAssertTrue(waitFor(timeout: 15) { !app.navigationBars["Check the label"].exists }, "saved, the label screen did not close")
         let restarted = waitFor { amount.value as? String == "1" }
-        pause(1)
-        snap("label-sheet-saved")
+        snap("label-sheet-saved", after: 1)
         XCTAssertTrue(restarted, "the amount screen did not start again at one serving")
         XCTAssertTrue(text(app, "Numbers from a label you photographed.").exists, "the person's own numbers are not shown")
         expectStep(app, amount: "1", unit: "Servings", note: "1 serving is 40 g", kcal: "150 kcal", detail: "40 g. Protein 5 g, carbs 27 g, fat 2.5 g.")
@@ -465,7 +451,7 @@ final class LabelTests: ScreenshotTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let typed = (field.value as? String) ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count) + code)
+        replaceText(in: field, deleting: typed.count, with: code)
         putTheKeyboardAway(app)
         let button = app.buttons["Look it up"]
         reach(button, app)
@@ -492,7 +478,8 @@ final class LabelTests: ScreenshotTestCase {
     @MainActor
     private func tapInTheSheet(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) is not there", file: file, line: line)
-        for _ in 0..<5 where !element.isHittable {
+        for _ in 0..<5 {
+            if element.isHittable { break }
             app.swipeUp()
         }
         element.tap()

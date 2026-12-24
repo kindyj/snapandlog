@@ -1,0 +1,9 @@
+{
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/zip",
+    "Content-Disposition": "attachment; filename=\"snapandlog-photos-2026-12-22.zip\"",
+    "Cache-Control": "no-store"
+  },
+  "bodyFile": "photos.zip"
+}

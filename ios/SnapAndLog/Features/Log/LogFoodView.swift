@@ -47,6 +47,8 @@ struct LogFoodView: View {
     @State private var weight = ""
     @State private var unit = FoodWeight.savedUnit(UserDefaults.standard.string(forKey: FoodWeight.unitKey))
     @State private var error: String?
+    /// Why a photo could not be had, at the accessibility text sizes only (`picked`): said under the photo.
+    @State private var photoFailure: Held<PhotoLine>?
     /// What the overlay says while a request is out; nil when none is.
     @State private var busy: String?
     @FocusState private var focus: Field?
@@ -54,6 +56,11 @@ struct LogFoodView: View {
 
     nonisolated enum Field: Hashable {
         case words, weight
+    }
+
+    /// The one place `photoFailure` is said.
+    nonisolated enum PhotoLine: Hashable {
+        case photo
     }
 
     /// `slot` is the part of the day pressed on the way in ("+ Add" on a part), or nil for the one the
@@ -97,6 +104,7 @@ struct LogFoodView: View {
                 AINotice(offer: offer)
             case .estimate:
                 photoSection
+                HeldLine(photoFailure, at: .photo)
                 wordsCard
             }
             Text("Or without the AI")
@@ -115,8 +123,15 @@ struct LogFoodView: View {
                 }
                 VStack(spacing: 12) { barcodeRoute; labelRoute; againRoute; numbersRoute }
             }
+            if barInPage {
+                composeBar
+            }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { composeBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !barInPage {
+                composeBar
+            }
+        }
         .navigationTitle("Log a food")
         .navigationBarTitleDisplayMode(.inline)
         // While the estimate is out, nothing leaves the screen: not Back, not a swipe.
@@ -202,91 +217,14 @@ struct LogFoodView: View {
             LabelledField(label: "Take a photo, describe the meal in words, or both") {
                 TextField(
                     "Take a photo, describe the meal in words, or both", text: $words,
-                    prompt: Text("What it is, how much, how it was cooked, what you left on the plate…"), axis: .vertical
+                    prompt: Theme.placeholder("What it is, how much, how it was cooked, what you left on the plate…"), axis: .vertical
                 )
                 .lineLimit(2...6)
                 .accessibilityLabel("Take a photo, describe the meal in words, or both")
                 .accessibilityIdentifier("log-words")
                 .focused($focus, equals: .words)
             }
-            weightField
-        }
-    }
-
-    /// `weightField`: the weight as typed, its unit, and the line saying what will be sent or why not.
-    /// Changing the unit keeps the number as typed: the person is correcting the unit, not the amount.
-    private var weightField: some View {
-        // Side by side the menu's "oz (ounces)" is squeezed to a few letters a line at the accessibility
-        // text sizes and runs out of the box, so there the field and the menu stack, as the amount row does
-        // (ProductAmountView). `fixedSize` lets the box take the height its content needs.
-        let row = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 8))
-        return VStack(alignment: .leading, spacing: 6) {
-            LabelledField(label: "Weight of the food, without the plate (optional)") {
-                row {
-                    TextField("Weight of the food, without the plate (optional)", text: $weight, prompt: Text("e.g. 350"))
-                        .keyboardType(.decimalPad)
-                        .accessibilityLabel("Weight of the food, without the plate (optional)")
-                        .accessibilityIdentifier("log-weight")
-                        .focused($focus, equals: .weight)
-                    unitMenu
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            if let line = FoodWeight.fieldLine(weight, unit: unit) {
-                if line.isError {
-                    ErrorLine(line.text)
-                } else {
-                    Text(line.text)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.muted)
-                }
-            }
-        }
-    }
-
-    /// How a unit is written: "oz (ounces)".
-    private func unitText(_ id: String) -> String {
-        FoodWeight.units.first { $0.id == id }.map { "\($0.id) (\($0.name))" } ?? id
-    }
-
-    /// The unit's menu. At the accessibility text sizes a menu `Picker` draws "oz (ounces)" on two lines but
-    /// reports the height of one, so its second line is cut off by the box. There the menu is a `Menu` whose
-    /// label may take as many lines as it needs; its choices are the same picker. A `Menu` does not say what
-    /// is chosen to VoiceOver as the `Picker` does, so it says it as its value.
-    private var unitMenu: some View {
-        unitControl
-            .tint(Theme.ink)
-            .accessibilityIdentifier("log-unit")
-            .onChange(of: unit) { _, chosen in
-                UserDefaults.standard.set(chosen, forKey: FoodWeight.unitKey)
-            }
-    }
-
-    @ViewBuilder private var unitControl: some View {
-        let choices = Picker("Unit of weight", selection: $unit) {
-            ForEach(FoodWeight.units, id: \.id) { unit in
-                Text(unitText(unit.id)).tag(unit.id)
-            }
-        }
-        if typeSize.isAccessibilitySize {
-            Menu {
-                choices
-            } label: {
-                HStack(spacing: 8) {
-                    Text(unitText(unit))
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.footnote)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .accessibilityLabel("Unit of weight")
-            .accessibilityValue(unitText(unit))
-        } else {
-            choices.pickerStyle(.menu)
+            FoodWeightField(weight: $weight, unit: $unit, field: Field.weight, focus: $focus, id: "log")
         }
     }
 
@@ -319,8 +257,17 @@ struct LogFoodView: View {
 
     // MARK: The foot of the screen
 
+    /// At the accessibility text sizes the bar is not pinned at the foot but comes at the end of the page,
+    /// after the ways in, where the page's sticky `.composebar` comes when its page is scrolled to the end.
+    /// Pinned at AccessibilityXXXL, it took about two fifths of the screen, leaving the page a short window.
+    /// A photo's failure is then not said in the bar, which is out of sight from the photo (`picked`).
+    private var barInPage: Bool {
+        typeSize.isAccessibilitySize
+    }
+
     /// `.composebar`: a refusal, "Estimate with AI" and what is left, at the foot of the screen on the
-    /// page's own colour. With the AI locked only a refusal is shown there, if any.
+    /// page's own colour, or at the end of the page (`barInPage`), where the page's column gives it its
+    /// margins. With the AI locked only a refusal is shown there, if any.
     @ViewBuilder private var composeBar: some View {
         if aiOffered || error != nil {
             VStack(spacing: 8) {
@@ -336,7 +283,7 @@ struct LogFoodView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, barInPage ? 0 : 16)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .background(Theme.background, ignoresSafeAreaEdges: .bottom)
@@ -347,14 +294,23 @@ struct LogFoodView: View {
 
     // MARK: Actions
 
+    /// The photo, or why there is none, seen at once at every text size: in the bar while it is pinned at the
+    /// foot; else under the photo, where the page scrolls to it (`HeldLine`). Either takes the place of what
+    /// was said before.
     private func picked(_ outcome: Result<ShrunkPhoto, PhotoProblem>) {
+        photoFailure = nil
         switch outcome {
         case .success(let shrunk):
             photo = shrunk
             preview = UIImage(data: shrunk.forAI.data)
             error = nil
         case .failure(let problem):
-            error = problem.message
+            if barInPage {
+                error = nil
+                photoFailure = Held(.photo, problem.message)
+            } else {
+                error = problem.message
+            }
         }
     }
 
@@ -368,6 +324,7 @@ struct LogFoodView: View {
     private func estimate() {
         guard busy == nil else { return }
         error = nil
+        photoFailure = nil
         guard LogFood.canEstimate(hasPhoto: photo != nil, words: words) else {
             focus = .words
             return
@@ -386,12 +343,17 @@ struct LogFoodView: View {
         let request = EstimateRequest(image: photo?.forAI.dataURL, note: words, weightG: grams)
         let thumb = photo?.thumbnail.dataURL
         let (day, slot, note) = (day, slot, words)
+        // For "Ask the AI again" in the editor.
+        let (image, typed, chosen) = (photo?.forAI.data, weight, unit)
         busy = "Estimating your meal…"
         Task {
             do {
                 let answer = try await withTimeInTheBackground("Estimate a meal") { try await model.api.estimate(request) }
                 busy = nil
-                openEditor(MealDraft(estimate: answer, day: day, slot: slot, thumb: thumb, note: note, weightG: grams))
+                openEditor(MealDraft(
+                    estimate: answer, day: day, slot: slot, thumb: thumb, note: note, weightG: grams,
+                    image: image, weight: typed, unit: chosen
+                ))
             } catch {
                 busy = nil
                 self.error = APIError.message(for: error)

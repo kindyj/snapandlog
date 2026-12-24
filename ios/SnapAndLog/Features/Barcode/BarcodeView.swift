@@ -37,8 +37,15 @@ import SwiftUI
 /// the form as it was, as the page's steps do; on those two steps a swipe leaves nothing, since it would
 /// leave for the Log screen instead. "Label" on the Log screen opens this screen on the label screen for a
 /// food with no barcode, with no camera (`Start.label`).
+///
+/// From "Use up what's left" (`onFood`), the food goes back to that screen instead, wherever the amount screen
+/// would have been shown, and Back is that screen; the label screen then says "No label? Name the food
+/// instead".
 struct BarcodeView: View {
     let day: String
+    /// From "Use up what's left": takes the food, scanned, kept or from its label, in place of the amount
+    /// screen.
+    let onFood: ((Product) -> Void)?
     /// Called once a scanned food is added to the day.
     let onAdded: () -> Void
 
@@ -88,7 +95,7 @@ struct BarcodeView: View {
     @State private var session = 0
     /// The session whose camera is looking, which the loop watches; nil while none is.
     @State private var looking: Int?
-    /// The app went to the background with the camera on (`s.paused`).
+    /// The app went to the background, or "Before you go on" came up, with the camera on (`s.paused`).
     @State private var paused = false
     /// The line under the camera (`scanNote`).
     @State private var note = BarcodeScan.starting
@@ -105,8 +112,9 @@ struct BarcodeView: View {
     @FocusState private var focus: Field?
 
     /// `slot` is the Log screen's part of the day, or nil for the one the clock says (`entrySlot`).
-    init(day: String, slot: String?, start: Start = .scan, onAdded: @escaping () -> Void) {
+    init(day: String, slot: String?, start: Start = .scan, onFood: ((Product) -> Void)? = nil, onAdded: @escaping () -> Void) {
         self.day = day
+        self.onFood = onFood
         self.onAdded = onAdded
         _slot = State(initialValue: slot ?? Slots.slotForTime(Date()))
         _stage = State(initialValue: start == .scan ? .scan : .label(LabelScreen(.noBarcode)))
@@ -134,7 +142,10 @@ struct BarcodeView: View {
                         labelDone(done, screen)
                     }
                 } else {
-                    LabelPhotosView(screen: screen, draft: $label, busy: $busy) { dismiss() }
+                    LabelPhotosView(
+                        screen: screen, draft: $label, busy: $busy,
+                        noLabel: onFood == nil ? LabelScreen.noLabel : LabelScreen.noLabelNameIt
+                    ) { dismiss() }
                 }
             case .labelFood(let food):
                 ProductAmountView(
@@ -184,11 +195,19 @@ struct BarcodeView: View {
             case .background where camera != .off:
                 stopCamera()
                 paused = true
-            case .active where paused:
-                paused = false
-                if stage == .scan, busy == nil { startCamera() }
+            case .active:
+                resume()
             default:
                 break
+            }
+        }
+        // Behind "Before you go on" the camera is off, as the page's is.
+        .onChange(of: model.needsConsent) { _, asks in
+            if !asks {
+                resume()
+            } else if camera != .off {
+                stopCamera()
+                paused = true
             }
         }
     }
@@ -206,9 +225,18 @@ struct BarcodeView: View {
     /// server's words as its error when the databases were not asked.
     private func show(_ outcome: BarcodeOutcome) {
         switch outcome {
-        case .product(let product): stage = .product(product)
+        case .product(let product): showProduct(product)
         case .question(let product, let offer): stage = .question(product, offer: offer)
         case .notKnown(let notKnown): openLabel(LabelScreen(.notKnown(notKnown)))
+        }
+    }
+
+    /// `showProduct`: the amount screen on it, or "Use up what's left" with it.
+    private func showProduct(_ product: Product) {
+        if let onFood {
+            onFood(product)
+        } else {
+            stage = .product(product)
         }
     }
 
@@ -259,9 +287,11 @@ struct BarcodeView: View {
 
     /// The form's button done: with a barcode, the amount screen on the numbers as the server kept them,
     /// starting at one serving (`showProduct`), and the label's photos and form gone; with none, the amount
-    /// screen on the food, the form kept for "Check the numbers again".
+    /// screen on the food, the form kept for "Check the numbers again". "Use up what's left" takes either.
     private func labelDone(_ done: Product, _ screen: LabelScreen) {
-        if screen.barcode == nil {
+        if let onFood {
+            onFood(done)
+        } else if screen.barcode == nil {
             stage = .labelFood(done)
         } else {
             label = LabelDraft()
@@ -299,7 +329,7 @@ struct BarcodeView: View {
         }
         Card {
             LabelledField(label: "Or type the number under the barcode") {
-                TextField("Or type the number under the barcode", text: typedField, prompt: Text("e.g. 051500255162"))
+                TextField("Or type the number under the barcode", text: typedField, prompt: Theme.placeholder("e.g. 051500255162"))
                     .keyboardType(.numberPad)
                     .autocorrectionDisabled()
                     .accessibilityLabel("Or type the number under the barcode")
@@ -449,6 +479,13 @@ struct BarcodeView: View {
         feed.codes = []
     }
 
+    /// The camera on again, if it was stopped with the screen left as it is and nothing keeps it off now.
+    private func resume() {
+        guard paused, scenePhase != .background, !model.needsConsent else { return }
+        paused = false
+        if stage == .scan, busy == nil { startCamera() }
+    }
+
     /// "Use the camera again" (`retry`).
     private func tryTheCameraAgain() {
         error = nil
@@ -537,7 +574,7 @@ struct BarcodeView: View {
                     try await model.api.keepBarcode(product.barcode ?? "", offer: offer)
                 }
                 busy = nil
-                stage = .product(kept)
+                showProduct(kept)
             } catch {
                 busy = nil
                 self.error = APIError.message(for: error)

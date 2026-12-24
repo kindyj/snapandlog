@@ -7,25 +7,38 @@
 // server/plan.js, which reads neither the clock nor the database. Nothing at module level here keeps
 // state: the module is evaluated once, and every app a process builds shares it.
 import { z } from "zod";
-import { BirthDate, Day, HttpError, LooseDay, cleanDateName, many, nameShows, parse } from "./app-helpers.js";
+import { Day, HttpError, LooseDay, YearlyDay, cleanDateName, many, nameShows, parse } from "./app-helpers.js";
 import { userById } from "./auth.js";
 import {
-  ADULT_AGE, MAX_PACE_PCT, PROTEIN_GOAL_MAX, PROTEIN_GOAL_MIN, SHIRT_SIZES, ageOn, dayAfter, dayNumber, fewestDaysToReach, paceToReach,
+  ADULT_AGE, MAX_CHOSEN_PACE_PCT, PROTEIN_GOAL_MAX, PROTEIN_GOAL_MIN, SHIRT_SIZES, adultOn, dayNumber, paceToReach,
   roadToGoal, shirtProjection, waistProjection, weightOn, weightReport,
 } from "./plan.js";
 
 // The calculated calorie plan. Pace is the percent of body weight to lose each week. With a
 // goal_day, the pace sent is ignored and worked out from the goal weight and that day.
+const BIRTH_YEAR = "Give the year you were born, from 1900 to 2100.";
 const Plan = z.object({
   sex: z.enum(["male", "female"]),
-  birth_date: BirthDate,
+  birth_year: z.number({ error: BIRTH_YEAR }).int(BIRTH_YEAR).min(1900, BIRTH_YEAR).max(2100, BIRTH_YEAR),
   height_in: z.number().min(36).max(96),
   activity: z.number().min(1.2).max(1.9),
-  pace_pct: z.number().min(0).max(MAX_PACE_PCT).default(0),
+  pace_pct: z.number().min(0).max(MAX_CHOSEN_PACE_PCT).default(0),
   goal_weight_lb: z.number().min(20).max(1500).nullable().default(null),
   goal_day: Day.nullable().default(null),
   start_day: Day,
 });
+
+/**
+ * A plan's body as sent. A TestFlight build, or a page left open, from before 2026-12-22 sends the whole
+ * `birth_date`: its year is read here and the date goes no further. It is answered with `birth_year`
+ * alone, so its form shows no birth date and asks for one again. To be taken out once no such build is
+ * in use (TestFlight ends a build after 90 days).
+ */
+function withBirthYear(body) {
+  const { birth_date, ...plan } = body ?? {};
+  if (plan.birth_year === undefined && YearlyDay.safeParse(birth_date).success) plan.birth_year = Number(birth_date.slice(0, 4));
+  return plan;
+}
 
 /** Adds the routes to `app`. `ctx` is createApp's, described where it is built in server/app.js. */
 export function registerPlanWeight(app, { allWeights, db, limits, markSaved, publicUser, refuseWhenFull, saveUser, transaction }) {
@@ -48,17 +61,16 @@ export function registerPlanWeight(app, { allWeights, db, limits, markSaved, pub
   });
 
   app.put("/api/plan", (req, res) => {
-    const plan = parse(Plan, req.body);
-    const age = ageOn(plan.birth_date, plan.start_day);
-    if (!(age >= ADULT_AGE && age < 120)) {
+    const plan = parse(Plan, withBirthYear(req.body));
+    if (!adultOn(plan.birth_year, plan.start_day)) {
       throw new HttpError(400, `The calculated goal is for adults (${ADULT_AGE} and over). Use a fixed goal instead.`);
     }
     if (plan.goal_day) plan.pace_pct = paceForGoalDay(plan, allWeights(req.user.id));
     saveUser(db.prepare(
-      `UPDATE users SET sex = ?, birth_date = ?, height_in = ?, activity = ?, pace_pct = ?,
+      `UPDATE users SET sex = ?, birth_year = ?, height_in = ?, activity = ?, pace_pct = ?,
                         goal_weight_lb = ?, goal_day = ?, plan_start_day = ? WHERE id = ?`,
     ).run(
-      plan.sex, plan.birth_date, plan.height_in, plan.activity, plan.pace_pct,
+      plan.sex, plan.birth_year, plan.height_in, plan.activity, plan.pace_pct,
       plan.goal_weight_lb, plan.goal_day, plan.start_day, req.user.id,
     ));
     const { start_day, ...saved } = plan;
@@ -85,15 +97,7 @@ export function registerPlanWeight(app, { allWeights, db, limits, markSaved, pub
     if (plan.goal_weight_lb >= startLb) {
       throw new HttpError(400, `Your goal weight must be below the ${Math.round(startLb * 10) / 10} lb the plan starts at.`);
     }
-    const pace = paceToReach(startLb, plan.goal_weight_lb, days);
-    if (pace > MAX_PACE_PCT + 1e-9) {
-      const soonest = dayAfter(plan.start_day, fewestDaysToReach(startLb, plan.goal_weight_lb));
-      throw new HttpError(
-        400,
-        `That date needs ${pace.toFixed(2)}% a week, and the fastest safe pace is ${MAX_PACE_PCT}%. The soonest date is ${soonest}.`,
-      );
-    }
-    return Math.min(pace, MAX_PACE_PCT);
+    return paceToReach(startLb, plan.goal_weight_lb, days);
   }
 
   app.get("/api/weights", (req, res) => {
@@ -137,10 +141,10 @@ export function registerPlanWeight(app, { allWeights, db, limits, markSaved, pub
   const SpecialDate = z
     .object({ name: z.string({ error: "Give the date a name." }), day: z.string(), yearly: z.boolean().default(false) })
     .strict();
-  /** The date a body names, checked and cleaned: a yearly one may be from 1900, as a birth date may. */
+  /** The date a body names, checked and cleaned: a yearly one may be from 1900. */
   function specialDateFrom(body) {
     const { name: typed, day, yearly } = parse(SpecialDate, body);
-    parse(yearly ? BirthDate : Day, day);
+    parse(yearly ? YearlyDay : Day, day);
     const name = cleanDateName(typed);
     if (!nameShows(name)) throw new HttpError(400, "Give the date a name.");
     if (name.length > limits.specialDateChars) {

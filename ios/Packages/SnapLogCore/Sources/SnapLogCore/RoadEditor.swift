@@ -44,6 +44,13 @@ public struct SpecialDateForm: Equatable, Sendable {
     public var yearly: Bool
     /// The server's refusal of the last save, said in the form (`df.error`).
     public var error: String?
+    /// The form without its refusal: what a sentence for an empty field watches, so that dropping the
+    /// refusal is not taken for typing.
+    public var typed: Self {
+        var form = self
+        form.error = nil
+        return form
+    }
 
     /// "Add a date": `{ id: null, name: "", day: "", yearly: false, error: "" }`.
     public init() {
@@ -122,6 +129,14 @@ public struct SpecialDateForm: Equatable, Sendable {
         case refused(String)
         /// Sent as this body.
         case send(SpecialDateBody)
+    }
+
+    /// What is said when `check` answers `.missing(field)`.
+    public static func words(missing field: Field) -> String {
+        switch field {
+        case .name: MissingField.name
+        case .day: MissingField.dateDay
+        }
     }
 
     /// What Safari checks of the page's form before `save` runs, field by field in the form's order: the
@@ -429,6 +444,13 @@ public struct SizeForm: Equatable, Sendable {
     public var weight: String
     /// The server's refusal of the last save, said in the form (`form.error`).
     public var error: String?
+    /// The form without its refusal: what a sentence for an empty field watches, so that dropping the
+    /// refusal is not taken for typing.
+    public var typed: Self {
+        var form = self
+        form.error = nil
+        return form
+    }
 
     /// `open()`: the pair given, or for a new one no size and the 7-day average as the weight
     /// (`String(p ? p.weight_lb : state.weightSummary?.avg_lb ?? "")`).
@@ -470,6 +492,15 @@ public struct SizeForm: Equatable, Sendable {
         /// Not sent, for this reason, said in the form; the cursor goes to the field, if it takes one.
         case refused(String, Field)
         case send(SizeBody)
+    }
+
+    /// What is said when `check` answers `.missing(field)`: of the sizes only the waist can be missing,
+    /// the shirt's choice being refused in Safari's words.
+    public static func words(missing field: Field) -> String {
+        switch field {
+        case .size: MissingField.waist
+        case .weight: MissingField.weightThen
+        }
     }
 
     /// What Safari checks of the page's form before `save` runs, field by field: the size, then the

@@ -10,6 +10,11 @@
 import crypto from "node:crypto";
 import { z } from "zod";
 
+// How long a browser may keep a meal photo, in seconds: the photo route sends it as `max-age`, and
+// the marker of a browser that has been signed in (`server/auth.js`) lasts this long beyond the
+// session, so the two cannot drift apart.
+export const PHOTO_CACHE_SECONDS = 31536000;
+
 // A day is the phone's local date, YYYY-MM-DD. Until 2026-12-01 (issue #79) any eight digits
 // were taken, so a database can hold a row on a day such as 9999-99-99; DELETE of a weigh-in
 // still takes that shape (LooseDay), so such a row can be removed. The server never knows
@@ -52,16 +57,34 @@ export function emailAddress(value) {
   if (v.length > 254 || v.indexOf("@") > 64 || !EMAIL.test(v)) return null;
   return v.toLowerCase();
 }
-// A birth date is the one day that can fall before 2000; the plan refuses an age of 120 or more.
-const BirthDate = calendarDay(1900);
+// A special date that repeats every year may be a birthday with its real year: the one day that can fall
+// before 2000.
+const YearlyDay = calendarDay(1900);
 // Sign-up has refused longer names and passwords from the start, so no account has one.
 const NAME_MAX = 30;
 const PASSWORD_MAX = 200;
+// The one count of a password's length. The longest password is PASSWORD_MAX characters, counted in
+// Unicode code points by zod's own `max`: a character outside the basic plane, such as U+1F600, is one
+// code point and two UTF-16 units, and an emoji made of several code points counts each one. Sign-up
+// and the reset by email get it through `Credentials`; sign-in and every route that confirms with a
+// password ask `passwordTooLong`, which is this same schema, never `.length` (UTF-16 units), which
+// refused a password that sign-up had accepted (kindyj/snapandlog#44). The hash takes the password's
+// bytes whatever their number (`crypto.scrypt`), so the count limits what is accepted, not what can
+// be hashed.
+const PasswordMax = z.string().max(PASSWORD_MAX);
+const passwordTooLong = (password) => !PasswordMax.safeParse(password).success;
+/**
+ * A field of a request's body that has to be text, such as a password: the string as sent, or "" for
+ * anything else. A password is at least 8 characters, sign-up takes no empty name and an empty invite
+ * code closes sign-up, so where one of those is checked, a value that is not text is answered and
+ * counted as a wrong one.
+ */
+const textSent = (value) => (typeof value === "string" ? value : "");
 // Only a string here: accountName cleans it, refuses one that shows nothing, and holds it to NAME_MAX.
 const Name = z.string();
 const Credentials = z.object({
   name: Name,
-  password: z.string().min(8).max(PASSWORD_MAX),
+  password: PasswordMax.min(8),
 });
 
 // The bytes each accepted photo type starts with, by the type its data URL names. A photo is
@@ -217,6 +240,6 @@ function strictContext(values) {
 }
 
 export {
-  BirthDate, Credentials, DISK_FULL, Day, HttpError, ImageDataUrl, LooseDay, MAX_IMAGE_BASE64, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES,
-  appVersion, bytesMatchType, many, parse, strictContext, versionBefore,
+  Credentials, DISK_FULL, Day, HttpError, ImageDataUrl, LooseDay, MAX_IMAGE_BASE64, NAME_MAX, Name, PASSWORD_MAX, WRITE_FAILED, WRITE_FAILED_CODES, YearlyDay,
+  appVersion, bytesMatchType, many, parse, passwordTooLong, strictContext, textSent, versionBefore,
 };

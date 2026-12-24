@@ -7,8 +7,8 @@ export function openDb(path, journalMode = "WAL") {
   if (!/^(WAL|DELETE|TRUNCATE)$/.test(journalMode)) throw new Error(`Unknown journal mode: ${journalMode}`);
   const db = new DatabaseSync(path);
   db.exec(`
+    PRAGMA busy_timeout = 5000; -- first: setting the journal mode waits for a lock too
     PRAGMA journal_mode = ${journalMode};
-    PRAGMA busy_timeout = 5000;
     PRAGMA foreign_keys = ON;
     -- Added 2026-12-01 (issue #32 finding 12): what is deleted is overwritten with zeros, so a
     -- deleted account's meals, photos and weigh-ins are not left readable in the file's free space.
@@ -142,7 +142,7 @@ export function openDb(path, journalMode = "WAL") {
     -- Added 2026-12-06 (issue #109): the person's own special dates on the Weight screen's road to
     -- the goal (a holiday, a vacation's first day, a birthday): a name they typed and one day, shown
     -- to nobody else. yearly is 1 for a date that repeats every year; the screen then shows its next
-    -- day, and day may be from 1900, as a birth date may. AUTOINCREMENT, so a page holding an old id
+    -- day, and day may then be from 1900. AUTOINCREMENT, so a page holding an old id
     -- can never name a newer date.
     CREATE TABLE IF NOT EXISTS special_dates (
       id      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -218,6 +218,18 @@ export function openDb(path, journalMode = "WAL") {
       created_at   TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE UNIQUE INDEX IF NOT EXISTS products_barcode_user ON products (barcode, COALESCE(user_id, 0));
+
+    -- Added 2026-12-23: who reported the numbers of a label another person saved, once for each
+    -- person and label. A report goes with the reporter's account, with the label's row (so with
+    -- its saver's account), and when an admin removes the label.
+    CREATE TABLE IF NOT EXISTS label_reports (
+      id         INTEGER PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      UNIQUE (user_id, product_id)
+    );
+    CREATE INDEX IF NOT EXISTS label_reports_product ON label_reports (product_id);
 
     -- Added 2026-12-02 (issue #120): the Open Food Facts products the app has cached, one per
     -- barcode, in a table of their own, apart from people's own entries in products. Open Food
@@ -422,7 +434,7 @@ export function openDb(path, journalMode = "WAL") {
   // a plan up; plan_start_day is what marks the plan as on.
   addColumns(db, "users", [
     ["sex", "TEXT"],
-    ["birth_date", "TEXT"],
+    ["birth_year", "INTEGER"], // a birth date until 2026-12-22 (keepBirthYears)
     ["height_in", "REAL"],
     ["activity", "REAL"],
     ["pace_pct", "REAL"],
@@ -474,6 +486,12 @@ export function openDb(path, journalMode = "WAL") {
   // UTC in the database's own format, from the server's clock; NULL until it does. A seat lapses
   // after 30 days with none, and only an account that has saved one in 30 days joins the line.
   addColumns(db, "users", [["last_saved_at", "TEXT"]]);
+  // Added 2026-12-23 (kindyj/snapandlog#93): Apple's refresh token for an Apple account, kept only to
+  // revoke it when the account is deleted; it waits with a sign-up not finished yet. A credential: it
+  // is never exported or logged, and it works only with the key in the app's settings
+  // (makeAppleTokens in apple.js). NULL for Google, and for an Apple sign-in that brought no code.
+  addColumns(db, "identities", [["refresh_token", "TEXT"]]);
+  addColumns(db, "pending_signups", [["refresh_token", "TEXT"]]);
   // Added 2026-12-06 (issue #65): 1 on a call that is one of the free uses of an account without a
   // seat, once the program has started, and so draws on the monthly budget; NULL on every other.
   addColumns(db, "ai_calls", [["free", "INTEGER"]]);
@@ -489,9 +507,14 @@ export function openDb(path, journalMode = "WAL") {
   // believed (not whole numbers from 0, or more than the call could cost at its most), so its
   // tokens stay NULL and a free one keeps its hold; NULL on every other call.
   addColumns(db, "ai_calls", [["usage_unreadable", "INTEGER"]]);
+  // Added 2026-12-23: when an admin removed a person's label from what others are shown (UTC, the app's
+  // clock); NULL on every other row. The row stays its person's own, and a later save of theirs over it
+  // leaves this as it is, so the label is not shown to others again.
+  addColumns(db, "products", [["unshared_at", "TEXT"]]);
   // After every column is added: the spend history is copied from them, and the rebuilt users
   // table has them all.
   let rebuilt;
+  let writtenOver;
   try {
     makeAiSpend(db);
     // Added 2026-12-06 (issue #65): ai_spend.free, copied from the call's ai_calls.free with its
@@ -527,13 +550,14 @@ export function openDb(path, journalMode = "WAL") {
     makeSignupDays(db);
     tagPhotos(db);
     keepOffApart(db);
+    writtenOver = keepBirthYears(db);
   } catch (err) {
     db.close();
     throw err;
   }
   // Once, after the rebuild: write the file over, so space freed before secure_delete was on
   // (an old photo replaced or deleted) is not left readable. Never stops the server.
-  if (rebuilt) vacuum(db);
+  if (rebuilt && !writtenOver) vacuum(db);
   return db;
 }
 
@@ -667,6 +691,30 @@ function keepOffApart(db, log = console.log) {
   if (marked) log(`Recorded that ${marked} corrections saved before began as a food database's product, the one their barcode has (issue #120).`);
 }
 
+/**
+ * Added 2026-12-22: the app keeps the year a person was born and never the date. A database that still
+ * has users.birth_date (one made before, a backup of one put back, or one the code before this ran on
+ * after a rollback, which adds the column again) is changed over in three steps, and the column goes
+ * last, so that a start stopped between any two leaves it there and the next start carries on:
+ * 1. In one transaction, each date's year is put in birth_year and the date is taken out. A date there
+ *    was given after any birth_year beside it, so its year wins; a row with no date keeps its year.
+ * 2. The file is written over (VACUUM): secure_delete zeroes the space a changed row frees, but a page
+ *    SQLite has split can keep an old copy of a row in its unused part (seen with 3,000 accounts).
+ *    When it fails, the empty column stays, and the next start tries again.
+ * 3. The column is dropped.
+ * With no such column nothing is done. Returns true when the file was written over.
+ */
+export function keepBirthYears(db, log = console.log) {
+  if (!db.prepare("PRAGMA table_info(users)").all().some((c) => c.name === "birth_date")) return false;
+  const { changes } = db
+    .prepare("UPDATE users SET birth_year = CAST(substr(birth_date, 1, 4) AS INTEGER), birth_date = NULL WHERE birth_date IS NOT NULL")
+    .run();
+  if (changes) log(`Kept only the year of ${changes} birth dates.`);
+  if (!vacuum(db, log)) return false;
+  db.exec("ALTER TABLE users DROP COLUMN birth_date");
+  return true;
+}
+
 /** The tag a photo is known by in its address: the first 16 characters of its SHA-256, in base64url. */
 export const photoTag = (bytes) => crypto.createHash("sha256").update(bytes).digest("base64url").slice(0, 16);
 
@@ -723,15 +771,17 @@ export function tagPhotos(db, batchRows = 100, log = console.log) {
 /**
  * Writes the whole file over (VACUUM), so no deleted data is left in its free space. It keeps
  * the journal mode and the id counter. A failure is logged and the server starts anyway: the
- * file is as good as it was, only not scrubbed.
+ * file is as good as it was, only not scrubbed. Returns whether it was written over.
  */
 export function vacuum(db, log = console.log) {
   try {
     const started = Date.now();
     db.exec("VACUUM");
     log(`Wrote the database file over (VACUUM) in ${Date.now() - started} ms, so nothing deleted before is left in it.`);
+    return true;
   } catch (err) {
-    log(`VACUUM failed, so space freed before 2026-12-01 may still hold deleted data: ${err.message}`);
+    log(`VACUUM failed, so the file's unused space may still hold deleted data: ${err.message}`);
+    return false;
   }
 }
 

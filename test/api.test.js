@@ -11,7 +11,7 @@ import { AnalyzeError, fakeAnalyzer, fakeAnalyzerFor, fakeFoodLookup, fakeLabelR
 import { HEALTH_CONSENT, createApp, frontEndFromDiskOn } from "../server/app.js";
 import { openDb, photoTag, setAdmins } from "../server/db.js";
 import { Sink } from "../server/export.js";
-import { weightOn, weightReport } from "../server/plan.js";
+import { ageOn, dayNumber, planForDay, weightOn, weightReport } from "../server/plan.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -35,8 +35,9 @@ before(async () => {
   const app = createApp({
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode, readLabel: fakeLabelReader, guessServing: fakeServingGuesser,
     familyCode: "pancakes", dailyAiLimit: 2, signupsPerDay: 1000, signupsPerVisitor: 1000,
-    // Every test here is one visitor, so the limits on outside lookups (tested in outside-lookups.test.js) are lifted.
-    limits: { outsidePerMinute: 1e6, outsidePerDay: 1e6, outsideVisitorPerMinute: 1e6,outsideAllPerMinute: 1e6 },
+    // Every test here is one visitor, so the limits on outside lookups (tested in outside-lookups.test.js) and on
+    // password hashes (tested in auth.test.js) are lifted.
+    limits: { outsidePerMinute: 1e6, outsidePerDay: 1e6, outsideVisitorPerMinute: 1e6, outsideAllPerMinute: 1e6, hashVisitorPer15Min: 1e6 },
     backupWarning: () => backupWarning,
     // The models an admin's meal is also estimated on. The second one always fails.
     compareAnalyzers: [
@@ -70,7 +71,7 @@ function client(root) {
       headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { cookie } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const set = res.headers.get("set-cookie");
+    const set = res.headers.getSetCookie().find((c) => /^(__Host-)?sid=/.test(c)); // the marker has its own line; only the session cookie's is followed (#241)
     if (set) cookie = set.split(";")[0];
     const isJson = res.headers.get("content-type")?.includes("json");
     return { status: res.status, body: isJson ? await res.json() : await res.arrayBuffer() };
@@ -464,11 +465,11 @@ test("a photo, a description, or both become an estimate; the daily cap stops a 
   assert.equal((await hal("POST", "/api/analyze", { image: PHOTO })).status, 429);
   assert.equal((await rae("POST", "/api/analyze", { image: PHOTO })).status, 200, "the cap is per person");
 
-  // The fake AI reports 2000 input and 500 output tokens on Opus 5.5: $0.018 a call.
+  // The fake AI reports 2000 input and 500 output tokens on Sonnet 5.6: $0.009 a call.
   const halUse = (await hal("GET", "/api/usage")).body;
   assert.equal(halUse.estimates, 2, "refused and rejected requests are not counted");
-  assert.ok(Math.abs(halUse.cost_usd - 0.036) < 1e-9);
-  assert.equal(halUse.recent[0].model, "claude-opus-5-5");
+  assert.ok(Math.abs(halUse.cost_usd - 0.018) < 1e-9);
+  assert.equal(halUse.recent[0].model, "claude-sonnet-5-6");
   assert.equal((await rae("GET", "/api/usage")).body.estimates, 1, "usage is per person");
 });
 
@@ -662,13 +663,13 @@ test("weights are one per day, newest first, per person", async () => {
 // that are not kept here.
 const sam = client();
 const samPlan = (over = {}) => ({
-  sex: "male", birth_date: "1979-04-15", height_in: 66, activity: 1.55, pace_pct: 1,
+  sex: "male", birth_year: 1979, height_in: 66, activity: 1.55, pace_pct: 1,
   goal_weight_lb: null, start_day: "2026-09-27", ...over,
 });
 
 test("a plan works the calorie goal out from weight, and falls back until a weight is logged", async () => {
   await sam("POST", "/api/register", { name: "Sam", password: "longenough", familyCode: "pancakes", ...BOXES });
-  assert.equal((await sam("PUT", "/api/plan", samPlan({ birth_date: "2015-01-01" }))).status, 400, "adults only");
+  assert.equal((await sam("PUT", "/api/plan", samPlan({ birth_year: 2015 }))).status, 400, "adults only");
   assert.equal((await sam("PUT", "/api/plan", samPlan({ pace_pct: 3 }))).status, 400);
 
   const saved = await sam("PUT", "/api/plan", samPlan());
@@ -729,13 +730,96 @@ test("the calculated goal uses the female formula and never drops below the floo
   const pat = client();
   await pat("POST", "/api/register", { name: "Pat", password: "longenough", familyCode: "pancakes", ...BOXES });
   await pat("PUT", "/api/weights/2026-09-27", { weight_lb: 130 });
-  await pat("PUT", "/api/plan", samPlan({ sex: "female", birth_date: "1986-09-27", height_in: 62, activity: 1.2 }));
+  await pat("PUT", "/api/plan", samPlan({ sex: "female", birth_year: 1986, height_in: 62, activity: 1.2 }));
   const day = (await pat("GET", "/api/days/2026-09-27")).body;
   // Resting burn 10*58.97 + 6.25*157.48 - 5*40 - 161 = 1213, times 1.2 = 1455; less 650 is 805.
   assert.ok(Math.abs(day.plan.tdee - 1455) < 3, `tdee ${day.plan.tdee}`);
   assert.equal(day.plan.deficit, 650);
   assert.equal(day.calorie_goal, 1200);
   assert.equal(day.plan.floored, true);
+});
+
+// ---------- the birth year ----------
+
+const BIRTH_YEAR = "birth_year: Give the year you were born, from 1900 to 2100.";
+const NOT_ADULT = "The calculated goal is for adults (18 and over). Use a fixed goal instead.";
+/** Signs a new person up; `stored` is their users row. */
+async function born(name) {
+  const call = client();
+  const { id } = (await call("POST", "/api/register", { name, password: "longenough", familyCode: "pancakes", ...BOXES })).body.user;
+  return { call, stored: () => db.prepare("SELECT * FROM users WHERE id = ?").get(id) };
+}
+
+test("a plan keeps the year of birth, from 1900, and refuses only an age the year rules out", async () => {
+  const { call, stored } = await born("Yara");
+  for (const birth_year of [undefined, null, "1990", 1990.5, 1899, 2101, 90]) {
+    const r = await call("PUT", "/api/plan", samPlan({ birth_year }));
+    assert.deepEqual([r.status, r.body.error], [400, BIRTH_YEAR], String(birth_year));
+  }
+  // The plan starts in 2026: born in 2008 turns 18 that year, 1906 turns 120.
+  for (const [birth_year, status] of [[2009, 400], [2008, 200], [1906, 200], [1905, 400], [1900, 400]]) {
+    const r = await call("PUT", "/api/plan", samPlan({ birth_year }));
+    assert.equal(r.status, status, String(birth_year));
+    if (status === 400) assert.equal(r.body.error, NOT_ADULT);
+  }
+  assert.equal((await call("PUT", "/api/plan", samPlan({ birth_year: 1900, start_day: "2020-12-31" }))).status, 200, "the first year taken");
+  const saved = (await call("PUT", "/api/plan", samPlan({ birth_year: 1990 }))).body.user;
+  assert.equal(saved.birth_year, 1990);
+  assert.equal((await call("GET", "/api/me")).body.user.birth_year, 1990);
+  assert.equal(stored().birth_year, 1990);
+  assert.equal((await call("GET", "/api/export")).body.account.birth_year, 1990, "in the export");
+});
+
+test("a whole birth date from an older app or page keeps its year alone, in the database and in every answer", async () => {
+  const { call, stored } = await born("Olda");
+  const { birth_year, ...older } = samPlan();
+  const saved = await call("PUT", "/api/plan", { ...older, birth_date: "1979-04-15" });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.user.birth_year, 1979);
+  assert.ok(!("birth_date" in saved.body.user));
+  assert.equal(stored().birth_year, 1979);
+  const everything = JSON.stringify([
+    saved.body, (await call("GET", "/api/me")).body, stored(), (await call("GET", "/api/export")).body,
+  ]);
+  assert.ok(!everything.includes("04-15"), "the month and day are nowhere");
+  // No column of any table holds it.
+  for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) {
+    assert.ok(!JSON.stringify(db.prepare(`SELECT * FROM "${name}"`).all()).includes("1979-04-15"), name);
+  }
+  // A date that is none is refused, and a year beside a date is the one kept.
+  const none = await call("PUT", "/api/plan", { ...older, birth_date: "1950-02-29" });
+  assert.deepEqual([none.status, none.body.error], [400, BIRTH_YEAR]);
+  assert.equal((await call("PUT", "/api/plan", { ...older, birth_date: "1979-04-15", birth_year: 1981 })).body.user.birth_year, 1981);
+});
+
+test("the age from a year is at most half a year out, which moves a day's goal by at most one step", () => {
+  const person = { sex: "male", birth_year: 1980, height_in: 70, activity: 1.9, pace_pct: 0, goal_weight_lb: null, plan_start_day: "2026-01-01" };
+  // What the exact date gave before: the days since it, over 365.25. The furthest is 1 January of a leap
+  // year, 183 days from 2 July.
+  const exact = (birth, day) => (dayNumber(day) - dayNumber(birth)) / 365.25;
+  let furthest = 0;
+  for (const birth of ["1980-01-01", "1980-04-15", "1980-07-02", "1980-12-31"]) {
+    for (const day of ["2026-01-01", "2026-07-02", "2026-12-31", "2028-02-29"]) {
+      furthest = Math.max(furthest, Math.abs(exact(birth, day) - ageOn(1980, day)));
+    }
+  }
+  assert.ok(furthest > 0.5 && furthest < 0.502, `${furthest} years`);
+  // 5 kcal a year at rest, times the highest activity, 1.9: under 5 kcal a day.
+  assert.ok(furthest * 5 * 1.9 < 4.8, `${furthest * 9.5} kcal`);
+  // The goal is rounded to 100. At a weight whose burn falls just either side of a rounding edge, the
+  // two ages give goals one step apart, and never more.
+  const burn = (lb, age) => (10 * lb * 0.453592 + 6.25 * 70 * 2.54 - 5 * age + 5) * 1.9;
+  const goal = (n) => Math.round(n / 100) * 100;
+  const day = "2026-07-02";
+  const steps = new Set();
+  for (let lb = 150; lb < 200; lb += 0.1) {
+    const now = planForDay(person, [{ day, weight_lb: lb }], day).calorie_goal;
+    assert.equal(now, goal(burn(lb, ageOn(1980, day))));
+    for (const birth of ["1980-01-01", "1980-12-31"]) steps.add(Math.abs(now - goal(burn(lb, exact(birth, day)))));
+  }
+  assert.deepEqual([...steps].sort((a, b) => a - b), [0, 100]);
+  // The age goes up steadily, a day at a time, over the turn of a year too.
+  assert.ok(Math.abs(ageOn(1980, "2027-01-01") - ageOn(1980, "2026-12-31") - 1 / 365.25) < 1e-9);
 });
 
 // The sheet's "Goal Miss Adjustment" (issue #15). Drew starts at 240 lb, so the goal line is
@@ -840,7 +924,8 @@ test("shirt sizes are equal steps in weight up from XXS, dated by the goal line"
 });
 
 // 300 lb falling 1% a week is 300 * (1 - 0.01/7)^70 = 271.4 lb after 10 weeks, so asking for
-// 271.5 lb in 70 days should come back as a pace just under 1%, and asking sooner is too fast.
+// 271.5 lb in 70 days should come back as a pace just under 1%, and asking sooner is accepted
+// with a pace above 1%, which is flagged as faster than usually advised, not refused.
 test("a pace can be picked as a goal weight and the date to reach it by", async () => {
   const ann = client();
   await ann("POST", "/api/register", { name: "Ann", password: "longenough", familyCode: "pancakes", ...BOXES });
@@ -859,11 +944,13 @@ test("a pace can be picked as a goal weight and the date to reach it by", async 
   assert.equal((await ann("PUT", "/api/plan", byDate({ goal_weight_lb: 300 }))).status, 400, "nothing to lose");
 
   res = await ann("PUT", "/api/plan", byDate({ goal_weight_lb: 271.5, goal_day: "2026-10-01" }));
-  assert.equal(res.status, 400, "faster than 1% a week");
-  assert.match(res.body.error, /soonest date is 2026-11-10/);
+  assert.equal(res.status, 200, "faster than 1% a week is no longer refused");
+  assert.ok(res.body.user.pace_pct > 1, `pace ${res.body.user.pace_pct}`);
+  assert.equal(res.body.user.pace_faster_than_advised, true);
   res = await ann("PUT", "/api/plan", byDate({ goal_weight_lb: 271.5, goal_day: "2026-11-10" }));
-  assert.equal(res.status, 200, "the soonest date it offers is accepted");
+  assert.equal(res.status, 200);
   assert.ok(Math.abs(res.body.user.pace_pct - 1) < 0.01, `pace ${res.body.user.pace_pct}`);
+  assert.equal(res.body.user.pace_faster_than_advised, false, "just under 1% is not flagged");
 
   // 182 days to lose 20 of 300 lb.
   res = await ann("PUT", "/api/plan", byDate());
@@ -1094,7 +1181,7 @@ test("only an admin gets every model's estimate, and the host alone decides who 
   const first = await ann("POST", "/api/analyze", { image: PHOTO, note: "extra butter" });
   assert.equal(first.status, 200);
   const { id, results } = first.body.comparison;
-  assert.deepEqual(results.map((r) => r.model), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+  assert.deepEqual(results.map((r) => r.model), ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"]);
   assert.deepEqual(first.body.estimate, results[0].estimate, "the estimate is the usual model's");
   assert.equal(results[0].estimate.items[0].calories, 280);
   assert.equal(results[1].estimate.items[0].calories, 252, "each model's own numbers come back");
@@ -1108,18 +1195,18 @@ test("only an admin gets every model's estimate, and the host alone decides who 
   assert.equal((await ann("POST", "/api/analyze", { note: "toast" })).status, 429);
   const use = (await ann("GET", "/api/usage")).body;
   assert.equal(use.estimates, 4, "every call that worked is in the usage total");
-  assert.ok(Math.abs(use.cost_usd - 2 * (0.018 + 0.009)) < 1e-9);
+  assert.ok(Math.abs(use.cost_usd - 2 * (0.009 + 0.009)) < 1e-9);
 
   // Saving the meal ties it to the comparison, with the model the person started from.
   const comparison = () => db.prepare("SELECT user_id, has_photo, note, meal_id, picked_model FROM comparisons WHERE id = ?").get(id);
   assert.deepEqual({ ...comparison() }, { user_id: annId, has_photo: 1, note: "extra butter", meal_id: null, picked_model: null });
-  const theirs = await bo("POST", "/api/meals", meal({ comparison_id: id, picked_model: "claude-opus-5-5" }));
+  const theirs = await bo("POST", "/api/meals", meal({ comparison_id: id, picked_model: "claude-sonnet-5-6" }));
   assert.equal(theirs.status, 201);
   assert.equal(comparison().meal_id, null, "nobody else can attach a meal to it");
   const saved = await ann("POST", "/api/meals", meal({ comparison_id: id, picked_model: "claude-sonnet-5-5" }));
   assert.deepEqual([comparison().meal_id, comparison().picked_model], [saved.body.id, "claude-sonnet-5-5"]);
   const kept = db.prepare("SELECT model, estimate IS NOT NULL AS answered, error FROM comparison_results WHERE comparison_id = ? ORDER BY rowid").all(id);
-  assert.deepEqual(kept.map((r) => [r.model, r.answered]), [["claude-opus-5-5", 1], ["claude-sonnet-5-5", 1], ["claude-haiku-5-5", 0]]);
+  assert.deepEqual(kept.map((r) => [r.model, r.answered]), [["claude-sonnet-5-6", 1], ["claude-sonnet-5-5", 1], ["claude-haiku-5-5", 0]]);
 
   setAdmins(db, []);
   assert.equal((await ann("GET", "/api/me")).body.user.role, "user", "leaving an account off the list demotes it");
@@ -1156,10 +1243,6 @@ test("a day must be a real date from 2000 to 2100, and an odd one saved before c
   }
   assert.equal((await dee("GET", "/api/weights?today=2026-02-30")).status, 400);
   assert.equal((await dee("PUT", "/api/plan", samPlan({ start_day: "2026-02-30" }))).status, 400);
-  // A birth date may be before 2000, but it too must be on the calendar: 1950 was no leap year.
-  const born = await dee("PUT", "/api/plan", samPlan({ birth_date: "1950-02-29", start_day: "2026-02-28" }));
-  assert.equal(born.body.error, "birth_date: That is not a real date from 1900 to 2100.");
-  assert.equal((await dee("PUT", "/api/plan", samPlan({ birth_date: "1960-02-29", start_day: "2026-02-28" }))).status, 200);
 
   // Rows saved on an impossible day before the rule: the weigh-in is listed and can be deleted
   // by its day, and the meal can be deleted by its id.
@@ -1410,6 +1493,7 @@ const OWNED_BY = {
   health_consents: "user_id = ?", // each consent to the collection of health data (issue #260)
   ai_calls: "user_id = ?",
   products: "user_id = ?",
+  label_reports: "user_id = ?", // the labels of other people they reported
   serving_guesses: "user_id = ?",
   comparisons: "user_id = ?",
   comparison_results: "comparison_id IN (SELECT id FROM comparisons WHERE user_id = ?)",
@@ -1483,7 +1567,7 @@ test("deleting an account with its password takes every row the person had, and 
   assert.equal((await dell("POST", "/api/foods/barcode/12345670/serving-guess")).body.product.serving_guess.serving_g, 35);
   assert.equal((await dell("POST", "/api/foods/lookup", { food: "peanut butter" })).status, 200);
   const items = [meal().items[0], { name: "Beans", portion: "1 cup", grams: 170, calories: 230, protein_g: 15, carbs_g: 40, fat_g: 1 }];
-  const saved = await dell("POST", "/api/meals", meal({ thumb: PHOTO, items, comparison_id: compared.id, picked_model: "claude-opus-5-5" }));
+  const saved = await dell("POST", "/api/meals", meal({ thumb: PHOTO, items, comparison_id: compared.id, picked_model: "claude-sonnet-5-6" }));
   assert.equal(saved.status, 201);
   const zip = await dell("GET", "/api/export/photos"); // counts one photo download (issue #287)
   assert.equal(zip.status, 200);
@@ -1511,6 +1595,11 @@ test("deleting an account with its password takes every row the person had, and 
   const phone = holding((await sessionFor("/api/login", "Dell")).cookie); // a second browser
   // Someone else reads Dell's label for a barcode no database knows.
   assert.equal((await rae("GET", `/api/foods/barcode/${OWN_LABEL}`)).body.product.name, "Dell's label");
+
+  // And Dell reports someone else's.
+  assert.equal((await rae("PUT", "/api/foods/barcode/5901234123464", ownNumbers({ name: "Rae's label" }))).status, 200);
+  const raes = (await dell("GET", "/api/foods/barcode/5901234123464")).body.product;
+  assert.equal((await dell("POST", "/api/foods/barcode/5901234123464/report", { label_id: raes.label_id })).status, 201);
 
   const mine = rowsBy(id, true);
   for (const [table, rows] of Object.entries(mine)) {
@@ -1844,7 +1933,7 @@ test("a failure to add to ai_spend is logged, and the call is still answered and
     assert.ok(res.body.estimate.items.length > 0);
     assert.deepEqual(
       { ...site.db.prepare("SELECT model, input_tokens, output_tokens FROM ai_calls WHERE user_id = ?").get(id) },
-      { model: "claude-opus-5-5", input_tokens: 2000, output_tokens: 500 },
+      { model: "claude-sonnet-5-6", input_tokens: 2000, output_tokens: 500 },
     );
     assert.equal(site.db.prepare("SELECT COUNT(*) AS n FROM ai_spend").get().n, 0);
     assert.ok(said.some((l) => /^ai_spend: could not record estimate photo=false .*the disk is full, say/.test(l)), said.join("\n"));
@@ -2044,7 +2133,7 @@ test("every column of users is exported, or left out on purpose", async () => {
 test("an account with nothing in it exports valid JSON and an empty ZIP", async () => {
   const cat = await exportPerson("ExCat");
   const x = JSON.parse(await (await cat("GET", "/api/export")).text());
-  for (const key of ["sign_ins", "weigh_ins", "special_dates", "products", "serving_guesses", "ai_calls", "comparisons", "comparison_results", "feedback", "food_lookups", "meals"]) {
+  for (const key of ["sign_ins", "weigh_ins", "special_dates", "products", "label_reports", "serving_guesses", "ai_calls", "comparisons", "comparison_results", "feedback", "food_lookups", "meals"]) {
     assert.deepEqual(x[key], [], key);
   }
   assert.equal(x.account.name, "ExCat");

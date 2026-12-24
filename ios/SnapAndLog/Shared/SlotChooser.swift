@@ -4,11 +4,18 @@ import SwiftUI
 /// `slotChooser`: the four parts of the day in a row, the one pressed holding the entry. The Log screen
 /// and the meal editor both show it. An entry made before the parts of the day may have none, and then
 /// none is pressed until one is chosen.
+///
+/// At the accessibility text sizes the four go one under the other, each the whole width: in a row each
+/// has a quarter of it, and "Breakfast" was cut to "Br...".
 struct SlotChooser: View {
     @Binding var slot: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 6) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 6))
+        layout {
             ForEach(Slots.all, id: \.id) { part in
                 let on = part.id == slot
                 Button { slot = part.id } label: {

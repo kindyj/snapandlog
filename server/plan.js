@@ -16,8 +16,22 @@ export function dayNumber(day) {
   return Math.round(Date.UTC(y, m - 1, d) / 86_400_000);
 }
 
-export function ageOn(birthDate, day) {
-  return (dayNumber(day) - dayNumber(birthDate)) / 365.25;
+/**
+ * The age, in years, to work a day's calories out with. Only the year of birth is kept, so the birthday
+ * is taken as 2 July, the middle of the year: at most 183 days from the real one, which is under 5 kcal
+ * a day either way before the goal is rounded to 100.
+ */
+export function ageOn(birthYear, day) {
+  return (dayNumber(day) - dayNumber(`${birthYear}-07-02`)) / 365.25;
+}
+
+/**
+ * Whether someone born in that year can be 18 or more, and under 120, on a day. The year alone cannot
+ * say whether this year's birthday has passed, so only an age the year rules out is refused.
+ */
+export function adultOn(birthYear, day) {
+  const turns = Number(day.slice(0, 4)) - birthYear;
+  return turns >= ADULT_AGE && turns <= 120;
 }
 
 /**
@@ -48,7 +62,7 @@ export function tdee(user, weightLb, day) {
   const resting =
     10 * weightLb * LB_TO_KG +
     6.25 * user.height_in * IN_TO_CM -
-    5 * ageOn(user.birth_date, day) +
+    5 * ageOn(user.birth_year, day) +
     (user.sex === "female" ? -161 : 5);
   return resting * user.activity;
 }
@@ -61,23 +75,23 @@ export function goalWeightOn(user, startLb, day) {
   return user.goal_weight_lb == null ? onPace : Math.max(onPace, user.goal_weight_lb);
 }
 
-export const MAX_PACE_PCT = 1;
+/** The most a pace picked from the list, or sent as a number, may be. A pace worked out from a date is not held to it. */
+export const MAX_CHOSEN_PACE_PCT = 1;
+
+/** The pace, in percent of body weight a week, above which the app says it is faster than usually advised. */
+export const ADVISED_PACE_PCT = 1;
+
+/** Whether a pace is above ADVISED_PACE_PCT (the same 1e-9 slack the old refusal had, for a pace solved from a date). */
+export const paceAboveAdvised = (pacePct) => pacePct != null && pacePct > ADVISED_PACE_PCT + 1e-9;
 
 /**
  * The weekly pace, in percent, whose goal line falls from `startLb` to `goalLb` in exactly
  * `days` days. It is the goal line's own formula solved for the pace, so the line lands on
- * the goal weight on that day. Above MAX_PACE_PCT means the date is too soon.
+ * the goal weight on that day. It is never 700 or more, whatever the goal and the date.
  */
 export function paceToReach(startLb, goalLb, days) {
   return 700 * (1 - (goalLb / startLb) ** (1 / days));
 }
-
-/** The fewest days in which the goal line can fall from `startLb` to `goalLb`. */
-export function fewestDaysToReach(startLb, goalLb) {
-  return Math.ceil(Math.log(goalLb / startLb) / Math.log(1 - MAX_PACE_PCT / 700) - 1e-9);
-}
-
-export const dayAfter = (day, days) => dayFromNumber(dayNumber(day) + days);
 
 const round1 = (n) => Math.round(n * 10) / 10;
 const round100 = (n) => Math.round(n / 100) * 100;

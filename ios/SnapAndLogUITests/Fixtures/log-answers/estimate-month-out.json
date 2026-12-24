@@ -1,0 +1,5 @@
+{
+  "status": 429,
+  "headers": { "Cache-Control": "no-store" },
+  "body": {"error":"You have used all 3 free AI uses for this month. They come back on January 1 (midnight UTC). Enter the meal by hand."}
+}

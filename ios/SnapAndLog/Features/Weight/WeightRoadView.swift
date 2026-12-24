@@ -300,7 +300,7 @@ private struct RoadRowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if row.next {
-                    Theme.brand.opacity(0.14)
+                    Theme.next
                         .overlay(alignment: .leading) {
                             Theme.brand.frame(width: 4)
                         }

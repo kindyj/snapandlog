@@ -13,7 +13,7 @@
 // shares it; the saved lookups and the photo failures' log are made in registerMeals, once per app.
 import { z } from "zod";
 import { spendLimitWarning } from "./analyze.js";
-import { Day, HttpError, bytesMatchType, many, parse } from "./app-helpers.js";
+import { Day, HttpError, PHOTO_CACHE_SECONDS, bytesMatchType, many, parse } from "./app-helpers.js";
 import { PHOTO_TOTALS, photoTag } from "./db.js";
 import { makeSavedLookups } from "./lookups.js";
 import { PHOTO_NAME_BYTES, describe, newPhotoName } from "./photos.js";
@@ -582,7 +582,7 @@ export function registerMeals(app, {
     const asked = req.query.v;
     const headers = (tag) => ({
       "Content-Type": "image/jpeg",
-      "Cache-Control": asked === undefined ? "private, no-cache" : "private, max-age=31536000, immutable",
+      "Cache-Control": asked === undefined ? "private, no-cache" : `private, max-age=${PHOTO_CACHE_SECONDS}, immutable`,
       ETag: `"${tag}"`,
     });
     const held = String(req.get("if-none-match") ?? "").split(",").map((t) => t.trim().replace(/^W\//, ""));

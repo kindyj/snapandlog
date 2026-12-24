@@ -33,8 +33,7 @@ final class RenameTests: ScreenshotTestCase {
         apple.tap()
         let name = app.textFields["signup-name"]
         let opened = name.waitForExistence(timeout: 10)
-        pause(1)
-        snap("apple-sign-up-no-name")
+        snap("apple-sign-up-no-name", after: 1)
         XCTAssertTrue(opened, "Finish signing up did not open")
         XCTAssertTrue(app.staticTexts["You can leave the name empty: the app then makes one up, which you can change in Settings."].exists)
         XCTAssertNil(body(server.requests("POST", "/api/apple/signin").first)["name"], "a name was sent though Apple gave none")
@@ -53,8 +52,7 @@ final class RenameTests: ScreenshotTestCase {
         app.tabBars.buttons["Settings"].tap()
         let current = app.staticTexts["rename-current"]
         XCTAssertTrue(current.waitForExistence(timeout: 10), "Settings shows no name card")
-        pause(1)
-        snap("settings-rename-apple")
+        snap("settings-rename-apple", after: 1)
         XCTAssertEqual(current.label, "Member 4821")
         XCTAssertTrue(app.staticTexts["Signed in as Member 4821"].exists)
         XCTAssertFalse(app.secureTextFields.firstMatch.exists, "an account with no password is asked for one")
@@ -63,6 +61,8 @@ final class RenameTests: ScreenshotTestCase {
         let change = app.buttons["Change the name"]
         reach(change, app)
         change.tap()
+        XCTAssertTrue(app.staticTexts["Type a name."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("settings-rename-empty-name", after: 1)
         pause(1)
         XCTAssertTrue(server.requests("PUT", "/api/me/name").isEmpty, "an empty name was sent")
 
@@ -81,8 +81,7 @@ final class RenameTests: ScreenshotTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3) + "Sam Lee\n")
         let renamed = app.staticTexts["Your name is now Sam Lee."].waitForExistence(timeout: 10)
-        pause(1)
-        snap("settings-renamed")
+        snap("settings-renamed", after: 1)
         XCTAssertTrue(renamed, "the new name was not said")
         XCTAssertTrue(app.staticTexts["Signed in as Sam Lee"].exists, "Settings still shows the old name")
         XCTAssertEqual(current.label, "Sam Lee")
@@ -122,8 +121,7 @@ final class RenameTests: ScreenshotTestCase {
         app.tabBars.buttons["Settings"].tap()
         let current = app.staticTexts["rename-current"]
         XCTAssertTrue(current.waitForExistence(timeout: 10), "Settings shows no name card")
-        pause(1)
-        snap("settings-rename-password")
+        snap("settings-rename-password", after: 1)
         XCTAssertEqual(current.label, "Sam: you sign in with it and your password.")
         XCTAssertTrue(app.secureTextFields["rename-password"].exists, "the password is not asked for")
 
@@ -135,6 +133,8 @@ final class RenameTests: ScreenshotTestCase {
         let password = app.secureTextFields["rename-password"]
         XCTAssertTrue(waitForFocus(password), "Next did not go to the password")
         app.typeText("\n")
+        XCTAssertTrue(app.staticTexts["Type your password."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("settings-rename-empty-password", after: 1)
         pause(1)
         XCTAssertTrue(server.requests("PUT", "/api/me/name").isEmpty, "the name was sent without the password")
 
@@ -142,8 +142,7 @@ final class RenameTests: ScreenshotTestCase {
         XCTAssertTrue(waitForFocus(password), "the cursor did not stay in the empty password")
         app.typeText("not-the-password\n")
         let wrong = app.staticTexts["Wrong password."].waitForExistence(timeout: 10)
-        pause(1)
-        snap("settings-rename-wrong-password")
+        snap("settings-rename-wrong-password", after: 1)
         XCTAssertTrue(wrong, "a wrong password was not said")
         XCTAssertTrue(app.tabBars.buttons["Settings"].exists, "a wrong password signed out")
         XCTAssertEqual(current.label, "Sam: you sign in with it and your password.")
@@ -153,8 +152,7 @@ final class RenameTests: ScreenshotTestCase {
         reach(change, app)
         change.tap()
         let done = app.staticTexts["Your name is now Sammy. Sign in with it from now on."].waitForExistence(timeout: 10)
-        pause(1)
-        snap("settings-renamed-password")
+        snap("settings-renamed-password", after: 1)
         XCTAssertTrue(done, "the new name was not said")
         XCTAssertTrue(app.staticTexts["Signed in as Sammy"].exists, "Settings still shows the old name")
         XCTAssertFalse(app.staticTexts["Wrong password."].exists, "the refusal was still said")
@@ -162,7 +160,7 @@ final class RenameTests: ScreenshotTestCase {
         // Typed and not sent, then Settings selected again: the card starts again, nothing said.
         reach(field, app)
         field.tap()
-        app.typeText("Sam")
+        typeAndWait("Sam", into: field, holding: (field.value as? String ?? "") + "Sam")
         // The keyboard put away by a drag down the page, so the tab bar is not under it.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))

@@ -276,7 +276,13 @@ export function createExporter({
       )],
       ["products", paged(
         `SELECT id AS _k, barcode, name, brand, kcal_100g, protein_100g, carbs_100g, fat_100g, serving_g, serving_text,
-                unit, source, origin, created_at FROM products WHERE user_id = ? AND id > ? ORDER BY id LIMIT ?`,
+                unit, source, origin, created_at, unshared_at FROM products WHERE user_id = ? AND id > ? ORDER BY id LIMIT ?`,
+        userId, 0,
+      )],
+      // The labels of other people this person has reported. Only the barcode names one: the rest is the other person's.
+      ["label_reports", paged(
+        `SELECT r.id AS _k, p.barcode, r.created_at FROM label_reports r JOIN products p ON p.id = r.product_id
+          WHERE r.user_id = ? AND r.id > ? ORDER BY r.id LIMIT ?`,
         userId, 0,
       )],
       // The AI's guesses at serving sizes (issue #213); a row with no serving_g is a question it could not answer.
@@ -332,7 +338,7 @@ export function createExporter({
     // whether they have a password.
     const u = readsBig(
       db.prepare(
-        `SELECT id, name, role, created_at, calorie_goal, sex, birth_date, height_in, activity, pace_pct,
+        `SELECT id, name, role, created_at, calorie_goal, sex, birth_year, height_in, activity, pace_pct,
                 goal_weight_lb, protein_goal_g, goal_day, plan_start_day, waist_in, waist_weight_lb, shirt_size, shirt_weight_lb, signup_tag,
                 email, email_verified_at, open_signup, last_saved_at, (pass_hash != '') AS has_password
            FROM users WHERE id = ?`,
@@ -558,14 +564,22 @@ export function createExporter({
       return "";
     }
   }
-  /** Gives back a place taken on `day` by a download that failed before sending a byte. */
+  /**
+   * Gives back a place taken on `day` by a download that failed before sending a byte. It never
+   * throws: it runs while that failure is being answered, which must stay the answer, so what
+   * the database refused here is logged.
+   */
   function giveBackDownload(userId, day) {
     if (!day) return;
+    let back = false;
     try {
       db.prepare("UPDATE export_days SET n = n - 1 WHERE user_id = ? AND utc_day = ? AND n > 0").run(userId, day);
+      back = true;
       db.prepare("DELETE FROM export_days WHERE user_id = ? AND utc_day = ? AND n <= 0").run(userId, day);
     } catch (err) {
-      if (!diskRefused(err)) throw err;
+      const what = back ? "PHOTO DOWNLOAD ROW LEFT" : "PHOTO DOWNLOAD PLACE KEPT";
+      const then = back ? "the place was given back, but its empty row was not removed" : "a download that sent nothing still counts against today's limit";
+      console.error(`${what}: user ${userId}, ${day}: ${then} (${err.message}).`);
     }
   }
 
@@ -573,8 +587,9 @@ export function createExporter({
    * Sends the ZIP of the person's photos. Resolves "busy" when one is already running, "toobig"
    * (nothing sent) when the photos would not fit a plain ZIP, { capped: seconds } (nothing
    * sent) when the person has had today's downloads, seconds being the wait, and "unreachable"
-   * (nothing sent, no place used) when Blob Storage failed before the first byte. A failure after
-   * it cuts the download off, so it fails rather than looking finished, and the place stays used.
+   * (nothing sent) when Blob Storage failed before the first byte. A failure before the first byte
+   * gives the place back, or logs that it could not. A failure after it cuts the download off, so
+   * it fails rather than looking finished, and the place stays used.
    * A HEAD request answers what a GET would, takes no place and reads no photo.
    */
   async function sendPhotos(req, res, user) {
@@ -652,10 +667,10 @@ export function createExporter({
         res.end();
       } catch (err) {
         if (!res.headersSent) {
-          giveBackDownload(user.id, taken);
           unstart(res);
+          giveBackDownload(user.id, taken);
           // Blob Storage could not be reached before anything was sent: an answer the person can
-          // act on (try again later), and the place is given back.
+          // act on (try again later).
           if (err instanceof PhotoStoreError) {
             console.error(`PHOTO READ FAILED: ${describe(err)} A photo download was refused before its first byte.`);
             return "unreachable";

@@ -13,7 +13,7 @@ const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSE
 // from a queue: a Messages API response, an error reply, or a lost connection. The app's clock
 // is injected, so the window for unanswered calls is moved, never waited for.
 
-const OPUS = "claude-opus-5-5";
+const SONNET = "claude-sonnet-5-6";
 const HAIKU = "claude-haiku-5-5";
 const ESTIMATE = {
   is_food: true, title: "Chicken burrito bowl", confidence: "medium", notes: "The rice is assumed white.",
@@ -21,8 +21,8 @@ const ESTIMATE = {
 };
 const text = (value) => JSON.stringify(value);
 
-const good = (model = OPUS) => ({ status: 200, body: message(model, text(ESTIMATE), "end_turn") });
-const unreadable = (model = OPUS) => ({ status: 200, body: message(model, "not json", "end_turn") });
+const good = (model = SONNET) => ({ status: 200, body: message(model, text(ESTIMATE), "end_turn") });
+const unreadable = (model = SONNET) => ({ status: 200, body: message(model, "not json", "end_turn") });
 const apiError = (status, type = "api_error", extra = {}) => ({ status, body: { type: "error", error: { type, message: "No.", ...extra } } });
 const spendLimit = () => ({
   status: 400,
@@ -131,7 +131,7 @@ async function site({ cap, max = 10, minutes = 15, compare = false, afterAnswer 
         headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { cookie } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
-      const set = res.headers.get("set-cookie");
+      const set = res.headers.getSetCookie().find((c) => /^(__Host-)?sid=/.test(c)); // the marker has its own line; only the session cookie's is followed (#241)
       if (set) cookie = set.split(";")[0];
       return { status: res.status, body: await res.json() };
     };
@@ -240,7 +240,7 @@ test("a failure from the API's reply is billed and counted: refused, cut off, un
   const s = await site({ cap: 3 });
   await quiet(async () => {
     const p = await s.person();
-    queued.push(unreadable(), { status: 200, body: message(OPUS, null, "refusal") }, { status: 200, body: message(OPUS, "{", "max_tokens") });
+    queued.push(unreadable(), { status: 200, body: message(SONNET, null, "refusal") }, { status: 200, body: message(SONNET, "{", "max_tokens") });
     assert.deepEqual([(await estimate(p)).status, (await estimate(p)).status, (await estimate(p)).status], [502, 422, 502]);
     assert.equal(s.db.prepare("SELECT COUNT(*) AS n FROM ai_calls WHERE user_id = ? AND input_tokens = 3000").get(p.id).n, 3);
     assert.deepEqual(s.counts(p.id), { used: 3, unanswered: 0 });
@@ -355,16 +355,16 @@ test("an admin's comparison gives its place back only when the usual model faile
     setAdmins(s.db, [p.id]);
     // The usual model's 5xx: the capped place comes back although the other model's answer was
     // billed and is kept as an extra row (left as it is).
-    queued.push({ ...apiError(500), for: OPUS }, good(HAIKU));
+    queued.push({ ...apiError(500), for: SONNET }, good(HAIKU));
     assert.equal((await estimate(p)).status, 502);
     assert.deepEqual(s.counts(p.id), { used: 0, unanswered: 1 });
     assert.equal(s.db.prepare("SELECT COUNT(*) AS n FROM ai_calls WHERE user_id = ? AND extra = 1 AND input_tokens = 3000").get(p.id).n, 1);
     // The usual model's bad request (the person's own): the place is kept.
-    queued.push({ ...apiError(400, "invalid_request_error"), for: OPUS }, { ...apiError(500), for: HAIKU });
+    queued.push({ ...apiError(400, "invalid_request_error"), for: SONNET }, { ...apiError(500), for: HAIKU });
     assert.equal((await estimate(p)).status, 400);
     assert.deepEqual(s.counts(p.id), { used: 1, unanswered: 1 });
     // Answered but unreadable: kept. Another model's 5xx changes nothing.
-    queued.push({ ...unreadable(), for: OPUS }, { ...apiError(500), for: HAIKU });
+    queued.push({ ...unreadable(), for: SONNET }, { ...apiError(500), for: HAIKU });
     assert.equal((await estimate(p)).status, 502);
     // A comparison that works uses one place, however many models answered.
     queued.push(good(), good(HAIKU));

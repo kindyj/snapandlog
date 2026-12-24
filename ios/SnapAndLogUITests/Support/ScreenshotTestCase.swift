@@ -240,9 +240,10 @@ class ScreenshotTestCase: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     }
 
-    /// Scrolls the page up or down until `element` can be tapped, clear of the tab bar when there is one, and
-    /// of the strip of the page's colour under the clock (`Page`): a tap on a part of the page under either
-    /// lands on the bar or the strip, though `isHittable` says yes.
+    /// Scrolls the page up or down until `element` can be tapped, clear of the tab bar when there is one, of
+    /// the keyboard while it is up, and of the strip of the page's colour under the clock (`Page`): a tap on a
+    /// part of the page under one of them lands on it, though `isHittable` can say yes. Under the keyboard it
+    /// says yes where there is no key, as between the emoji and dictation buttons at its foot.
     @MainActor
     func reach(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         // Looked at before waiting: waitForExistence first looks about a second after it is called, even at
@@ -253,7 +254,13 @@ class ScreenshotTestCase: XCTestCase {
         let floor = tabBar.exists ? tabBar.frame.minY : screen.maxY
         let ceiling: CGFloat = 62 // the height of the clock's strip on the iPhone 17 the tests run on
         func clear() -> Bool {
-            element.isHittable && element.frame.midY < floor && element.frame.midY > ceiling
+            guard element.isHittable else { return false }
+            let middle = element.frame.midY
+            guard middle < floor, middle > ceiling else { return false }
+            // A snapshot, as the keyboard may be on its way out: `frame` fails the test once it has gone.
+            let keyboard = app.keyboards.firstMatch
+            guard keyboard.exists, let top = (try? keyboard.snapshot())?.frame.minY else { return true }
+            return middle < top
         }
         for _ in 0..<10 {
             if clear() { break }

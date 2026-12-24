@@ -235,6 +235,9 @@ final class CreateAccountTests: ScreenshotTestCase {
         reach(password, app)
         password.tap()
         typeAndWait("longenough", into: password)
+        // At this size the address is just under the keyboard's top edge, and a swipe scrolls further than
+        // the page shows above the keyboard, so `reach` could go to and fro past it.
+        closeKeyboard(app)
         // Spaces at either end, which an email field drops.
         replace(app.textFields["signup-email"], with: " kim@example.com ", app)
         tick("signup-adult", app)
@@ -313,6 +316,15 @@ final class CreateAccountTests: ScreenshotTestCase {
         let button = app.buttons["Create account"]
         reach(button, app)
         button.tap()
+    }
+
+    /// Puts the keyboard away by a drag down the page. In the page's margin: a drag that starts on a field
+    /// with the cursor moves the cursor, and scrolls nothing.
+    @MainActor
+    private func closeKeyboard(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.95)))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard did not close")
     }
 
     /// Empties a text field and types `text` in it.

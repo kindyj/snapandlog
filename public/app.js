@@ -973,13 +973,7 @@ function viewConsent() {
       } catch (err) {
         throw err.status === 409 ? new Error(await showNewConsent(f, err.message)) : err;
       }
-      state.consentForm = null;
-      state.behindConsent = "";
-      state.error = f.said;
-      // Today and Weight load again. Any other view is as it was left; the camera, which render() stopped, starts.
-      if (state.view === "today") await loadDay();
-      if (state.view === "weight") await loadWeights();
-      if (state.view === "scan") startCamera();
+      await showBehindConsent();
     });
   };
   return h(
@@ -997,6 +991,21 @@ function viewConsent() {
       h("p", { class: "muted small" }, "If you do not agree, Settings is where you can download everything the app holds about you, or delete your account."),
     ),
   );
+}
+
+/**
+ * What "Before you go on" stood in front of, once the consent is no longer asked: agreed to here, or elsewhere
+ * and heard of from a later answer. Today and Weight load again, so what was said before (an earlier load's
+ * failure, say) is not said over them. Any other view is as it was left, with what it said; the camera, which
+ * render() stopped, starts.
+ */
+async function showBehindConsent() {
+  const load = { today: loadDay, weight: loadWeights }[state.view];
+  state.error = load ? "" : (state.consentForm?.said ?? "");
+  state.consentForm = null;
+  state.behindConsent = "";
+  await load?.();
+  if (state.view === "scan") startCamera();
 }
 
 /**
@@ -5843,24 +5852,27 @@ function deleteAccountCard() {
 const TAB_VIEWS = ["today", "weight", "settings"];
 
 /**
- * A tab, tapped. While "Before you go on" is up, or Settings is open past it, the view it stands in front of
- * is kept as it was, so agreeing gives it back: Today and Weight then lead back to a meal or another entry
- * not yet saved, not away from it, and to their own view without starting its forms again.
+ * A tab, tapped. While "Before you go on" is up, the view it stands in front of is held for as long as Settings
+ * is open past it, and Today and Weight lead back to a meal or another entry not yet saved, not away from it,
+ * and to their own view without starting its forms again. That holds too when the consent has been given by the
+ * time a tab leads back, as when it was agreed to on another device and a save in Settings brought that answer.
  */
 function goTab(view) {
-  if (state.user?.needs_consent) {
-    if (state.view !== "settings") {
-      state.behindConsent = state.view;
-      if (state.consentForm) state.consentForm.said ??= state.error;
-    }
+  if (state.user?.needs_consent && state.view !== "settings") {
+    state.behindConsent = state.view;
+    if (state.consentForm) state.consentForm.said ??= state.error;
+  }
+  if (view !== "settings") {
     const held = state.behindConsent;
-    if (view !== "settings" && held && (held === view || !TAB_VIEWS.includes(held))) {
-      state.error = "";
+    state.behindConsent = "";
+    if (held && (held === view || !TAB_VIEWS.includes(held))) {
       state.view = held;
+      if (!state.user.needs_consent) return run("", showBehindConsent);
+      state.error = "";
       return render();
     }
     // Another view: what the last one said is not its own.
-    if (view !== "settings" && state.consentForm) state.consentForm.said = "";
+    if (state.consentForm) state.consentForm.said = "";
   }
   go(view);
 }

@@ -4658,7 +4658,7 @@ function logRow(today) {
   );
 }
 
-/** "Your 7-day average is 229.5 lb, 4.2 lb above today's goal of 225.3 lb." Today's goal is the goal line's weight today. */
+/** "Your 7-day average is 247.8 lb, 15.2 lb above today's goal of 232.6 lb." Today's goal is the goal line's weight today. */
 function averageSentence(s) {
   if (s.goal_lb == null) return `Your 7-day average is ${s.avg_lb} lb.`;
   const gap = round1(s.avg_lb - s.goal_lb);
@@ -4697,7 +4697,7 @@ function leadCard(road, s) {
 
 /**
  * The bar from the start weight to the goal weight: filled to the 7-day average, with a tick at each
- * 10 lb mark and size between them. The words: "Start 248 lb" and "Goal 198 lb" under its two ends,
+ * 10 lb mark and size between them. The words: "Start 268 lb" and "Goal 214 lb" under its two ends,
  * and the next milestone's weight over its tick. Widths and places go through el.style (h()), which
  * the page's policy allows.
  */

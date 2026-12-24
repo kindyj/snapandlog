@@ -1312,7 +1312,7 @@ export function createApp({
   }
   const seconds = () => Math.floor(now() / 1000);
 
-  // A half-finished Google sign-up holds the person's Google id, email and name for 15
+  // A half-finished Google sign-up holds the person's Google id and name for 15
   // minutes, and they have no account yet that deleting could reach. Those that ran out are
   // deleted every minute (issue #84; before, only when someone else started a sign-up, so a
   // row could sit for days and go into every backup). This runs with Google sign-in off too,

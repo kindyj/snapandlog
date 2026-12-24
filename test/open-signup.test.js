@@ -594,8 +594,8 @@ test("removing a confirmed address shuts the AI again", async (t) => {
   await refusedEverywhere(env, ann, BOTH_WAYS);
 });
 
-test("a linked Google account that gave no email address still counts as linked", async (t) => {
-  // Google may send no address; the link is then kept with an empty one (google.js), and is still a link.
+test("a linked Google account whose sign-in gives no email address counts as linked", async (t) => {
+  // The website does not ask Google for the address; the link is kept with an empty one, and is still a link.
   const noEmail = { ...fakeGoogle, identify: async (asked) => ({ ...(await fakeGoogle.identify(asked)), email: "" }) };
   const env = await start(t, { google: noEmail });
   const ann = await env.register("Ann");

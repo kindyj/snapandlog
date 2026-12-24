@@ -75,7 +75,7 @@ const state = {
   consentForm: null, // { adult, consent, said }: the boxes on "Before you go on" and the view's own error, for an account that has not agreed (#260)
   behindConsent: "", // the view "Before you go on" stands in front of, kept while Settings is open past it (goTab())
   config: { google: false }, // what the server offers before anyone has signed in
-  signup: null, // { email, name, code }: signed in with Google, still owing a name and the invite code
+  signup: null, // { email, name, code }: email is always "" (Google's address is not kept); signed in with Google, still owing a name and the invite code
   notice: null, // { text, bad }: what came of linking a Google account (Settings), or of saving a meal (Today)
   feedback: null, // { text, sent, error }: the message being written on the settings screen (issue #101)
   feedbackList: null, // an admin's read of the messages: { messages, next_before, error }, once asked for
@@ -826,7 +826,7 @@ function viewAuth() {
         "data-form-type": register ? "register" : "login",
       },
       h("label", {}, "Name", name),
-      register && h("p", { class: "muted small" }, "It does not have to be your real name."),
+      register && h("p", { class: "muted small" }, NAME_NEED_NOT_BE_REAL),
       h("label", {}, register ? "Password (8 or more characters)" : "Password", password),
       withEmail && [
         h("label", {}, "Email address (optional)", email),
@@ -887,6 +887,9 @@ function viewAuth() {
 function shortPasswordError(password) {
   return [...password].length < 8 ? "Use at least 8 characters." : "";
 }
+
+/** Said under the name on both sign-up forms, here and in viewSignup. */
+const NAME_NEED_NOT_BE_REAL = "It does not have to be your real name.";
 
 /** Google's own mark and wording, as its sign-in branding rules ask. `tag` is "a" or "button". */
 function googleButton(tag, text, attrs) {
@@ -1457,7 +1460,7 @@ function viewSignup() {
       { class: "card stack", onsubmit: submit },
       h("p", { class: "muted" }, `You are signing up with your Google account${s.email ? ` (${s.email})` : ""}. A few more things and you are in.`),
       h("label", {}, "Name (what the app calls you)", name),
-      h("p", { class: "muted small" }, "It does not have to be your real name."),
+      h("p", { class: "muted small" }, NAME_NEED_NOT_BE_REAL),
       askCode && h("label", {}, "Invite code", code),
       signupBoxes(s),
       legalLinks(),

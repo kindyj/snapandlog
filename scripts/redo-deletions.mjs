@@ -174,7 +174,7 @@ try {
   const done = [];
   const absent = [];
   for (const id of ids) (deleteAccountRows(db, id) ? done : absent).push(id);
-  // A half-finished Google sign-up holds a Google id, an email and a name, with no key to users,
+  // A half-finished Google sign-up holds a Google id and a name, with no key to users,
   // so neither check above can tell one a deleted account left behind (deleteAccountRows finds it
   // through identities, which a torn copy may already have lost). Each lasts 15 minutes
   // (SIGNUP_SECONDS in server/app.js), so in a backup being put back none is worth keeping.

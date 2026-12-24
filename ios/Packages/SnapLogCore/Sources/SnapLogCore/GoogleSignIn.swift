@@ -296,7 +296,8 @@ public enum SigningIn {
         return apple.email.isEmpty ? "Apple account linked." : "Apple account linked: \(apple.email)"
     }
 
-    /// "Google account linked: <address>", or nil when none is: the card then offers to link one.
+    /// "Google account linked." (the server sends no address for it; one would be shown), or nil when none
+    /// is: the card then offers to link one.
     public static func googleLine(_ user: User) -> String? {
         guard let google = user.google else { return nil }
         return google.email.isEmpty ? "Google account linked." : "Google account linked: \(google.email)"

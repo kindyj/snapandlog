@@ -5,8 +5,8 @@ import SwiftUI
 /// public/app.js, with its words. A name, required as on the page and suggested from the first name
 /// Google gave; the invite code unless sign-up is open; the 18-or-older box; and the consent to the
 /// collection of health data in the server's own words and version (`/api/config`), never words kept in
-/// the app. No password and no email address: Google vouches for the person, and its address is only
-/// shown. It is `AppleSignUpView`'s screen, with Google's words and a required name.
+/// the app. No password and no email address: Google vouches for the person, and its address is
+/// neither asked for nor kept. It is `AppleSignUpView`'s screen, with Google's words and a required name.
 ///
 /// Each refusal is the server's own sentence (`GoogleSignUpRefusal`). One that says the sign-up ran out
 /// goes back to sign-in (`startAgain`), to start again from Google's button.

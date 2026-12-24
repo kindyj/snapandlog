@@ -35,8 +35,9 @@ before(async () => {
   const app = createApp({
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode, readLabel: fakeLabelReader, guessServing: fakeServingGuesser,
     familyCode: "pancakes", dailyAiLimit: 2, signupsPerDay: 1000, signupsPerVisitor: 1000,
-    // Every test here is one visitor, so the limits on outside lookups (tested in outside-lookups.test.js) are lifted.
-    limits: { outsidePerMinute: 1e6, outsidePerDay: 1e6, outsideVisitorPerMinute: 1e6,outsideAllPerMinute: 1e6 },
+    // Every test here is one visitor, so the limits on outside lookups (tested in outside-lookups.test.js) and on
+    // password hashes (tested in auth.test.js) are lifted.
+    limits: { outsidePerMinute: 1e6, outsidePerDay: 1e6, outsideVisitorPerMinute: 1e6, outsideAllPerMinute: 1e6, hashVisitorPer15Min: 1e6 },
     backupWarning: () => backupWarning,
     // The models an admin's meal is also estimated on. The second one always fails.
     compareAnalyzers: [

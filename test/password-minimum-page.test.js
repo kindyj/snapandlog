@@ -43,7 +43,7 @@ async function send(screen, password) {
     : { mailLink: { kind: "reset", token: "t", password, about: { name: "Ann" } }, user: null, config: {}, error: "" };
   const make = new Function(
     "state", "h", "api", "run", "render", "startCheck", "signupBoxesBody", "signupBoxes", "heldAdTag", "forgetAdTag", "legalLinks",
-    "beginAccount", "loadDay", "forgetAccountData", "noEmailWarning", "viewForgot", "googleButton", "go",
+    "beginAccount", "loadDay", "forgetAccountData", "noEmailWarning", "viewForgot", "googleButton", "go", "accountEpoch",
     `${cut("function viewAuth() {", "\n/** Google's own mark")}\n${cut("function viewMailLink() {", "\n/** Settings: the account's email address")}\n` +
       "return { viewAuth, viewMailLink };",
   );
@@ -55,7 +55,7 @@ async function send(screen, password) {
   const nothing = () => null;
   const views = make(
     state, el, api, (_busy, fn) => (running = fn()), nothing, Promise.resolve(), () => ({}), nothing, nothing, nothing, nothing,
-    nothing, async () => {}, nothing, nothing, nothing, nothing, nothing,
+    nothing, async () => {}, nothing, nothing, nothing, nothing, nothing, 0,
   );
   const view = screen === "sign-up" ? views.viewAuth : views.viewMailLink;
   const tree = view();

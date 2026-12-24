@@ -1,6 +1,6 @@
 # Snap and Log terms of use
 
-Effective date: December 23, 2026
+Effective date: December 24, 2026
 
 ## Who you are agreeing with
 
@@ -53,7 +53,7 @@ Do not:
 
 - use someone else's account, or try to get into data that is not yours;
 - try to break, overload or get around the app's security or limits, or send it automated requests;
-- copy or resell the app;
+- resell the app, or pass it off as your own (the app's code is open source, and you may copy the code under its licence, the GNU Affero General Public License, version 3);
 - use the AI for anything but logging food;
 - save label numbers you know are false;
 - upload anything illegal, or anything that breaks someone else's rights.

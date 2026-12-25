@@ -1115,11 +1115,14 @@ test("a save whose transaction fails after its upload leaves no blob: deleted at
       fillDay();
     };
     t.blob.fault = (req) => (req.method === "DELETE" ? 500 : null);
-    const said = await quiet(async () => {
+    const warning = /PHOTO NOT DELETED after a save that failed \(the sweep will delete it\)/;
+    const said = await quiet(async (lines) => {
       assert.equal((await ann.save(jpeg(6))).status, 429);
-      await until("the failed deletion", () => t.blob.count("DELETE") === 2);
+      // The deletion is not waited for, and the store has the DELETE before the server has its answer: wait for the line.
+      await until("the warning of the failed deletion", () => lines.some((line) => warning.test(line)));
     });
-    assert.match(said.join("\n"), /PHOTO NOT DELETED after a save that failed \(the sweep will delete it\)/);
+    assert.match(said.join("\n"), warning);
+    assert.equal(t.blob.count("DELETE"), 2, "tried at once, both times");
     t.blob.fault = null;
     assert.equal(t.blob.blobs.size, 1);
     t.setClock(START + HOUR / 2);

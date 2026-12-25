@@ -161,9 +161,13 @@ export const LIMITS = {
   sessions: 50, // signed-in browsers; the oldest is signed out by the 51st
   // Messages to the people who run the app (issue #101): characters in one (UTF-16 units, as every
   // text here), how many one person may send in 24 hours, and how many they may have stored in all.
+  // A message is deleted feedbackDays after it was sent (sweepFeedback in server/feedback-routes.js):
+  // the privacy policies and both feedback cards say 90 days, so they change with it.
   feedbackChars: 2000,
   feedbackPer24h: 5,
   feedback: 50,
+  feedbackDays: 90,
+  feedbackSweepMs: 60_000, // how often those past it are looked for
   // Reports of the numbers another person read from a label: how many one person may make in 24
   // hours, and how many of theirs may be waiting for an admin in all.
   labelReportsPer24h: 20,

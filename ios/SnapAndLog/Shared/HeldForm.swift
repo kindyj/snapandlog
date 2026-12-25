@@ -11,12 +11,15 @@ import SwiftUI
 struct Held<Field: Hashable>: Equatable {
     let field: Field
     let words: String
+    /// The form puts the cursor in the field too, so the keyboard comes up after the sentence.
+    let movesCursor: Bool
     /// New at every press, so that the same sentence is brought into sight again.
     let press = UUID()
 
-    init(_ field: Field, _ words: String) {
+    init(_ field: Field, _ words: String, movesCursor: Bool = true) {
         self.field = field
         self.words = words
+        self.movesCursor = movesCursor
         var spoken = AttributedString(words)
         // Ahead of the words of the field the cursor is moving to.
         spoken.accessibilitySpeechAnnouncementPriority = .high
@@ -40,7 +43,7 @@ struct HeldLine<Field: Hashable>: View {
         if let held, held.field == field {
             ErrorLine(held.words)
                 .id(held.press)
-                .preference(key: HeldInSight.self, value: held.press)
+                .preference(key: HeldInSight.self, value: HeldInSight.Line(press: held.press, movesCursor: held.movesCursor))
         }
     }
 }
@@ -60,27 +63,48 @@ extension View {
 
 /// The `HeldLine` on the page now.
 private nonisolated struct HeldInSight: PreferenceKey {
-    static let defaultValue: UUID? = nil
+    nonisolated struct Line: Equatable {
+        let press: UUID
+        let movesCursor: Bool
+    }
 
-    static func reduce(value: inout UUID?, nextValue: () -> UUID?) {
+    static let defaultValue: Line? = nil
+
+    static func reduce(value: inout Line?, nextValue: () -> Line?) {
         value = nextValue() ?? value
     }
 }
 
 /// Scrolls a page to the middle of the `HeldLine` that has just appeared on it. `Page` does this for every
 /// screen, so a form has nothing to wire.
+///
+/// The keyboard comes up after that, for the cursor put in the field, and the middle of the page is then
+/// lower than the middle of what is left of it: under a bar pinned at the foot, which the keyboard lifts,
+/// the sentence was covered ("Log a food"). iOS keeps only the cursor's own line in view. So the page is
+/// scrolled again as the room on it shrinks, until the room grows (the keyboard put away): a keyboard
+/// brought up later is for a field the person chose, and the page stays with that.
 struct BringsHeldIntoSight: ViewModifier {
-    @State private var press: UUID?
+    @State private var line: HeldInSight.Line?
+    /// The keyboard still to come, or up, is the one the press brought.
+    @State private var awaitsKeyboard = false
 
     func body(content: Content) -> some View {
         ScrollViewReader { scroller in
             content
                 .onPreferenceChange(HeldInSight.self) { next in
-                    Task { @MainActor in press = next }
+                    Task { @MainActor in line = next }
                 }
-                .onChange(of: press) { _, next in
+                .onChange(of: line) { _, next in
+                    awaitsKeyboard = next?.movesCursor ?? false
                     guard let next else { return }
-                    withAnimation { scroller.scrollTo(next, anchor: .center) }
+                    withAnimation { scroller.scrollTo(next.press, anchor: .center) }
+                }
+                .onScrollGeometryChange(for: CGFloat.self) { page in
+                    page.containerSize.height - page.contentInsets.top - page.contentInsets.bottom
+                } action: { before, room in
+                    if room > before { awaitsKeyboard = false }
+                    guard awaitsKeyboard, let line else { return }
+                    withAnimation { scroller.scrollTo(line.press, anchor: .center) }
                 }
         }
     }

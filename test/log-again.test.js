@@ -20,7 +20,7 @@ before(async () => {
     db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000,
   });
-  await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
+  server = await listenOn(app);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());

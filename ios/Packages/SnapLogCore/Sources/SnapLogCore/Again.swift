@@ -272,9 +272,17 @@ public struct AgainPick: Hashable, Sendable {
         total != nil ? "What it weighs this time, in grams" : "How much this time (1 is the same amount, 0.5 is half, 2 is double)"
     }
 
-    /// Said where the calories would be, with no amount.
+    /// Said where the calories would be, with no amount, unless a button has just said why under the field.
     public var enterAmount: String {
         total != nil ? "Enter the weight in grams." : "Enter how much you had."
+    }
+
+    /// What "Add it to today" and "Change the foods first" say under the field when `scaled` is nil: what
+    /// to type into an empty one, else what is wrong with what it holds. A weight in grams when every food
+    /// has one, else a share of last time.
+    public func words(held amount: String) -> String {
+        if JS.trim(amount).isEmpty { return total != nil ? MissingField.weightNow : MissingField.amountHad }
+        return total != nil ? "The weight must be a number above 0." : ProductAmount.notAnAmount
     }
 
     /// The line under the calories: "Protein 30.5 g, carbs 12 g, fat 4.1 g.", of the foods at the amount.

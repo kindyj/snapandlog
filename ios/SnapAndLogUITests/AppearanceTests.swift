@@ -122,6 +122,50 @@ final class AppearanceTests: ScreenshotTestCase {
         }
     }
 
+    /// A red action that is off can be read too, in both looks: the other weigh-ins' "Delete" while one is being
+    /// deleted, 4.2 to 1 in light and 5.2 in dark. Faded to half it was 2.2 and 2.7.
+    @MainActor
+    func testADisabledRedButtonCanBeRead() throws {
+        for look in [["-appearance", "dark"], light] {
+            let server = try startServer("weight-answers", "today-signed-in")
+            server.answer("GET", "/api/days/\(TodayTests.day(0))", try .fixture("day-empty.json", scenario: "today-answers"))
+            server.answer(
+                "GET", "/api/weights",
+                try .fixture("weights-after-save.json", scenario: "weight-answers"),
+                try .fixture("weights-after-delete.json", scenario: "weight-answers")
+            )
+            let deleting = StubHold()
+            server.answer(
+                "DELETE", "/api/weights/2026-12-08",
+                try .fixture("weigh-in-deleted.json", scenario: "weight-answers").held(by: deleting)
+            )
+            let app = launchApp(server, token: "a-made-up-token", arguments: look)
+            XCTAssertTrue(app.staticTexts["Nothing logged for this day."].waitForExistence(timeout: 30), "Today did not load")
+            app.tabBars.buttons["Weight"].tap()
+            // For the eye: the chart's three lines in both looks.
+            reach(app.descendants(matching: .any)["weight-chart"], app)
+            snap("weight-chart-\(look[1])", after: 1)
+            let log = app.buttons["weigh-in-log"]
+            reach(log, app)
+            log.tap()
+            let delete = app.buttons["Delete weight for 2026-12-08"]
+            reach(delete, app)
+            delete.tap()
+            // The question's Delete is the only button labelled just "Delete".
+            let confirm = app.buttons["Delete"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Delete did not ask first")
+            confirm.tap()
+            let other = app.buttons["Delete weight for 2026-12-07"]
+            XCTAssertTrue(waitFor { !other.isEnabled }, "the other weigh-ins' Delete is not off while one is deleted")
+            reach(other, app)
+            snap("weight-delete-off-\(look[1])", after: 1)
+            let ratio = contrast(in: other.frame.insetBy(dx: 6, dy: 6), app)
+            XCTAssertGreaterThan(ratio, 4, "a disabled red button in \(look[1]) is \(ratio) to 1")
+            deleting.release()
+            XCTAssertTrue(delete.waitForNonExistence(timeout: 10), "the deleted weigh-in is still in the log")
+        }
+    }
+
     /// A photo scrolled under the title bar leaves the title readable, in both looks: iOS chooses the bar's ink by
     /// what is under it, and in light it wrote the title in white on the page's near-white.
     @MainActor

@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb, setAdmins } from "../server/db.js";
+import { listenOn } from "./serve.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 const CODE = "4006381333931";
@@ -24,9 +25,7 @@ async function start(t, limits = {}) {
       familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => env.clock,
       limits: { outsidePerMinute: 1000, outsideVisitorPerMinute: 1000, outsideAllPerMinute: 1000, ...limits, ...more },
     });
-    const server = await new Promise((resolve) => {
-      const s = app.listen(0, "127.0.0.1", () => resolve(s));
-    });
+    const server = await listenOn(app);
     t.after(() => server.close());
     return `http://127.0.0.1:${server.address().port}`;
   };

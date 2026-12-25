@@ -61,6 +61,21 @@ const Meal = z.object({
   lookup_id: z.number().int().positive().optional(),
 });
 
+/**
+ * The person's (`user_id`) oldest photos but the one on meal `keep_id`, for makePhotoRoom: a few
+ * at a time, oldest first, so the usual case of one or two reads no further. A photo is a thumb
+ * with bytes, or else a blob; `length()` reads only a row's header, never the photo. Two reads,
+ * each by its own index: one join walking meals by day took twice as long at 30,000 meals (7 ms
+ * against 3.3 ms, measured 2026-12-07). Bound by an object of names, never by position
+ * (PHOTO_TOTALS in server/db.js says why).
+ */
+export const OLDEST_PHOTOS = `SELECT id, bytes FROM (
+         SELECT id, day, length(thumb) AS bytes FROM meals WHERE user_id = :user_id AND length(thumb) > 0 AND id != :keep_id
+         UNION ALL
+         SELECT m.id, m.day, b.bytes FROM photo_blobs b JOIN meals m ON m.id = b.meal_id
+          WHERE b.user_id = :user_id AND m.id != :keep_id AND COALESCE(length(m.thumb), 0) = 0
+       ) ORDER BY day, id LIMIT 20`;
+
 /** Adds the routes to `app`. `ctx` is createApp's, described where it is built in server/app.js. */
 export function registerMeals(app, {
   aiCall, allWeights, backupWarning, budgetWarning, db, limits, lookupFood, markSaved, now, photoCleaner, photoStore, refuseWhenFull, storage,
@@ -391,23 +406,12 @@ export function registerMeals(app, {
    * commit (photos.js).
    */
   function makePhotoRoom(userId, keepId) {
-    const stored = db.prepare(PHOTO_TOTALS).get(userId).bytes;
+    const stored = db.prepare(PHOTO_TOTALS).get({ user_id: userId }).bytes;
     let over = stored - limits.photoBytes;
-    // A few at a time, oldest first, so the usual case of one or two reads no further. A photo is
-    // a thumb with bytes, or else a blob; `length()` reads only a row's header, never the photo.
-    // Two reads, each by its own index: one join walking meals by day took twice as long at
-    // 30,000 meals (7 ms against 3.3 ms, measured 2026-12-07).
-    const oldest = db.prepare(
-      `SELECT id, bytes FROM (
-         SELECT id, day, length(thumb) AS bytes FROM meals WHERE user_id = ?1 AND length(thumb) > 0 AND id != ?2
-         UNION ALL
-         SELECT m.id, m.day, b.bytes FROM photo_blobs b JOIN meals m ON m.id = b.meal_id
-          WHERE b.user_id = ?1 AND m.id != ?2 AND COALESCE(length(m.thumb), 0) = 0
-       ) ORDER BY day, id LIMIT 20`,
-    );
+    const oldest = db.prepare(OLDEST_PHOTOS);
     let removed = 0;
     while (over > 0) {
-      const batch = oldest.all(userId, keepId);
+      const batch = oldest.all({ user_id: userId, keep_id: keepId });
       if (!batch.length) break; // only the meal just saved has a photo left
       for (const { id, bytes } of batch) {
         if (over <= 0) break;

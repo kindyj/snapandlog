@@ -98,15 +98,18 @@ test("words can be read in both looks: 4.5 to 1 on the page, on a card and on th
   }
 });
 
+/** The main button and a red one share one rule when off. */
+const OFF = "button.primary:disabled, button.danger:disabled";
+
 test("a placeholder is read at 4.5 to 1 and a disabled main button's words at 3 to 1, in both looks and in the app", () => {
   // What a rule names: "var(--muted)" is --muted.
   const named = (selector, property) => rule(selector)[property].match(/^var\((--[a-z-]+)\)$/)[1];
   assert.equal(rule("::placeholder").opacity, "1");
-  assert.equal(rule("button.primary:disabled").opacity, "1");
+  assert.equal(rule(OFF).opacity, "1");
   for (const [name, look] of [["dark", DARK], ["light", LIGHT]]) {
     const placeholder = contrast(look[named("::placeholder", "color")], look["--bg"]);
     assert.ok(placeholder >= 4.5, `${name}: a placeholder is ${placeholder.toFixed(2)}`);
-    const disabled = contrast(look[named("button.primary:disabled", "color")], look[named("button.primary:disabled", "background")]);
+    const disabled = contrast(look[named(OFF, "color")], look[named(OFF, "background")]);
     assert.ok(disabled >= 3, `${name}: a disabled main button's words are ${disabled.toFixed(2)}`);
   }
 
@@ -124,6 +127,48 @@ test("a placeholder is read at 4.5 to 1 and a disabled main button's words at 3 
     // Without a prompt, the field's title is drawn as one.
     for (const field of code.matchAll(/\b(TextField|SecureField)\(/g)) assert.match(code.slice(field.index, field.index + 400), /prompt:/, file);
   }
+});
+
+const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+/** `top` at `share` over `under`, mixed in sRGB as `opacity` does. */
+const over = (top, under, share) =>
+  `#${channels(top).map((v, i) => Math.round(v * share + channels(under)[i] * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+
+test("a disabled red button is the disabled main button's grey, 4 to 1 or more, in both looks and in the app", () => {
+  const off = rule(OFF);
+  assert.equal(off.opacity, "1");
+  assert.equal(off.background, "var(--track)");
+  assert.equal(off.color, "var(--muted)");
+  assert.equal(rule("button.link.danger:disabled").background, "none");
+  for (const [name, look] of [["dark", DARK], ["light", LIGHT]]) {
+    // On its grey fill, and, for a link, on a card and on the page.
+    for (const under of ["--track", "--card", "--bg"]) {
+      const seen = contrast(look["--muted"], look[under]);
+      assert.ok(seen >= 4, `${name}: a disabled red button on ${under} is ${seen.toFixed(2)}`);
+    }
+  }
+
+  const wide = read("ios/SnapAndLog/Shared/Buttons.swift").split("struct DangerButton")[1].split("struct LinkButton")[0];
+  assert.ok(wide.includes("isEnabled ? Theme.warn : Theme.muted"));
+  assert.ok(wide.includes("isEnabled ? Theme.card : Theme.track"));
+  assert.doesNotMatch(wide, /\.opacity\(/);
+  const small = read("ios/SnapAndLog/Features/Weight/WeightView.swift").split("struct EntryButton")[1];
+  assert.ok(small.includes("redAndOff ? Theme.muted : color"));
+  assert.ok(small.includes("redAndOff ? Theme.track : Theme.card"));
+  assert.ok(small.includes("isEnabled || redAndOff ? 1 : 0.5"));
+});
+
+test("the chart's line of each weigh-in is 3 to 1 or more against the chart, in both looks and in the app", () => {
+  const raw = rule(".chart polyline.raw");
+  assert.equal(raw.stroke, "var(--muted)");
+  for (const [name, look] of [["dark", DARK], ["light", LIGHT]]) {
+    for (const under of ["--card", "--bg"]) {
+      const seen = contrast(over(look["--muted"], look[under], Number(raw.opacity)), look[under]);
+      assert.ok(seen >= 3, `${name}: a weigh-in's line on ${under} is ${seen.toFixed(2)}`);
+    }
+  }
+  const chart = read("ios/SnapAndLog/Features/Weight/WeightChartView.swift");
+  assert.ok(chart.includes(`case .raw: Look(color: Theme.muted, stroke: StrokeStyle(lineWidth: ${parseFloat(raw["stroke-width"])}), lineOpacity: ${raw.opacity})`));
 });
 
 test("every page says it is dark before its stylesheet comes, and the installed app opens dark", () => {

@@ -19,6 +19,7 @@ import {
 import { HEALTH_CONSENT, accountName, createApp, madeUpName } from "../server/app.js";
 import { hashPassword, sha } from "../server/auth.js";
 import { openDb, setAdmins } from "../server/db.js";
+import { listenOn } from "./serve.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 const VERSION = "1.0";
@@ -299,9 +300,7 @@ async function site(run, options = {}) {
     familyCode: "pancakes", apple: fakeApple, secureCookies: true, signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => time,
     ...options,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   /** One request. `version` null sends no app version (a browser's request); `bearer` the app's token. */
   const ask = async (method, url, { bearer, version = VERSION, body, type = "application/json", from = "10.7.0.1", cookie } = {}) => {

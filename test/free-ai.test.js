@@ -21,6 +21,7 @@ import { hashPassword } from "../server/auth.js";
 import { openDb, setAdmins } from "../server/db.js";
 import { fakeGoogle } from "../server/google.js";
 import { makeShutdown, stopWaitMs } from "../server/shutdown.js";
+import { listenOn } from "./serve.js";
 
 const PASSWORD = "longenough";
 const HASH = await hashPassword(PASSWORD); // one hash for every account here: signing in still checks it
@@ -86,9 +87,7 @@ async function start(
     seatTickMs: DAY,
     limits: { mailVisitorPerHour: 1000, mailNetworkPerHour: 1000, hashVisitorPer15Min: 1e6, ...limits },
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   t.after(() => {
     app.locals.stopMail();
     app.locals.stopSeats();

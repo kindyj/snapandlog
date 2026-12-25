@@ -413,6 +413,21 @@ export async function deploy(argv, io) {
     kudu.trouble = how;
     kudu.local = local;
   }
+  /**
+   * read() takes the body of an answer to url. From Kudu, a body that does not come within the
+   * request's time limit (which covers the body too), or whose connection drops, is no answer.
+   */
+  async function readBody(url, askedAt, read) {
+    try {
+      return await read();
+    } catch (e) {
+      // "terminated" is what fetch says when the connection drops under a body.
+      const noAnswer = e.name === "TimeoutError" || e.message === "terminated";
+      if (!noAnswer || audienceFor(url) !== KUDU_AUDIENCE) throw e;
+      kuduFailed(`no answer: ${fetchErrorText(e)}`);
+      throw new KuduNotAnswering(fetchErrorText(e), { url, ms: io.now() - askedAt, cause: e });
+    }
+  }
   async function json(url) {
     const askedAt = io.now();
     const res = await call(url);
@@ -420,16 +435,9 @@ export async function deploy(argv, io) {
       await res.body?.cancel();
       const text = `${where(url)} answered ${res.status}`;
       if (res.status >= 500 && audienceFor(url) === KUDU_AUDIENCE) throw new KuduNotAnswering(text, { url, status: res.status, ms: io.now() - askedAt });
-      throw new Error(text);
+      throw new Refused(text);
     }
-    try {
-      return await res.json();
-    } catch (e) {
-      // The request's time limit covers the body too: one that does not come in time is no answer.
-      if (e.name !== "TimeoutError" || audienceFor(url) !== KUDU_AUDIENCE) throw e;
-      kuduFailed(`no answer: ${fetchErrorText(e)}`);
-      throw new KuduNotAnswering(fetchErrorText(e), { url, ms: io.now() - askedAt, cause: e });
-    }
+    return readBody(url, askedAt, () => res.json());
   }
 
   // --- What the host says ---
@@ -712,7 +720,7 @@ export async function deploy(argv, io) {
         const url = vfs(`${folder}${id}.json`);
         const res = await call(url);
         if (res.ok) {
-          text = await res.text();
+          text = await readBody(url, readAt, () => res.text());
           continue;
         }
         await res.body?.cancel();

@@ -78,7 +78,7 @@ const state = {
   signup: null, // { email, name, code }: signed in with Google, still owing a name and the invite code
   notice: null, // { text, bad }: what came of linking a Google account (Settings), or of saving a meal (Today)
   feedback: null, // { text, sent, error }: the message being written on the settings screen (issue #101)
-  feedbackList: null, // an admin's read of the messages: { messages, next_before, error }, once asked for
+  feedbackList: null, // an admin's read of the messages: { messages, next_before, error, deleting }, once asked for (deleting: the place of the one "Delete" was pressed on)
   deleting: null, // { password, error }: the second step of deleting the account, once it is asked for
   mailLink: null, // { kind: "verify" | "reset", token, ... }: a link from an email, opened (issue #5)
   forgot: null, // { email, sent }: the "Forgot password?" screen
@@ -5644,7 +5644,7 @@ function feedbackCard() {
       "div",
       { class: "muted small" },
       "We read these, but we cannot answer: the app sends no replies, by email or here, so do not wait for a reply. " +
-        "Do not write anything you want kept private. Your message is saved with your name and the time, and goes when you delete your account (backup copies keep it for up to about 120 days).",
+        "Do not write anything you want kept private. Your message is saved with your name and the time for up to 90 days, or until you delete your account if that is sooner (backup copies keep it for up to about 120 days more).",
     ),
     fb.error && h("div", { class: "error", role: "alert" }, fb.error),
     fb.sent && h("div", { class: "notice", role: "status" }, "Thank you. Your message was sent."),
@@ -5697,7 +5697,10 @@ function supportCard() {
   );
 }
 
-/** Settings, admins only: what people have sent, newest first, 50 at a time, all as text nodes. */
+/**
+ * Settings, admins only: what people have sent, newest first, 50 at a time, all as text nodes. Each can
+ * be deleted, in two steps so one tap cannot do it.
+ */
 function feedbackReadCard() {
   const list = state.feedbackList;
   const load = (before) =>
@@ -5710,13 +5713,34 @@ function feedbackReadCard() {
         state.feedbackList = { messages: before ? list.messages : [], next_before: null, error: err.message };
       }
     });
+  // A message's place, as the server names one: its id can be given out again once it is deleted.
+  const placeOf = (m) => `${m.created_at},${m.id}`;
+  const ask = (place) => {
+    list.deleting = place;
+    render();
+  };
+  const remove = (place) =>
+    run("Deleting…", async () => {
+      try {
+        await api("DELETE", `/api/admin/feedback/${encodeURIComponent(place)}`);
+      } catch (err) {
+        if (err.stale || !state.user) throw err;
+        // A 404: already gone, by its 90 days, its account or another tab. It leaves the list all the same.
+        if (err.status !== 404) {
+          list.error = err.message;
+          return;
+        }
+      }
+      state.feedbackList = { ...list, messages: list.messages.filter((m) => placeOf(m) !== place), deleting: null, error: "" };
+    });
   if (!list) return h("div", { class: "card stack" }, h("strong", {}, "Messages from people"), h("button", { type: "button", class: "wide", onclick: () => load() }, "Show messages"));
   return h(
     "div",
     { class: "card stack" },
     h("strong", {}, "Messages from people"),
     list.error && h("div", { class: "error", role: "alert" }, list.error),
-    list.messages.length === 0 && !list.error && h("div", { class: "muted" }, "Nothing has been sent."),
+    h("div", { class: "muted small" }, "Each message is deleted 90 days after it was sent."),
+    list.messages.length === 0 && !list.next_before && !list.error && h("div", { class: "muted" }, "There are no messages."),
     list.messages.map((m) =>
       h(
         "div",
@@ -5724,6 +5748,15 @@ function feedbackReadCard() {
         h("div", { class: "muted small" }, `${m.name} (id ${m.user_id}), ${m.created_at} UTC`),
         // pre-wrap keeps the person's line breaks; it is still a text node.
         h("div", { style: "white-space:pre-wrap;overflow-wrap:anywhere" }, m.message),
+        list.deleting === placeOf(m)
+          ? h(
+              "div",
+              { class: "stack" },
+              h("div", {}, "Delete this message? It cannot be undone."),
+              h("button", { type: "button", onclick: () => ask(null) }, "Keep it"),
+              h("button", { type: "button", class: "danger", onclick: () => remove(placeOf(m)) }, "Delete for good"),
+            )
+          : h("button", { type: "button", class: "danger", "aria-label": `Delete the message from ${m.name}, ${m.created_at} UTC`, onclick: () => ask(placeOf(m)) }, "Delete…"),
       ),
     ),
     list.next_before && h("button", { type: "button", class: "wide", onclick: () => load(list.next_before) }, "Show older"),

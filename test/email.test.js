@@ -15,6 +15,7 @@ import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { hashPassword, sha } from "../server/auth.js";
 import { openDb, setAdmins } from "../server/db.js";
 import { MailError } from "../server/mail.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -120,9 +121,7 @@ async function start(t, { mail = mailbox(), limits = {}, publicUrl = PUBLIC_URL,
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", publicUrl, signupsPerDay: 1000, signupsPerVisitor: 1000, mail, limits, now: () => clock, mailTickMs, secureCookies,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   t.after(() => {
     app.locals.stopMail();
     server.closeAllConnections();

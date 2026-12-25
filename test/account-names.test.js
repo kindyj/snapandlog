@@ -9,6 +9,7 @@ import { fakeApple, fakeAppleToken } from "../server/apple.js";
 import { hashPassword } from "../server/auth.js";
 import { openDb } from "../server/db.js";
 import { fakeGoogle } from "../server/google.js";
+import { listenOn } from "./serve.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 const PASSWORD = "longenough";
@@ -33,9 +34,7 @@ async function site(run, options = {}) {
     // Every request here comes from one address, so the limit on its password hashes (tested in auth.test.js) is lifted.
     limits: { hashVisitorPer15Min: 1e6 }, ...options,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   const jar = new Map();
   const ask = async (method, url, body, headers = {}) => {

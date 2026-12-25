@@ -10,6 +10,7 @@ import {
 } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb, setAdmins } from "../server/db.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -765,7 +766,7 @@ test("with no COMPARE_MODELS an admin gets the usual model's one estimate, and n
   const own = openDb(":memory:");
   const claude = new Anthropic({ apiKey: "test-key", maxRetries: 0, fetch: stubFetch });
   const app = createApp({ db: own, familyCode: "pancakes", analyze: makeAnalyzer({ client: claude }), compareAnalyzers: [] });
-  const s = await new Promise((resolve) => { const l = app.listen(0, "127.0.0.1", () => resolve(l)); });
+  const s = await listenOn(app);
   t.after(() => s.close());
   const post = (url, body, cookie = "") =>
     fetch(`http://127.0.0.1:${s.address().port}${url}`, { method: "POST", headers: { "Content-Type": "application/json", cookie }, body: JSON.stringify(body) });

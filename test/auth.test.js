@@ -9,6 +9,7 @@ import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { timeOneHash } from "../server/auth.js";
 import { openDb } from "../server/db.js";
 import { fakeGoogle } from "../server/google.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -24,9 +25,7 @@ async function site(run, options = {}) {
     familyCode: "pancakes", dailyAiLimit: 50, secureCookies: true, google: fakeGoogle, publicUrl: "https://app.example",
     signupsPerDay: 1000, signupsPerVisitor: 1000, ...options,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   let made = 0;
 

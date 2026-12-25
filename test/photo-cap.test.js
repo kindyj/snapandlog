@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, LIMITS, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
+import { listenOn } from "./serve.js";
 
 // The cap on photo downloads per account per UTC day (issue #287).
 
@@ -15,9 +16,7 @@ async function start(limits = {}, db = openDb(":memory:")) {
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => clock, limits,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   async function person(name, photos = 2) {
     const reg = await fetch(`${base}/api/register`, {

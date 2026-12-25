@@ -12,6 +12,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze
 import { createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
 import { readCommit } from "../server/version.js";
+import { listenOn } from "./serve.js";
 
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "version-test-"));
@@ -70,9 +71,7 @@ test("the server's commit is null when the file is not a commit hash", () => {
 test("GET /api/version answers the commit to anyone, uncached", async () => {
   for (const commit of ["abc1234", null]) {
     const app = createApp({ db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader, commit });
-    const server = await new Promise((resolve) => {
-      const s = app.listen(0, "127.0.0.1", () => resolve(s));
-    });
+    const server = await listenOn(app);
     try {
       const res = await fetch(`http://127.0.0.1:${server.address().port}/api/version`);
       assert.equal(res.status, 200);

@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
+import { listenOn } from "./serve.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 const PASSWORD = "12345678";
@@ -39,9 +40,7 @@ async function site(t, run) {
     readLabel: fakeLabelReader, familyCode: CODE, secureCookies: true, signupsPerDay: 1000, signupsPerVisitor: 1000,
     mail: { send: async () => {} }, publicUrl: "https://example.test", mailTickMs: 24 * 60 * 60 * 1000, now: () => clock,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   let made = 0;
   const browser = () => {

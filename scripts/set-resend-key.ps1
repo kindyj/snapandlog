@@ -46,7 +46,9 @@
 #   2. Saves it as the app setting. This restarts the app (about a minute).
 #   3. Reads the setting back and compares it with what was typed, without
 #      printing either.
-#   4. Waits until the site answers again, and asks it whether email is on.
+#   4. Waits, up to 6 minutes, for a process other than the one that answered before
+#      the save, and says whether /api/config then has email on. If no process was
+#      named before the save and the wait succeeds, says that it cannot tell.
 #
 # Do NOT deploy for 5 minutes after this script ends. A deploy sent while the
 # app is restarting is cut off mid-build and takes the site down (see "Never
@@ -69,6 +71,7 @@ $app = 'snapandlog'
 # The app's own azurewebsites.net address answers 403 to everyone but
 # Cloudflare, so the check goes through the public address.
 $site = 'https://snapandlog.com/'
+. (Join-Path $PSScriptRoot 'wait-for-restart.ps1')
 # The same sender as server/mail.js. Resend sends only from a verified domain,
 # and a key restricted to a domain only from that one.
 $from = 'Snap and Log <no-reply@mail.snapandlog.com>'
@@ -279,6 +282,7 @@ if ($SkipDeployCheck) {
 # --- 2. Save it as the app setting -----------------------------------------
 # az reads the setting from a file ("@path"), so the key is never an argument
 # of any process.
+$oldProcess = Get-OldProcess $site   # before the save, for step 4
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("snapandlog-key-" + [guid]::NewGuid().ToString('N') + '.json')
 try {
     [System.IO.File]::WriteAllText($tmp, '{}', [System.Text.UTF8Encoding]::new($false))
@@ -306,31 +310,20 @@ if (-not [string]::Equals($live, '[the key]', [StringComparison]::Ordinal)) {
 $live = $null
 Write-Host '  Azure now holds the key.'
 
-# --- 4. Wait for the site, and ask it whether email is on -------------------
-Write-Host 'Waiting for the site to come back...'
-Start-Sleep -Seconds 20   # give the restart time to begin
-$deadline = (Get-Date).AddMinutes(6)
-$up = $false
-while ((Get-Date) -lt $deadline) {
-    try {
-        $r = Invoke-WebRequest -Uri $site -UseBasicParsing -TimeoutSec 20
-        if ($r.StatusCode -eq 200) { $up = $true; break }
-    } catch { }
-    Start-Sleep -Seconds 10
-}
-if (-not $up) {
-    throw "The key was saved, but $site has not answered 200 in 6 minutes. Look at the app's log before doing anything else."
+# --- 4. Wait for the restarted app, and ask it whether email is on ----------
+Write-Host 'Waiting for the restarted app to answer...'
+$restarted = Wait-Restart $site $oldProcess 'mail'
+if (-not $restarted) {
+    throw "The key was saved and read back, but 6 minutes passed without three answers in a row from a restarted app at $site. Look at the app's log before doing anything else."
 }
 
-# /api/config says { google, mail }. The code before issue #5 says nothing of mail.
-$config = Invoke-RestMethod -Uri "${site}api/config" -TimeoutSec 20
 Write-Host ''
-if ($null -eq $config.mail) {
-    Write-Host 'Done. The key is saved. The code running now does not send email yet: email goes on with the next deploy. Wait 5 minutes before deploying.'
-} elseif ($config.mail) {
-    Write-Host 'Done. The site is answering, and says email is on. Wait 5 minutes before any deploy.'
+if (-not $oldProcess) {
+    Write-Warning "The key is saved, but this script could not tell whether the process that answers is the restarted app: none was named before the save. Ask ${site}api/config in a few minutes: mail is true when email is on. Wait 5 minutes before any deploy."
+} elseif ($restarted.Value -eq 'True') {
+    Write-Host 'Done. The restarted app says email is on. Wait 5 minutes before any deploy.'
 } else {
-    Write-Warning "The key is saved, but the site says email is off. The app's log says why at each start, in a line ending 'so no email is sent' (for example, PUBLIC_URL not set to https://snapandlog.com)."
+    Write-Warning "The key is saved, but the restarted app says email is off. The app's log says why at each start, in a line ending 'so no email is sent' (for example, PUBLIC_URL not set to https://snapandlog.com)."
 }
 
 # Azure holds the key and it read back the same, so the file is not needed.

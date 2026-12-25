@@ -55,7 +55,7 @@ Design C, "Road to goal", built 2026-12-06 with the decisions Josh left on the i
   - The weight field's placeholder is "Weight", with "lb" written after the field, so nothing is cut at 320 px; on a screen too narrow for one line, Save takes a line of its own.
   - The field is never narrower than its placeholder (`min-width` in `.logrow .logweight`), so Save moves down before the word is cut: seen in Edge and Chrome at 320, 360 and 390 px.
 - **The lead card.** Losing: the pounds to go, a bar from the start weight to the goal weight filled to the 7-day average, and one sentence on the average against today's point on the goal line.
-  - The bar's words are "Start 248 lb" and "Goal 198 lb" under its two ends and the next milestone's weight over its tick; every 10 lb mark and size between start and goal has a tick, the next one thicker.
+  - The bar's words are "Start 268 lb" and "Goal 214 lb" under its two ends and the next milestone's weight over its tick; every 10 lb mark and size between start and goal has a tick, the next one thicker.
   - Widths and tick places are set through `h()`'s `style` (`el.style.cssText`), which the page's CSP allows.
   - Goal reached: "Goal reached", the bar full.
   - No goal weight (Josh): the 7-day average leads, with a "Set a goal weight" link that opens Settings at the calculated plan with the goal weight field focused (`openGoalWeight`), and nothing read from the goal line (no "above today's goal").
@@ -64,7 +64,7 @@ Design C, "Road to goal", built 2026-12-06 with the decisions Josh left on the i
   - It is pure: no clock, no database. The page only draws its `rows`.
   - Each row is one of `start`, `now`, `mark` (a 10 lb mark), `waist`, `shirt` (a smaller size, as the projections give them), `date` (a special date) and `goal`.
   - The goal weight is always the last row (Josh).
-- **10 lb marks fall on round numbers** (`tenPoundMarks`): every multiple of 10 strictly between the start weight and the goal weight, so a start of 248 gives 240, 230 and on, never 238.
+- **10 lb marks fall on round numbers** (`tenPoundMarks`): every multiple of 10 strictly between the start weight and the goal weight, so a start of 268 gives 260, 250 and on, never 258.
   - With no goal weight (no plan, or a plan without one) only the next two marks below the average are rows, and only the next two smaller sizes of each kind not yet reached (Josh said two marks; the sizes are cut the same way so the list has an end).
   - With no goal weight the shirt sizes are first cut to the three below the size given (`SHIRT_SIZES_WITHOUT_GOAL`), so fewer than two may be left ahead; sizes already reached stay as rows.
   - While gaining there are no marks.

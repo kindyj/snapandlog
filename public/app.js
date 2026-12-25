@@ -335,7 +335,7 @@ function beginAccount(user) {
  * when the start-up code has not run (the tests) or is over.
  */
 let startCheck = Promise.resolve();
-let accountEpoch = 0; // moves when the page forgets an account it held, and when one signs in or up
+let accountEpoch = 0; // moves when the page forgets an account it held, when one signs in or up, and on a password reset
 let adminModule = null; // the admin screen's module (adminModuleCard), once an admin has opened Settings
 
 /** A request whose answer came after the page forgot the account it was sent for, or another signed in: nothing to show. */
@@ -973,13 +973,7 @@ function viewConsent() {
       } catch (err) {
         throw err.status === 409 ? new Error(await showNewConsent(f, err.message)) : err;
       }
-      state.consentForm = null;
-      state.behindConsent = "";
-      state.error = f.said;
-      // Today and Weight load again. Any other view is as it was left; the camera, which render() stopped, starts.
-      if (state.view === "today") await loadDay();
-      if (state.view === "weight") await loadWeights();
-      if (state.view === "scan") startCamera();
+      await showBehindConsent();
     });
   };
   return h(
@@ -997,6 +991,21 @@ function viewConsent() {
       h("p", { class: "muted small" }, "If you do not agree, Settings is where you can download everything the app holds about you, or delete your account."),
     ),
   );
+}
+
+/**
+ * What "Before you go on" stood in front of, once the consent is no longer asked: agreed to here, or elsewhere
+ * and heard of from a later answer. Today and Weight load again, so what was said before (an earlier load's
+ * failure, say) is not said over them. Any other view is as it was left, with what it said; the camera, which
+ * render() stopped, starts.
+ */
+async function showBehindConsent() {
+  const load = { today: loadDay, weight: loadWeights }[state.view];
+  state.error = load ? "" : (state.consentForm?.said ?? "");
+  state.consentForm = null;
+  state.behindConsent = "";
+  await load?.();
+  if (state.view === "scan") startCamera();
 }
 
 /**
@@ -1223,6 +1232,9 @@ function viewMailLink() {
       const { name } = await api("POST", "/api/password/reset", { token: m.token, password: password.value }, { anyAccount: true });
       // The server has ended every session of the account, and this browser's.
       forgetAccountData();
+      // The generation moves even when no account was on the page: the start-up's `/api/me` may
+      // still be out, sent with the session this browser held, and its answer is not to be kept.
+      accountEpoch += 1;
       Object.assign(state, {
         mailLink: null, authMode: "login", authName: name,
         goodbye: "Your password is changed, and the account is signed out on every phone and browser. Sign in with your new password.",
@@ -4649,7 +4661,7 @@ function logRow(today) {
   );
 }
 
-/** "Your 7-day average is 229.5 lb, 4.2 lb above today's goal of 225.3 lb." Today's goal is the goal line's weight today. */
+/** "Your 7-day average is 247.8 lb, 15.2 lb above today's goal of 232.6 lb." Today's goal is the goal line's weight today. */
 function averageSentence(s) {
   if (s.goal_lb == null) return `Your 7-day average is ${s.avg_lb} lb.`;
   const gap = round1(s.avg_lb - s.goal_lb);
@@ -4688,7 +4700,7 @@ function leadCard(road, s) {
 
 /**
  * The bar from the start weight to the goal weight: filled to the 7-day average, with a tick at each
- * 10 lb mark and size between them. The words: "Start 248 lb" and "Goal 198 lb" under its two ends,
+ * 10 lb mark and size between them. The words: "Start 268 lb" and "Goal 214 lb" under its two ends,
  * and the next milestone's weight over its tick. Widths and places go through el.style (h()), which
  * the page's policy allows.
  */
@@ -5840,24 +5852,27 @@ function deleteAccountCard() {
 const TAB_VIEWS = ["today", "weight", "settings"];
 
 /**
- * A tab, tapped. While "Before you go on" is up, or Settings is open past it, the view it stands in front of
- * is kept as it was, so agreeing gives it back: Today and Weight then lead back to a meal or another entry
- * not yet saved, not away from it, and to their own view without starting its forms again.
+ * A tab, tapped. While "Before you go on" is up, the view it stands in front of is held for as long as Settings
+ * is open past it, and Today and Weight lead back to a meal or another entry not yet saved, not away from it,
+ * and to their own view without starting its forms again. That holds too when the consent has been given by the
+ * time a tab leads back, as when it was agreed to on another device and a save in Settings brought that answer.
  */
 function goTab(view) {
-  if (state.user?.needs_consent) {
-    if (state.view !== "settings") {
-      state.behindConsent = state.view;
-      if (state.consentForm) state.consentForm.said ??= state.error;
-    }
+  if (state.user?.needs_consent && state.view !== "settings") {
+    state.behindConsent = state.view;
+    if (state.consentForm) state.consentForm.said ??= state.error;
+  }
+  if (view !== "settings") {
     const held = state.behindConsent;
-    if (view !== "settings" && held && (held === view || !TAB_VIEWS.includes(held))) {
-      state.error = "";
+    state.behindConsent = "";
+    if (held && (held === view || !TAB_VIEWS.includes(held))) {
       state.view = held;
+      if (!state.user.needs_consent) return run("", showBehindConsent);
+      state.error = "";
       return render();
     }
     // Another view: what the last one said is not its own.
-    if (view !== "settings" && state.consentForm) state.consentForm.said = "";
+    if (state.consentForm) state.consentForm.said = "";
   }
   go(view);
 }

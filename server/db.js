@@ -719,17 +719,21 @@ export function keepBirthYears(db, log = console.log) {
 export const photoTag = (bytes) => crypto.createHash("sha256").update(bytes).digest("base64url").slice(0, 16);
 
 /**
- * One person's photos, `n` and their `bytes`, whichever store holds each (issue #138), with `?`
- * the person's id. A meal is counted once: by its blob's row when it has one, else by the bytes
+ * One person's photos, `n` and their `bytes`, whichever store holds each (issue #138), bound as
+ * `{ user_id }`. A meal is counted once: by its blob's row when it has one, else by the bytes
  * of its thumb. A meal with both (a photo copied to Blob Storage that keeps its database copy) is
  * the same photo twice. Index-only reads: photo_blobs_user, and meals_user_photo with one probe
  * of photo_blobs per photo still in the database.
+ *
+ * A value used more than once is a named parameter bound by an object, never a numbered one:
+ * node:sqlite before Node 22.20 skips a numbered parameter when binding by position, and
+ * `engines` allows 22.13 (test/sql-parameters.test.js).
  */
 export const PHOTO_TOTALS = `
-  SELECT (SELECT COUNT(*) FROM photo_blobs WHERE user_id = ?1) + d.n AS n,
-         (SELECT COALESCE(SUM(bytes), 0) FROM photo_blobs WHERE user_id = ?1) + d.bytes AS bytes
+  SELECT (SELECT COUNT(*) FROM photo_blobs WHERE user_id = :user_id) + d.n AS n,
+         (SELECT COALESCE(SUM(bytes), 0) FROM photo_blobs WHERE user_id = :user_id) + d.bytes AS bytes
     FROM (SELECT COUNT(*) AS n, COALESCE(SUM(length(m.thumb)), 0) AS bytes FROM meals m
-           WHERE m.user_id = ?1 AND length(m.thumb) > 0 AND NOT EXISTS (SELECT 1 FROM photo_blobs b WHERE b.meal_id = m.id)) d`;
+           WHERE m.user_id = :user_id AND length(m.thumb) > 0 AND NOT EXISTS (SELECT 1 FROM photo_blobs b WHERE b.meal_id = m.id)) d`;
 
 /**
  * Tags every photo that has no tag yet: all of them the first time, none after. In batches of

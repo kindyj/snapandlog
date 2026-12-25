@@ -80,7 +80,7 @@ function find(node, test) {
  */
 function page({ user = { id: 1, name: "Lou" }, search = "" } = {}) {
   const state = {
-    user, view: "weight", day: "2026-12-06", road: { avg_lb: 229.5 }, weights: [{ day: "2026-12-05", weight_lb: 229.5 }],
+    user, view: "weight", day: "2026-12-06", road: { avg_lb: 247.8 }, weights: [{ day: "2026-12-05", weight_lb: 247.8 }],
     specialDates: [{ id: 1, name: "Wedding" }], error: "", busy: "", config: { google: false }, authMode: "login",
   };
   const asked = [];
@@ -124,7 +124,7 @@ test("an answer for the account the page has forgotten is thrown away when it ar
   await settle();
   p.forgetAccountData();
   p.state.user = { id: 2, name: "Ana" };
-  p.asked[0].answer(200, { road: { avg_lb: 229.5 }, special_dates: [{ id: 1, name: "Wedding" }] });
+  p.asked[0].answer(200, { road: { avg_lb: 247.8 }, special_dates: [{ id: 1, name: "Wedding" }] });
   await load;
   assert.equal(p.state.road, null, "Lou's road is not drawn for Ana");
   assert.deepEqual(p.state.specialDates, []);
@@ -138,7 +138,7 @@ test("a 401 forgets the account, and an answer still on its way for it is thrown
     p.state.weights = (await p.api("GET", "/api/weights")).weights;
   });
   const second = p.run("", async () => {
-    await p.api("PUT", "/api/weights/2026-12-06", { weight_lb: 229 });
+    await p.api("PUT", "/api/weights/2026-12-06", { weight_lb: 247 });
   });
   await settle();
   p.asked[1].answer(401, { error: "Please sign in." });
@@ -148,7 +148,7 @@ test("a 401 forgets the account, and an answer still on its way for it is thrown
   assert.deepEqual(p.state.specialDates, []);
   assert.equal(p.state.view, "today");
   assert.equal(p.state.error, "Please sign in.", "the sign-in screen says why");
-  p.asked[0].answer(200, { weights: [{ day: "2026-12-05", weight_lb: 229.5 }] });
+  p.asked[0].answer(200, { weights: [{ day: "2026-12-05", weight_lb: 247.8 }] });
   await first;
   assert.deepEqual(p.state.weights, [], "the weigh-ins that came after it are not kept");
   assert.equal(p.state.error, "Please sign in.");
@@ -381,6 +381,55 @@ for (const [held, lands] of [
     assert.equal(started, true, "the start-up is over");
   });
 }
+
+/**
+ * A reset link opened in a browser that holds Lou's session, and "Save new password" answered while
+ * the start-up's /api/me, sent with that session, is still out. No account is on the page.
+ */
+async function resetWithMeOut() {
+  const { p, over } = await startWithMeOut();
+  const m = { kind: "reset", token: TOKEN, about: { name: "Nia" }, password: "a new password" };
+  p.state.mailLink = m;
+  find(p.viewMailLink(), (n) => n.tag === "form").attrs.onsubmit({ preventDefault() {} });
+  await settled();
+  const reset = p.asked.at(-1);
+  assert.equal(reset.url, "/api/password/reset");
+  reset.answer(200, { name: "Nia" });
+  await settled();
+  assert.equal(p.state.mailLink, null, "the sign-in screen is up");
+  return { p, over };
+}
+
+test("the start-up's account, answered after a password reset signed the browser out, is not put back on the page", async () => {
+  const { p, over } = await resetWithMeOut();
+  const sent = p.asked.length;
+  p.asked[1].answer(200, { user: LOU }); // answered by the server before the reset, landing after it
+  await settled();
+  assert.equal(p.state.user, null, "nobody is signed in");
+  assert.equal(p.asked.length, sent, "and nothing of Lou's is asked for");
+  assert.match(p.state.goodbye, /^Your password is changed/);
+  assert.equal(p.state.error, "");
+  await over;
+});
+
+test("the first sign-in after a password reset is kept, pressed while the start-up check is still out", async () => {
+  const { p, over } = await resetWithMeOut();
+  pressSignInNia(p);
+  await settled();
+  p.asked[1].answer(200, { user: LOU });
+  await settled();
+  // The browser holds no session now, so anything asked for Lou before the sign-in is refused.
+  p.asked.find((a) => a.url === "/api/days/2026-12-06")?.answer(401, { error: "Please sign in." });
+  await settled();
+  p.asked.findLast((a) => a.url === "/api/login").answer(200, { user: NIA });
+  await settled();
+  assert.equal(p.state.user, NIA, "Nia is signed in at the first press");
+  p.asked.at(-1).answer(200, NIA_DAY);
+  await settled();
+  assert.equal(p.state.dayData, NIA_DAY);
+  assert.equal(p.state.error, "");
+  await over;
+});
 
 test("the start-up's config is kept when the generation moves while it is out: it holds nothing of an account", async () => {
   const p = page(); // Lou is held, so forgetting him moves the generation

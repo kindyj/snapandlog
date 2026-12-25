@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, LIMITS, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
+import { listenOn } from "./serve.js";
 
 // The cap on photo downloads per account per UTC day (issue #287).
 
@@ -15,9 +16,7 @@ async function start(limits = {}, db = openDb(":memory:")) {
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => clock, limits,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   async function person(name, photos = 2) {
     const reg = await fetch(`${base}/api/register`, {
@@ -219,6 +218,133 @@ test("a download that fails before its first byte gives its place back", async (
     assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM export_days").get().n, 0, "the place came back");
   } finally {
     console.error = log;
+    t.close();
+  }
+});
+
+/** `real`, with each export_days statement that matches `match` failing with SQLite's `errcode` while `on()` is true. */
+function failingDb(real, match, errcode, on) {
+  return new Proxy(real, {
+    get(target, prop) {
+      if (prop === "prepare") {
+        return (sql) => {
+          const statement = target.prepare(sql);
+          if (!on() || !match.test(sql)) return statement;
+          const fail = () => {
+            throw Object.assign(new Error(`refused with ${errcode}`), { code: "ERR_SQLITE_ERROR", errcode, errstr: "refused" });
+          };
+          return { run: fail, get: fail, all: fail };
+        };
+      }
+      const value = target[prop];
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+/** Runs `fn` with console.error kept, and gives `fn` what was said so far. */
+async function quietly(fn) {
+  const said = [];
+  const log = console.error;
+  console.error = (...a) => said.push(a.join(" "));
+  try {
+    await fn(() => said.join("\n"));
+  } finally {
+    console.error = log;
+  }
+}
+
+test("an I/O error on the count's write sends the ZIP uncounted", async () => {
+  // SQLITE_IOERR, and two of its extended codes: IOERR_WRITE and IOERR_FSYNC.
+  for (const errcode of [10, 778, 1034]) {
+    const real = openDb(":memory:");
+    let failing = false;
+    const t = await start({}, failingDb(real, /^\s*(INSERT INTO|DELETE FROM) export_days/, errcode, () => failing));
+    try {
+      await quietly(async (said) => {
+        const ann = await t.person("Ann", 3);
+        failing = true;
+        const res = await zip(ann);
+        assert.equal(res.status, 200, String(errcode));
+        assert.ok((await res.arrayBuffer()).byteLength > 22);
+        assert.match(said(), /the photo download count could not be written/);
+        assert.equal(real.prepare("SELECT COUNT(*) AS n FROM export_days").get().n, 0, "uncounted");
+      });
+    } finally {
+      t.close();
+    }
+  }
+});
+
+test("a failed download whose place cannot be given back still answers a plain error, and the log says so", async () => {
+  // SQLITE_BUSY and SQLITE_FULL on the statement that takes one off the day's count.
+  for (const errcode of [5, 13]) {
+    const real = openDb(":memory:");
+    const t = await start({
+      zip: { bytes: 5000 },
+      // Between the list and the first read, the first photo grows past what the ZIP holds here.
+      exportHook: async (number) => {
+        if (number === 0) real.prepare("UPDATE meals SET thumb = ? WHERE id = (SELECT MIN(id) FROM meals)").run(Buffer.alloc(6000, 1));
+      },
+    }, failingDb(real, /^UPDATE export_days SET n = n - 1/, errcode, () => true));
+    try {
+      await quietly(async (said) => {
+        const ann = await t.person("Ann", 2);
+        const res = await zip(ann);
+        assert.equal(res.status, 500);
+        assert.match(res.headers.get("content-type"), /^application\/json/, String(errcode));
+        assert.equal(res.headers.get("content-disposition"), null);
+        assert.equal(typeof (await res.json()).error, "string");
+        assert.equal(real.prepare("SELECT n FROM export_days WHERE user_id = ?").get(ann.id).n, 1, "the place stays used");
+        assert.match(said(), new RegExp(`PHOTO DOWNLOAD PLACE KEPT: user ${ann.id}\\b.*refused with ${errcode}`));
+        assert.match(said(), /outgrew a plain ZIP/, "the download's own failure is logged too");
+      });
+    } finally {
+      t.close();
+    }
+  }
+});
+
+test("places taken by another server between this one's statements still count against the 3", async () => {
+  const real = openDb(":memory:");
+  let other = null; // the id whose places "another server" takes
+  let theirs = 0;
+  // What a second process on the same database could do between two of this one's statements: take
+  // a place, if one is left, after any statement here that reads or writes the day's count.
+  const takeOne = () => {
+    theirs += Number(real.prepare("UPDATE export_days SET n = n + 1 WHERE user_id = ? AND n < 3").run(other).changes);
+  };
+  const db = new Proxy(real, {
+    get(target, prop) {
+      if (prop === "prepare") {
+        return (sql) => {
+          const statement = target.prepare(sql);
+          if (other === null || !/export_days/.test(sql) || /^\s*DELETE/.test(sql)) return statement;
+          const then = (method) => (...args) => {
+            const result = statement[method](...args);
+            takeOne();
+            return result;
+          };
+          return { run: then("run"), get: then("get"), all: then("all") };
+        };
+      }
+      const value = target[prop];
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const t = await start({}, db);
+  try {
+    const ann = await t.person("Ann");
+    // One place left.
+    for (let i = 0; i < 2; i++) await (await zip(ann)).arrayBuffer();
+    other = ann.id;
+    const res = await zip(ann);
+    await res.arrayBuffer();
+    const ours = res.status === 200 ? 1 : 0;
+    takeOne(); // the other server asks once more
+    assert.equal(ours + theirs, 1, "the last place went to one download only");
+    assert.equal(real.prepare("SELECT n FROM export_days WHERE user_id = ?").get(ann.id).n, 3);
+  } finally {
     t.close();
   }
 });

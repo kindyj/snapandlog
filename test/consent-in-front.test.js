@@ -51,6 +51,7 @@ function page(state, server) {
       `${source.includes("const TAB_VIEWS") ? cut("const TAB_VIEWS", "\n") : ""}\n${fn("function go(view) {")}` +
       `${fn("function signupBoxes(s) {")}${cut("const signupBoxesBody = ", "\n")}\n${fn("function checkBox(")}${fn("function viewConsent() {")}` +
       `${source.includes("function showNewConsent") ? fn("async function showNewConsent(") : ""}` +
+      `${source.includes("function showBehindConsent") ? fn("async function showBehindConsent(") : ""}` +
       `${cut("const blankItem = ", "\n")}\n${fn("function sendToAi() {")}${fn("function draftFromEstimate(")}${fn("function viewMeal() {")}` +
       `${source.includes("function goTab(") ? fn("function goTab(") : ""}${fn("function tabs() {")}${fn("function render() {")}\nreturn { render, sendToAi, go };`,
   );
@@ -200,4 +201,58 @@ test("a wording changed since the page loaded is shown in place, not by a reload
   await agree(p);
   assert.match(words(p.shown()), /Edit meal/);
   assert.equal(p.state.draft.title, "Soup");
+});
+
+test("a load that failed before the consent was asked is not said over the page that loads after agreeing", async () => {
+  for (const [view, url] of [["today", "/api/days/"], ["weight", "/api/weights"]]) {
+    const now = changedConsent();
+    let failures = 1;
+    const p = page(signedIn({ view, user: ASKED }), (method, path, body) =>
+      path.startsWith(url) && failures-- > 0 ? [503, { error: "The server is busy." }] : now(method, path, body),
+    );
+    p.go(view);
+    await settle();
+    assert.equal(p.state.error, "The server is busy.", view);
+    await agree(p);
+    assert.equal(p.shown().attrs.id, view);
+    assert.equal(p.state.error, "", view);
+  }
+});
+
+test("a consent agreed to on another device, heard of while Settings is open, still leaves the way back", async () => {
+  for (const view of ["compose", "meal", "again", "finish", "scan", "question", "product", "label", "weight"]) {
+    for (const tab of view === "weight" ? ["Weight"] : ["Today", "Weight"]) {
+      const typed = { day: "2026-12-21", weight: "181.5" };
+      const draft = { id: 7, title: "Soup", items: [], note: "" };
+      const p = page(signedIn({ view, user: ASKED, weightForm: typed, draft, error: "The AI declined." }), changedConsent());
+      p.render();
+      await p.press("Settings");
+      // A save in Settings answers with the account as it now stands, agreed to elsewhere.
+      p.state.user = ANN;
+      p.render();
+      await p.press(tab);
+      const where = `${view}, by Settings and ${tab}`;
+      assert.equal(p.state.view, view, where);
+      if (view === "meal") assert.match(words(p.shown()), /Edit meal/, where);
+      else assert.equal(p.shown().attrs.id, view, where);
+      assert.equal(p.state.weightForm, typed, `${where}: the weight typed`);
+      assert.equal(p.state.draft, draft, `${where}: the meal`);
+      assert.equal(p.state.error, view === "weight" ? "" : "The AI declined.", where);
+      assert.equal(p.cameras.at(-1), view === "scan" ? "on" : "off", `${where}: the camera`);
+      assert.equal(p.state.behindConsent, "", where);
+    }
+  }
+});
+
+test("a view held past the consent is given back once, not again after the person has left it", async () => {
+  const p = page(signedIn({ view: "compose", user: ASKED }), changedConsent());
+  p.render();
+  await p.press("Settings");
+  await p.press("Today");
+  await agree(p);
+  p.go("today");
+  await settle();
+  await p.press("Weight");
+  await p.press("Today");
+  assert.equal(p.shown().attrs.id, "today");
 });

@@ -10,6 +10,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
 import { makeMailDomainCheck } from "../server/mail-domain.js";
+import { listenOn } from "./serve.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 const PASSWORD = "longenough";
@@ -180,9 +181,7 @@ async function start(t, { domains = {}, check = true, options = {} } = {}) {
         }
       : {}),
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   t.after(() => {
     app.locals.stopMail();
     server.closeAllConnections();

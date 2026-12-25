@@ -31,6 +31,7 @@ import { fakeApple, fakeAppleToken } from "../server/apple.js";
 import { openDb, setAdmins } from "../server/db.js";
 import { fakeGoogleApp, fakeGoogleAppToken } from "../server/google.js";
 import { PhotoStoreError } from "../server/photos.js";
+import { listenOn } from "./serve.js";
 
 // ---------- the files ----------
 
@@ -213,9 +214,7 @@ async function start(t, { db = openDb(":memory:"), ...options } = {}) {
     mailTickMs: 24 * HOUR, seatTickMs: 24 * HOUR, now: () => env.clock,
     ...options,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   t.after(() => {
     app.locals.stopMail();
     app.locals.stopSeats();
@@ -831,9 +830,9 @@ kind("the road to the goal in its states", async (t, same) => {
     "weight-answers/weights-road-no-goal.json",
   );
   same(
-    await road("Long", { pace_pct: 1, goal_weight_lb: 198 }, { "2026-09-01": 248, "2026-10-01": 240, "2026-11-01": 233, "2026-12-05": 229.5 }, async (phone) => {
-      ok(await phone("PUT", "/api/waist", { waist_in: 47, weight_lb: 249 }));
-      ok(await phone("PUT", "/api/shirt", { size: "XL", weight_lb: 255 }));
+    await road("Long", { pace_pct: 1, goal_weight_lb: 214 }, { "2026-09-01": 268, "2026-10-01": 260, "2026-11-01": 251.6, "2026-12-05": 247.8 }, async (phone) => {
+      ok(await phone("PUT", "/api/waist", { waist_in: 48, weight_lb: 270 }));
+      ok(await phone("PUT", "/api/shirt", { size: "XL", weight_lb: 277 }));
       const dates = [["Christmas", "2026-12-25", true], ["Old trip", "2026-10-27", false], ["Birthday", "1985-03-14", true], ["Weigh-in with Sam", DAY, false]];
       for (const [name, day, yearly] of dates) ok(await phone("POST", "/api/special-dates", { name, day, yearly }));
     }),

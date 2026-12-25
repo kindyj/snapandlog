@@ -11,6 +11,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze
 import { createApp } from "../server/app.js";
 import { Credentials } from "../server/app-helpers.js";
 import { openDb } from "../server/db.js";
+import { listenOn } from "./serve.js";
 
 const source = readFileSync(new URL("../public/app.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 function cut(from, to) {
@@ -43,7 +44,7 @@ async function send(screen, password) {
     : { mailLink: { kind: "reset", token: "t", password, about: { name: "Ann" } }, user: null, config: {}, error: "" };
   const make = new Function(
     "state", "h", "api", "run", "render", "startCheck", "signupBoxesBody", "signupBoxes", "heldAdTag", "forgetAdTag", "legalLinks",
-    "beginAccount", "loadDay", "forgetAccountData", "noEmailWarning", "viewForgot", "googleButton", "go",
+    "beginAccount", "loadDay", "forgetAccountData", "noEmailWarning", "viewForgot", "googleButton", "go", "accountEpoch",
     `${cut("function viewAuth() {", "\n/** Google's own mark")}\n${cut("function viewMailLink() {", "\n/** Settings: the account's email address")}\n` +
       "return { viewAuth, viewMailLink };",
   );
@@ -55,7 +56,7 @@ async function send(screen, password) {
   const nothing = () => null;
   const views = make(
     state, el, api, (_busy, fn) => (running = fn()), nothing, Promise.resolve(), () => ({}), nothing, nothing, nothing, nothing,
-    nothing, async () => {}, nothing, nothing, nothing, nothing, nothing,
+    nothing, async () => {}, nothing, nothing, nothing, nothing, nothing, 0,
   );
   const view = screen === "sign-up" ? views.viewAuth : views.viewMailLink;
   const tree = view();
@@ -111,9 +112,7 @@ test("the reset route's 2 kb body: the sizes of the longest password, sent as a 
     db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null,
     readLabel: fakeLabelReader, familyCode: "pancakes",
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   // A link's token has this shape and length.
   const token = "a".repeat(22) + "." + "b".repeat(43);
   const asSent = (password) => JSON.stringify({ token, password });

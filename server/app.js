@@ -36,7 +36,7 @@ import {
   registerAppleSignedIn, registerAppleSignedOut, registerGoogleAppSignedIn, registerGoogleAppSignedOut, registerGoogleUnlink, registerGoogleWebsite,
 } from "./provider-routes.js";
 
-import { bareAddress, clientAddress, createThrottle } from "./throttle.js";
+import { bareAddress, clientAddress, createHashCount, createThrottle } from "./throttle.js";
 
 // Moved to app-helpers.js, and still exported from here: the tests import some of them from this file.
 export { accountName, cleanDateName, cleanName, emailAddress, madeUpName, nameLeftEmpty, nameShows, signupTag };
@@ -174,6 +174,12 @@ export const LIMITS = {
   // may overturn): free or taken, each counted, so an account cannot test which names have accounts
   // faster than sign-up lets one visitor. A name the rules refuse, or a wrong password, is not counted.
   renamesPerDay: 3,
+  // Password hashes started in 15 minutes, whatever came of them (checkHashTurn): sign-ins, sign-ups,
+  // password resets and the password checks of a signed-in account. Not counted: the second hash of a
+  // sign-in that makes an old hash again. Why each figure: "Passwords and hashing" in
+  // docs/accounts-and-sign-in.md.
+  hashVisitorPer15Min: 15, // for one visitor (the throttle's key)
+  hashNetworkPer15Min: 60, // for one IPv6 /48, however many /64s they come from
   exportStallMs: 60_000, // a download whose client takes nothing for this long is cut off
   // Asking the outside food databases about a barcode (issue #35). Open Food Facts allows
   // 15 product reads a minute per IP address, and the server may be one address to it (not
@@ -492,8 +498,9 @@ export function createApp({
   // each place there keeps a register call of its own.
   const ctx = strictContext({
     aiCall, aiModel, allWeights, analyze, appOnly, apple, appleIdentity, appleRefreshToken, askMail, backupWarning, budgetWarning, checkInviteCode, checkMailAsk,
-    checkNameFree, checkPassword, checkSignupBoxes, checkSignupRoom, checkThrottle, clearBrowserCache, clearSignupCookie, compareAnalyzers,
-    confirmWithPassword, countSignup, csp, current, db, deleteAccount, ended, extraAiCall, findMailToken, findPending, finish, finishSignup,
+    checkHashTurn, checkNameFree, checkPassword, checkSignupBoxes, checkSignupRoom, checkThrottle, clearBrowserCache, clearSignupCookie,
+    compareAnalyzers, confirmWithPassword, countHash, countSignup, csp, current, db, deleteAccount, ended, extraAiCall, findMailToken,
+    findPending, finish, finishSignup,
     freeSpend, frontEndFromDisk, fromThisSite, giveBack, giveSeat, google, googleApp, googleAppIdentity, googleAppOnly, guessServing, heldSeat,
     jsonOnly, limits, lookupBarcode, lookupFood, mailAskRefusal, makeAccount, markSaved, now, photoCleaner, photoStore, publicRoot, publicUrl,
     readLabel, recordUsage, refuseDomainWithoutMail, refuseWhenFull, runAiCall, saveUser, seatTick, secureCookies, signOutBrowser, smallBody,
@@ -552,7 +559,7 @@ export function createApp({
   // Sign-ins and sign-ups under way, by visitor (the key the throttle counts by). Each waits
   // in the one hash queue in auth.js, 9 places shared by everybody, and one that works does
   // not stay counted against the throttle. Without this, one visitor with the invite code or
-  // a few accounts could keep every place taken while everyone else is told the server is
+  // a few accounts could take every place while everyone else is told the server is
   // busy. A visitor may have two under way, each holding its place until it ends, the rehash
   // of an old password included. The second half of a Google sign-up hashes nothing.
   const UNDER_WAY_MAX = 2;
@@ -574,6 +581,27 @@ export function createApp({
         else underWay.delete(key);
       }
     };
+  }
+
+  // Password hashes counted lately, by visitor (see throttle.js), so one visitor has only a share of
+  // the hash queue's time.
+  const hashCount = createHashCount({ perVisitor: limits.hashVisitorPer15Min, perNetwork: limits.hashNetworkPer15Min, now });
+  /**
+   * Refuses a request that may not start a password hash now: with a 429 when its visitor has had
+   * as many counted as they may for the 15 minutes, or as busy when the queue is full. Neither is a
+   * failed try. A route calls this, then countHash, then starts the hash, with nothing awaited from the
+   * first to the last, so a burst cannot all pass before any is counted. The second hash of a sign-in
+   * that makes an old hash again calls neither.
+   */
+  function checkHashTurn(req) {
+    if (hashCount.full(clientAddress(req))) {
+      throw new HttpError(429, "Too many sign-ins or sign-ups from your network. Wait 15 minutes and try again.");
+    }
+    checkHashRoom();
+  }
+  /** Counts a password hash this request is about to start. */
+  function countHash(req) {
+    hashCount.add(clientAddress(req));
   }
 
   /**
@@ -1144,13 +1172,15 @@ export function createApp({
       res.set("Retry-After", String(wait));
       throw new HttpError(429, `Too many wrong tries for that name. Wait ${wait} second${wait === 1 ? "" : "s"} and try again.`);
     }
-    // Refused while too many hashes are queued, before it is counted: it tests no password.
-    checkHashRoom();
+    // Refused when the visitor may start no more hashes for now, or while too many are queued,
+    // before it is counted: it tests no password.
+    checkHashTurn(req);
     // Counted as a failure before the hash and taken back if the password is right. The hash
     // is awaited, so counting after it would let a burst sent at once all pass the checks
     // above before any of them was counted.
     throttle.addressFailed(address);
     throttle.nameFailed(name);
+    countHash(req);
     // A name with no account, or with only Google, is checked against a dummy hash, so it
     // takes as long to refuse as a wrong password.
     if (!(await verifyPassword(password, stored))) throw wrong;

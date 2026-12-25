@@ -15,6 +15,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { deletionRecordName, makeDeletionRecords, readDeletionRecordName } from "../server/backup.js";
 import { deleteAccountRows, keepBirthYears, openDb, photoTag, setAdmins, tagPhotos, vacuum } from "../server/db.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -1009,9 +1010,7 @@ test("a deleted account's meal, photo and name are not left readable in the data
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000,
   });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
     let cookie = "";

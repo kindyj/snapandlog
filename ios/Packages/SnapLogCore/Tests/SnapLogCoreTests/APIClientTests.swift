@@ -312,7 +312,7 @@ private func signIn(_ api: APIClient) async throws -> User {
 }
 
 @Test func anAnswerForASessionReplacedWhileItWasOutIsThrownAway() async throws {
-    let server = FakeServer([.status(200, ServerAnswers.login), .status(200, ServerAnswers.meEveryFieldWithASeat)])
+    let server = FakeServer([.status(200, ServerAnswers.login), .status(200, ServerAnswers.meEveryField)])
     let api = await client(server, MemoryTokenStore("old"))
     await server.whileNextIsOut { _ = try? await signIn(api) }
 

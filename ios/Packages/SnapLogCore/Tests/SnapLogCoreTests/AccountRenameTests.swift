@@ -60,7 +60,7 @@ private func failure(_ status: Int, _ body: String) -> APIError {
 @Test func thePasswordIsAskedForWheneverTheAccountHasOne() throws {
     #expect(!AccountRenameForm.asksForThePassword(try decode(UserAnswer.self, ServerAnswers.meAppleOnly).user))
     #expect(AccountRenameForm.asksForThePassword(try decode(UserAnswer.self, ServerAnswers.me).user))
-    #expect(AccountRenameForm.asksForThePassword(try decode(UserAnswer.self, ServerAnswers.meEveryFieldWithASeat).user))
+    #expect(AccountRenameForm.asksForThePassword(try decode(UserAnswer.self, ServerAnswers.meEveryField).user))
 }
 
 @Test func anEmptyNameOrPasswordIsNotSentAndTheCursorGoesToIt() {

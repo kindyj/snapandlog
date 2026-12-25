@@ -1,15 +1,16 @@
 /// Sign in with Apple's answers of the real server (issue #51), printed on 2026-12-08 by `createApp` from
 /// server/app.js at de862b7 (PR #332, branch apple-sign-in-server), run in memory on 127.0.0.1 with Apple
 /// stubbed by `fakeApple` (server/apple.js), as test/apple.test.js runs it, and asked as the app asks
-/// (`Snaplog-App-Version: 1.0`, and the bearer token once signed in). Changed only here: each session's
-/// token is `ServerAnswers.token`, and the consent's text is cut short. fakeApple names its accounts'
-/// addresses `<who>@privaterelay.example`. ios/SnapAndLogUITests/Fixtures/apple-* hold the same answers
-/// for the UI tests, with the consent's words whole.
+/// (`Snaplog-App-Version: 1.0`, and the bearer token once signed in). Changed here, beside the fields
+/// changed since in the files of Answers/ (ServerAnswers.swift): each session's token is
+/// `ServerAnswers.token`, and the consent's text is cut short. fakeApple names its accounts' addresses
+/// `<who>@privaterelay.example`. ios/SnapAndLogUITests/Fixtures/apple-* hold the same answers for the UI
+/// tests, with the consent's words whole.
 extension ServerAnswers {
     /// GET /api/config with Sign in with Apple on and the invite code set.
-    static let configApple = #"{"google":false,"apple":true,"mail":false,"signup":"invite","consent":{"version":"2026-12-06","text":"I agree that Snap and Log collects and keeps my health data: the meals and foods I log and their photos, (cut short)"}}"#
+    static let configApple = fromFile("configApple")
     /// GET /api/config with Apple off (no APPLE_CLIENT_ID).
-    static let configNoApple = #"{"google":false,"apple":false,"mail":false,"signup":"invite","consent":{"version":"2026-12-06","text":"I agree (cut short)"}}"#
+    static let configNoApple = fromFile("configNoApple")
 
     /// POST /api/apple/nonce, and the claim Apple's request carries for it: Node's
     /// `crypto.createHash("sha256").update(nonce).digest("hex")`, as `nonceClaim` in server/apple.js.
@@ -24,12 +25,12 @@ extension ServerAnswers {
     /// The same with no name sent.
     static let appleNeedsSignUpNoName = #"{"needs_signup":true,"signup_token":"yl9d47l1m_-2EVQ8Et5fY-T_hfT4i4ypFmo9IqsCo3Y","email":"sam@privaterelay.example","name":"","expires_in":900}"#
     /// POST /api/apple/signin for the Apple account of "Pat Apple": signed in.
-    static let appleSignedIn = #"{"user":{"id":2,"name":"Pat Apple","role":"user","calorie_goal":2000,"sex":null,"birth_year":null,"height_in":null,"activity":null,"pace_pct":null,"goal_weight_lb":null,"protein_goal_g":null,"goal_day":null,"plan_start_day":null,"waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":false,"google":null,"apple":{"email":"pat@privaterelay.example"},"email":null,"health_consent":{"at":"2026-12-08 23:05:36","version":"2026-12-06"},"needs_consent":false,"ai_needs_email":false,"ai":null},"token":"a-made-up-token-for-the-swift-tests-0000000"}"#
+    static let appleSignedIn = fromFile("appleSignedIn")
     /// POST /api/apple/signin with an identity token not taken.
     static let appleFailed = #"{"error":"That Apple sign-in could not be checked. Sign in with Apple again.","apple_failed":true}"#
 
     /// POST /api/apple/signup: made.
-    static let appleSignUpMade = #"{"user":{"id":2,"name":"Pat Apple","role":"user","calorie_goal":2000,"sex":null,"birth_year":null,"height_in":null,"activity":null,"pace_pct":null,"goal_weight_lb":null,"protein_goal_g":null,"goal_day":null,"plan_start_day":null,"waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":false,"google":null,"apple":{"email":"pat@privaterelay.example"},"email":null,"health_consent":{"at":"2026-12-08 23:05:36","version":"2026-12-06"},"needs_consent":false,"ai_needs_email":false,"ai":null},"token":"a-made-up-token-for-the-swift-tests-0000000"}"#
+    static let appleSignUpMade = fromFile("appleSignUpMade")
     /// POST /api/apple/signup's refusals: 400, 400, 409, 403, 409, 429, 410.
     static let signUpNoAdult = #"{"error":"Tick the box to say you are 18 or older. Snap and Log is for adults only."}"#
     static let signUpNoConsent = #"{"error":"Tick the box to agree to the collection of your health data. The app cannot keep your meals and weight without it."}"#
@@ -40,7 +41,7 @@ extension ServerAnswers {
     static let signUpExpired = #"{"error":"That took too long. Sign in with Apple again."}"#
 
     /// GET /api/me for an account with Apple and no password.
-    static let meAppleOnly = #"{"user":{"id":2,"name":"Pat Apple","role":"user","calorie_goal":2000,"sex":null,"birth_year":null,"height_in":null,"activity":null,"pace_pct":null,"goal_weight_lb":null,"protein_goal_g":null,"goal_day":null,"plan_start_day":null,"waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":false,"google":null,"apple":{"email":"pat@privaterelay.example"},"email":null,"health_consent":{"at":"2026-12-08 23:05:36","version":"2026-12-06"},"needs_consent":false,"ai_needs_email":false,"ai":null}}"#
+    static let meAppleOnly = fromFile("meAppleOnly")
 
     /// POST /api/me/delete/apple and DELETE /api/me: done, and the refusals.
     static let deleted = #"{"ok":true}"#

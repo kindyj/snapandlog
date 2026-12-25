@@ -26,7 +26,7 @@ private func failure(_ status: Int, _ body: String) -> APIError {
     #expect(try decode(Config.self, ServerAnswers.configApple).apple)
     #expect(try !decode(Config.self, ServerAnswers.configNoApple).apple)
     // A server from before Sign in with Apple has no `apple`: off, and the rest still read.
-    let older = try decode(Config.self, ServerAnswers.config)
+    let older = try decode(Config.self, ServerAnswers.configFromAnOlderServer)
     #expect(!older.apple)
     #expect(older.signup == .invite)
 }
@@ -61,7 +61,9 @@ private func failure(_ status: Int, _ body: String) -> APIError {
     #expect(try decode(SignedIn.self, ServerAnswers.appleSignedIn).user == user)
     #expect(try decode(SignedIn.self, ServerAnswers.appleSignUpMade).token == ServerAnswers.token)
     // A server from before Sign in with Apple sends no `apple`.
-    #expect(try decode(UserAnswer.self, ServerAnswers.me).user.apple == nil)
+    let older = ServerAnswers.me.replacingOccurrences(of: #""apple":null,"#, with: "")
+    #expect(older != ServerAnswers.me)
+    #expect(try decode(UserAnswer.self, older).user.apple == nil)
 }
 
 @Test func anAppleSignInTheServerCouldNotCheckEndsNothing() {
@@ -167,7 +169,7 @@ private func failure(_ status: Int, _ body: String) -> APIError {
     #expect(AccountDeletion.way(for: try decode(UserAnswer.self, ServerAnswers.meAppleOnly).user) == .apple)
     #expect(AccountDeletion.way(for: try decode(UserAnswer.self, ServerAnswers.me).user) == .password)
     // A password and Google: the password, as the server asks.
-    #expect(AccountDeletion.way(for: try decode(UserAnswer.self, ServerAnswers.meEveryFieldWithASeat).user) == .password)
+    #expect(AccountDeletion.way(for: try decode(UserAnswer.self, ServerAnswers.meEveryField).user) == .password)
     let admin = ServerAnswers.meAppleOnly.replacingOccurrences(of: #""role":"user""#, with: #""role":"admin""#)
     #expect(AccountDeletion.way(for: try decode(UserAnswer.self, admin).user) == .admin)
     let googleOnly = ServerAnswers.meAppleOnly.replacingOccurrences(of: #""google":null,"apple":{"email":"pat@privaterelay.example"}"#, with: #""google":{"email":"pat@gmail.example"},"apple":null"#)

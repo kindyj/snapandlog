@@ -57,7 +57,7 @@ private func decode<T: Decodable>(_ type: T.Type, _ text: String) throws -> T {
 }
 
 @Test func everyFieldOfAUserIsRead() throws {
-    let user = try decode(UserAnswer.self, ServerAnswers.meEveryFieldWithASeat).user
+    let user = try decode(UserAnswer.self, ServerAnswers.meEveryField).user
     #expect(user.sex == "female")
     #expect(user.birthYear == 1990)
     #expect(user.heightIn == 65.5)
@@ -107,7 +107,7 @@ private func decode<T: Decodable>(_ type: T.Type, _ text: String) throws -> T {
 // ---- not from the server's answers: what an older app must still read
 
 @Test func aRoleOrPeriodAddedLaterIsKeptNotRefused() throws {
-    let text = ServerAnswers.meEveryFieldWithASeat
+    let text = ServerAnswers.meEveryField
         .replacingOccurrences(of: #""role":"user""#, with: #""role":"owner""#)
         .replacingOccurrences(of: #""per":"day""#, with: #""per":"week""#)
     let user = try decode(UserAnswer.self, text).user

@@ -1,12 +1,13 @@
-// The iPhone UI tests' canned answers (ios/SnapAndLogUITests/Fixtures/), held to what this server
-// sends (public issue #82). Those tests run the app against the files alone, and run only for a
-// change under ios/, so a server change that renames or drops a field the app reads left every test
-// green. Here each file is compared with the real route's answer, driven into the state the file
-// portrays: the app from createApp, a database in memory, and stand-ins only for what is outside
-// (Claude at the HTTP layer, the food databases, Google, Apple, email and DNS).
+// The iPhone tests' canned answers, held to what this server sends (public issues #82 and #89): the UI
+// tests' (ios/SnapAndLogUITests/Fixtures/), and the core package's account and config answers
+// (ANSWERS, below). Those tests run against the files alone, and a pull request that changes only
+// server/ does not run them, so they cannot tell that the server renamed or dropped a field. Here each
+// file is compared with the real route's answer, driven into the state the file portrays: the app from
+// createApp, a database in memory, and stand-ins only for what is outside (Claude at the HTTP layer,
+// the food databases, Google, Apple, email and DNS).
 //
 // `same(answer, ...files)` ties the files to the route and the state that gave `answer`. Compared:
-//   - the status, and each header the file gives;
+//   - the status, and each header the file gives. A core package's file is a body alone, and has neither;
 //   - every field's name and JSON type, all the way down, never its value. A field the file has and
 //     the route did not send fails, and so does one the route sent and the file lacks. null is a type
 //     of its own, so a file whose `email` is an object is held to an account that has an address.
@@ -17,13 +18,14 @@
 // There is no list of allowed differences: each file is held to a state that matches it exactly. The
 // Swift models are not read, as the whole answer is compared and not only what the app decodes.
 //
-// A file no test here names is unchecked, and the last test lists it by name in its output. The
-// exception is an account answer (`user`): one nobody named must have the shape of some account
-// answer driven here, or the last test fails.
+// A file in either folder that is tied to no answer, and is not the `bodyFile` of one that is, fails the
+// last test, which names it. That test is skipped when one above it stopped before its end, and so failed.
 
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
 import { makeAnalyzer, makeFoodLookup, makeLabelReader, makeServingGuesser } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
@@ -36,16 +38,27 @@ import { listenOn } from "./serve.js";
 // ---------- the files ----------
 
 const FIXTURES = new URL("../ios/SnapAndLogUITests/Fixtures/", import.meta.url);
-const jsonFiles = readdirSync(FIXTURES, { withFileTypes: true })
-  .filter((d) => d.isDirectory())
-  .flatMap((d) => readdirSync(new URL(`${d.name}/`, FIXTURES)).filter((f) => f.endsWith(".json")).map((f) => `${d.name}/${f}`));
-const urlOf = (file) => new URL(file.split("/").map(encodeURIComponent).join("/"), FIXTURES);
+// Each file is the answer's body alone, which the package's Swift tests read by name (`fromFile` in
+// ServerAnswers.swift). Here it is named "Answers/<file>"; no scenario folder in Fixtures/ has that name.
+const ANSWERS = new URL("../ios/Packages/SnapLogCore/Tests/SnapLogCoreTests/Answers/", import.meta.url);
+const IS_ANSWER = /^Answers\//;
+const shown = (file) => (IS_ANSWER.test(file) ? file : `Fixtures/${file}`);
+
+/** Every file under `folder`, however deep, by its path there. */
+const filesIn = (folder) =>
+  readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((d) => !d.isDirectory())
+    .map((d) => relative(fileURLToPath(folder), join(d.parentPath, d.name)).replaceAll("\\", "/"));
+const allFiles = [...filesIn(FIXTURES), ...filesIn(ANSWERS).map((file) => `Answers/${file}`)];
+const urlOf = (file) => {
+  const [folder, path] = IS_ANSWER.test(file) ? [ANSWERS, file.replace(IS_ANSWER, "")] : [FIXTURES, file];
+  return new URL(path.split("/").map(encodeURIComponent).join("/"), folder);
+};
 const parsed = (file) => JSON.parse(readFileSync(urlOf(file), "utf8"));
+/** The file a fixture names as its `bodyFile`, in its scenario's folder: that answer's body, and no answer of its own. */
 const bodyFileOf = (file, { bodyFile }) => bodyFile && `${file.split("/")[0]}/${bodyFile}`;
-// A JSON file another names as its `bodyFile` is that answer's body, and no answer of its own.
-const bodies = new Set(jsonFiles.map((file) => bodyFileOf(file, parsed(file))));
-const files = jsonFiles.filter((file) => !bodies.has(file));
 const read = (file) => {
+  if (IS_ANSWER.test(file)) return { bodyAlone: true, body: parsed(file) };
   const canned = parsed(file);
   const from = bodyFileOf(file, canned);
   return from?.endsWith(".json") ? { ...canned, body: parsed(from) } : canned;
@@ -103,11 +116,11 @@ const wording = (sentence) =>
     .replace(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/g, "<month>")
     .replace(/\d[\d,.]*\d|\d/g, "<n>");
 
-/** Each way the fixture `canned` differs from `answer`, as sentences. */
+/** Each way the file `canned` differs from `answer`, as sentences. */
 function differences(canned, answer) {
   const out = new Set();
   const status = canned.status ?? 200;
-  if (status !== answer.status) out.add(`has status ${status}, and the route answers ${answer.status}`);
+  if (!canned.bodyAlone && status !== answer.status) out.add(`has status ${status}, and the route answers ${answer.status}`);
   for (const [name, value] of Object.entries(canned.headers ?? {})) {
     // A photo's tag is the photo's own, and a download's day and a wait turn on the clock.
     const plain = {
@@ -130,9 +143,8 @@ function differences(canned, answer) {
 
 // ---------- tying files to answers ----------
 
+/** The files tied to an answer, each with its body's file. */
 const checked = new Set();
-/** Every account answer driven here: what the last test holds an account answer nobody named to. */
-const accounts = [];
 // How many tests tie files, and how many of them reached their end: the last test needs all of them.
 let kinds = 0;
 let finished = 0;
@@ -145,9 +157,10 @@ function kind(title, run) {
     const same = (answer, ...names) => {
       assert.ok(names.length, `${answer.route}: no file named`);
       for (const name of names) {
-        assert.ok(files.includes(name), `${name} is named here and is not in Fixtures/`);
-        checked.add(name);
-        for (const what of differences(read(name), answer)) found.push(`Fixtures/${name}: ${what} (${answer.route})`);
+        assert.ok(allFiles.includes(name), `${shown(name)} is named here and is not there`);
+        const canned = read(name);
+        checked.add(name).add(bodyFileOf(name, canned));
+        for (const what of differences(canned, answer)) found.push(`${shown(name)}: ${what} (${answer.route})`);
       }
     };
     let stopped = null;
@@ -237,7 +250,6 @@ async function start(t, { db = openDb(":memory:"), ...options } = {}) {
     const json = res.headers.get("content-type")?.includes("json");
     const answer = { route: `${method} ${url}`, status: res.status, headers: res.headers, body: json ? await res.json() : await res.arrayBuffer() };
     if (answer.body.token) token = answer.body.token;
-    if (answer.body.user) accounts.push(answer);
     return answer;
   };
   /** Signs up `name` with a password, on a phone of its own. `phone.made` is the answer. */
@@ -284,6 +296,8 @@ kind("GET /api/config", async (t, same) => {
     "email-answers/config.json", "email-answers/config-mail-off.json", "google-answers/config-google.json",
     "google-answers/config-no-google-app.json", "harness/GET api_config.json", "log-answers/config.json",
     "sign-up-answers/config-mail.json", "sign-up-answers/config-open-mail.json",
+    "Answers/config.json", "Answers/configOpen.json", "Answers/configClosed.json", "Answers/configApple.json", "Answers/configNoApple.json",
+    "Answers/configGoogle.json", "Answers/configNoGoogleApp.json", "Answers/configMailNoGoogle.json", "Answers/configMail.json", "Answers/configOpenMail.json",
   );
 });
 
@@ -296,13 +310,22 @@ kind("signing up with a password, and its refusals", async (t, same) => {
   same(await register({ health_consent: false }), "sign-up-answers/register-no-consent.json");
   same(await register({ consent_version: "2020-01-01" }), "sign-up-answers/register-old-consent.json");
   same(await register({ familyCode: "waffles" }), "sign-up-answers/register-wrong-code.json");
-  same(await register(), "sign-up-answers/register-made.json");
+  same(await register(), "sign-up-answers/register-made.json", "Answers/registerMade.json");
   same(await register({ name: "Kim" }), "sign-up-answers/register-full.json");
+
+  const more = await start(t);
+  const sam = await more.signUp("Sam", { email: "sam@example.com" });
+  same(sam.made, "Answers/registerWithEmail.json", "Answers/registerMadeWithEmail.json");
+  await more.signUp("Lee");
+  same(await more.phone()("POST", "/api/login", { name: "Lee", password: PASSWORD }), "Answers/login.json");
+  const noMail = await start(t, { limits: { mailVisitorPerHour: 0 } });
+  same((await noMail.signUp("Pat", { email: "pat@example.com" })).made, "Answers/registerMadeLinkNotSent.json");
 
   const open = await start(t, { openSignup: true });
   const kim = await open.signUp("Kim", { email: "kim@example.com" });
-  same(kim.made, "sign-up-answers/register-open-email.json");
+  same(kim.made, "sign-up-answers/register-open-email.json", "Answers/registerOpenWithEmail.json");
   same(await open.phone()("POST", "/api/register", { name: "Kim", password: PASSWORD, ...BOXES }), "sign-up-answers/register-name-taken.json");
+  same((await open.signUp("Lee")).made, "Answers/registerOpen.json");
 });
 
 kind("forgot password", async (t, same) => {
@@ -331,8 +354,8 @@ kind("signing in and up with Apple", async (t, same) => {
   same(await signUp({ consent_version: "2020-01-01" }), "apple-answers/signup-old-consent.json");
   same(await signUp({ familyCode: "waffles" }), "apple-answers/signup-wrong-code.json");
   same(await signUp({ name: "Sam" }), "apple-answers/signup-name-taken.json");
-  same(await signUp({ name: "" }), "apple-answers/signup-made.json", "rename-answers/signup-made-up.json");
-  same(await phone("POST", "/api/apple/signin", await proof(phone, "apple", "pat")), "apple-answers/signin-known.json");
+  same(await signUp({ name: "" }), "apple-answers/signup-made.json", "rename-answers/signup-made-up.json", "Answers/appleSignUpMade.json", "Answers/appleSignUpMadeUpName.json");
+  same(await phone("POST", "/api/apple/signin", await proof(phone, "apple", "pat")), "apple-answers/signin-known.json", "Answers/appleSignedIn.json");
 
   const other = env.phone();
   const { signup_token } = ok(await other("POST", "/api/apple/signin", await proof(other, "apple", "kim"))).body;
@@ -351,8 +374,8 @@ kind("signing in and up with Google", async (t, same) => {
   same(await signUp({ name: "\u2800" }), "google-answers/signup-blank-name.json");
   same(await signUp({ adult: false }), "google-answers/signup-no-adult.json");
   same(await signUp({ familyCode: "waffles" }), "google-answers/signup-wrong-code.json");
-  same(await signUp(), "google-answers/signup-made.json");
-  same(await phone("POST", "/api/google/signin", await proof(phone, "google", "pat")), "google-answers/signin-known.json");
+  same(await signUp(), "google-answers/signup-made.json", "Answers/googleSignUpMade.json");
+  same(await phone("POST", "/api/google/signin", await proof(phone, "google", "pat")), "google-answers/signin-known.json", "Answers/googleSignedIn.json");
 });
 
 // ---------- the account ----------
@@ -364,25 +387,26 @@ kind("GET /api/me by the ways into the account", async (t, same) => {
     await sam("GET", "/api/me"),
     "email-answers/me-none.json", "goal-answers/me-pat.json", "goal-answers/me-sam.json", "google-answers/me-password.json",
     "rename-answers/me-password.json", "settings-answers/me-sam.json",
+    "Answers/me.json", "Answers/goalPat.json", "Answers/goalSam.json", "Answers/mePasswordNothingLinked.json", "Answers/settingsSam.json",
   );
   const apple = await env.signUpWith("apple", "ann");
-  same(await apple("GET", "/api/me"), "apple-answers/me-apple.json", "google-answers/me-apple.json");
+  same(await apple("GET", "/api/me"), "apple-answers/me-apple.json", "google-answers/me-apple.json", "Answers/meAppleOnly.json");
   const google = await env.signUpWith("google", "pat");
-  same(await google("GET", "/api/me"), "google-answers/me-google.json");
+  same(await google("GET", "/api/me"), "google-answers/me-google.json", "Answers/meGoogleOnly.json");
   setAdmins(env.db, [sam.made.body.user.id]);
-  same(await sam("GET", "/api/me"), "log-answers/me-admin.json");
+  same(await sam("GET", "/api/me"), "log-answers/me-admin.json", "Answers/meAdmin.json");
 });
 
 kind("the consent asked for again", async (t, same) => {
   const env = await start(t);
   const pat = await env.signUpWith("apple", "pat");
   env.db.prepare("INSERT INTO health_consents (user_id, version, agreed_at) VALUES (?, '2020-01-01', '2020-01-01 09:00:00')").run(pat.made.body.user.id);
-  same(await pat("GET", "/api/me"), "consent-answers/me-needs-consent.json");
+  same(await pat("GET", "/api/me"), "consent-answers/me-needs-consent.json", "Answers/meNeedsConsent.json");
   const agree = (more) => pat("POST", "/api/me/consent", { ...BOXES, ...more });
   same(await agree({ adult: false }), "consent-answers/consent-no-adult.json");
   same(await agree({ health_consent: false }), "consent-answers/consent-no-consent.json");
   same(await agree({ consent_version: "2020-01-01" }), "consent-answers/consent-old-wording.json");
-  same(await agree(), "consent-answers/consent-agreed.json");
+  same(await agree(), "consent-answers/consent-agreed.json", "Answers/consentAgreed.json");
 });
 
 kind("linking and unlinking Google", async (t, same) => {
@@ -393,10 +417,10 @@ kind("linking and unlinking Google", async (t, same) => {
   same(await sam("POST", "/api/me/google/nonce"), "google-answers/link-nonce.json");
   same(await link(sam, "broken"), "google-answers/link-failed.json");
   same(await link(sam, "pat"), "google-answers/link-taken.json");
-  same(await link(sam, "sam"), "google-answers/linked-password.json");
-  same(await sam("DELETE", "/api/me/google"), "google-answers/unlinked-password.json");
+  same(await link(sam, "sam"), "google-answers/linked-password.json", "Answers/linkedPassword.json");
+  same(await sam("DELETE", "/api/me/google"), "google-answers/unlinked-password.json", "Answers/unlinkedPassword.json");
   const ann = await env.signUpWith("apple", "ann");
-  same(await link(ann, "ann"), "google-answers/linked-apple.json");
+  same(await link(ann, "ann"), "google-answers/linked-apple.json", "Answers/linkedApple.json");
   same(await ann("DELETE", "/api/me/google"), "google-answers/unlinked-apple.json");
 
   const off = await start(t, { googleApp: null });
@@ -409,9 +433,9 @@ kind("the name", async (t, same) => {
   const sam = await env.signUp("Sam");
   same(await sam("PUT", "/api/me/name", { name: "Sammy", password: "wrong password" }), "rename-answers/rename-wrong-password.json");
   same(await sam("PUT", "/api/me/name", { name: "Taken", password: PASSWORD }), "rename-answers/rename-taken.json");
-  same(await sam("PUT", "/api/me/name", { name: "Sammy", password: PASSWORD }), "rename-answers/renamed-password.json");
+  same(await sam("PUT", "/api/me/name", { name: "Sammy", password: PASSWORD }), "rename-answers/renamed-password.json", "Answers/renamedWithPassword.json");
   const ann = await env.signUpWith("apple", "ann");
-  same(await ann("PUT", "/api/me/name", { name: "Sam Lee" }), "rename-answers/renamed-apple.json");
+  same(await ann("PUT", "/api/me/name", { name: "Sam Lee" }), "rename-answers/renamed-apple.json", "Answers/renamed.json");
 });
 
 kind("the email address", async (t, same) => {
@@ -508,19 +532,19 @@ const KIM = { sex: "female", birth_year: 1985, height_in: 65.5, activity: 1.55, 
 kind("the calorie goal, the plan and the protein goal", async (t, same) => {
   const env = await start(t);
   const sam = await env.signUp("Sam");
-  same(await sam("PUT", "/api/me", { calorie_goal: 1800 }), "goal-answers/fixed-1800.json");
-  same(await sam("PUT", "/api/protein-goal", { protein_goal_g: 120 }), "settings-answers/protein-120.json");
+  same(await sam("PUT", "/api/me", { calorie_goal: 1800 }), "goal-answers/fixed-1800.json", "Answers/goalSamFixed1800.json");
+  same(await sam("PUT", "/api/protein-goal", { protein_goal_g: 120 }), "settings-answers/protein-120.json", "Answers/settingsProtein120.json");
   same(await sam("GET", "/api/me"), "today-signed-in/GET api_me.json");
-  same(await sam("PUT", "/api/protein-goal", { protein_goal_g: null }), "settings-answers/protein-none.json");
+  same(await sam("PUT", "/api/protein-goal", { protein_goal_g: null }), "settings-answers/protein-none.json", "Answers/settingsProteinNone.json");
 
   const kim = await env.signUp("Kim");
-  same(await kim("PUT", "/api/plan", KIM), "goal-answers/plan-pat.json");
-  same(await kim("GET", "/api/me"), "goal-answers/me-kim.json", "today-plan-answers/GET api_me.json");
+  same(await kim("PUT", "/api/plan", KIM), "goal-answers/plan-pat.json", "Answers/goalPatPlan.json");
+  same(await kim("GET", "/api/me"), "goal-answers/me-kim.json", "today-plan-answers/GET api_me.json", "Answers/goalKimPlan.json");
   ok(await kim("PUT", "/api/weights/2026-12-01", { weight_lb: 170 }));
   same(await kim("PUT", "/api/plan", { ...KIM, goal_day: "2026-12-20" }), "goal-answers/plan-by-date-fast.json");
-  same(await kim("PUT", "/api/plan", { ...KIM, goal_day: "2027-09-01" }), "goal-answers/plan-by-date.json");
-  same(await kim("PUT", "/api/me", { calorie_goal: 1900 }), "goal-answers/fixed-1900.json");
-  same(await kim("DELETE", "/api/plan"), "goal-answers/plan-ended.json");
+  same(await kim("PUT", "/api/plan", { ...KIM, goal_day: "2027-09-01" }), "goal-answers/plan-by-date.json", "Answers/goalKimByDate.json");
+  same(await kim("PUT", "/api/me", { calorie_goal: 1900 }), "goal-answers/fixed-1900.json", "Answers/goalKimFixed1900.json");
+  same(await kim("DELETE", "/api/plan"), "goal-answers/plan-ended.json", "Answers/goalKimPlanEnded.json");
 });
 
 // ---------- the free AI program ----------
@@ -529,24 +553,38 @@ kind("the account's AI uses, by seat and by month", async (t, same) => {
   const db = openDb(":memory:");
   const before = await start(t, { db });
   const { token } = (await before.signUp("Ari")).made.body;
+  // Pat has every field of the account filled in but `apple`.
+  const pat = await before.signUp("Pat", { email: "pat@example.com" });
+  await before.confirm();
+  ok(await pat("POST", "/api/me/google", await proof(pat, "google", "pat", "/api/me/google")));
+  ok(await pat("PUT", "/api/weights/2026-12-01", { weight_lb: 170 }));
+  ok(await pat("PUT", "/api/plan", { ...KIM, goal_day: "2027-09-01" }));
+  ok(await pat("PUT", "/api/protein-goal", { protein_goal_g: 120 }));
+  ok(await pat("PUT", "/api/waist", { waist_in: 32, weight_lb: 160.2 }));
+  ok(await pat("PUT", "/api/shirt", { size: "M", weight_lb: 158 }));
   // Open sign-up starts the program, and gives each account there a seat.
   const env = await start(t, { db, openSignup: true });
   const ari = env.phone(token);
-  same(await ari("GET", "/api/me"), "log-answers/me-seat-none-left.json", "settings-answers/me-ari.json", "today-answers/me-notice.json");
-  same(await ari("POST", "/api/me/ai-notice"), "today-answers/me-notice-closed.json");
+  same(await env.phone(pat.made.body.token)("GET", "/api/me"), "Answers/meEveryField.json");
+  same(
+    await ari("GET", "/api/me"),
+    "log-answers/me-seat-none-left.json", "settings-answers/me-ari.json", "today-answers/me-notice.json",
+    "Answers/meSeatNoneLeft.json", "Answers/noticeShown.json", "Answers/settingsAriOut.json", "Answers/settingsAriSeat.json",
+  );
+  same(await ari("POST", "/api/me/ai-notice"), "today-answers/me-notice-closed.json", "Answers/noticeClosed.json");
 
   const kim = await env.signUp("Kim");
-  same(await kim("GET", "/api/me"), "log-answers/me-needs-email.json");
+  same(await kim("GET", "/api/me"), "log-answers/me-needs-email.json", "Answers/meNeedsEmail.json", "Answers/settingsLeeMonth.json");
   same(await kim("POST", "/api/analyze", { note: "toast" }), "log-answers/estimate-needs-email.json");
 
   const sam = await env.signUp("Sam", { email: "sam@example.com" });
   await env.confirm();
-  same(await sam("GET", "/api/me"), "log-answers/me-monthly.json");
+  same(await sam("GET", "/api/me"), "log-answers/me-monthly.json", "Answers/meMonthly.json");
   for (let i = 0; i < 3; i++) {
     env.replies.push({ say: ESTIMATE });
     ok(await sam("POST", "/api/analyze", { note: "toast" }));
   }
-  same(await sam("GET", "/api/me"), "log-answers/me-monthly-after.json");
+  same(await sam("GET", "/api/me"), "log-answers/me-monthly-after.json", "Answers/meMonthlyAfter.json", "Answers/meMonthlyOut.json");
   same(await sam("POST", "/api/analyze", { note: "toast" }), "log-answers/estimate-month-out.json");
 });
 
@@ -842,19 +880,8 @@ kind("the road to the goal in its states", async (t, same) => {
 
 // ---------- what no test above named ----------
 
-test("a file no test here names is listed, and an account answer among them has an account's shape", (t) => {
+test("every file of canned answers is tied to a route by a test above", (t) => {
   if (finished < kinds) return t.skip("the tests above did not all run to their end, so what they tie is not known");
-  const found = [];
-  for (const file of files.filter((f) => !checked.has(f))) {
-    const canned = read(file);
-    if (!canned.body?.user) {
-      t.diagnostic(`unchecked, as no test in canned-answers.test.js names it: Fixtures/${file}`);
-      continue;
-    }
-    // The account answer driven here that it is nearest to.
-    const [nearest] = accounts.map((answer) => ({ answer, what: differences(canned, answer) })).sort((a, b) => a.what.length - b.what.length);
-    for (const what of nearest.what) found.push(`Fixtures/${file}: ${what} (nearest: ${nearest.answer.route})`);
-    if (!nearest.what.length) t.diagnostic(`held only to the shape of an account answer, as no test names it: Fixtures/${file}`);
-  }
-  assert.ok(!found.length, `account answers unlike any the tests above were sent; drive the account into the file's state and name it there:\n${found.join("\n")}`);
+  const untied = allFiles.filter((file) => !checked.has(file)).map(shown);
+  assert.ok(!untied.length, `files no test in canned-answers.test.js ties to a route; drive the route into the file's state and name the file there:\n${untied.join("\n")}`);
 });

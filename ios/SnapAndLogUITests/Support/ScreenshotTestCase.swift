@@ -287,13 +287,14 @@ class ScreenshotTestCase: XCTestCase {
     }
 
     /// Moves the page `distance` points up, or down when it is negative, as far as one drag above the
-    /// keyboard goes: the finger never crosses the keyboard's edge, which would put it away. In the page's
-    /// left margin, where no field or button takes the touch, and held at the end, so the page stops with
-    /// the finger.
+    /// keyboard goes. The finger stays 100 points clear of the keyboard's edge: iOS's suggestions and the
+    /// app's own "Done" bar stand above that edge and are not in the keyboard's frame, and a drag that starts
+    /// on one scrolls nothing. In the page's left margin, where no field or button takes the touch, and held
+    /// at the end, so the page stops with the finger.
     @MainActor
     private func dragPage(up distance: CGFloat, above keyboardTop: CGFloat, on screen: CGRect, _ app: XCUIApplication) {
         let high = screen.height * 0.2
-        let low = keyboardTop - 20
+        let low = keyboardTop - 100
         let by = min(low - high, max(high - low, distance))
         let start = by > 0 ? low : high
         let corner = app.coordinate(withNormalizedOffset: .zero)

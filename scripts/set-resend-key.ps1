@@ -46,7 +46,9 @@
 #   2. Saves it as the app setting. This restarts the app (about a minute).
 #   3. Reads the setting back and compares it with what was typed, without
 #      printing either.
-#   4. Waits until the restarted app answers, and asks it whether email is on.
+#   4. Waits, up to 6 minutes, for a process other than the one that answered before
+#      the save, and says whether /api/config then has email on. If no process was
+#      named before the save, says that it cannot tell.
 #
 # Do NOT deploy for 5 minutes after this script ends. A deploy sent while the
 # app is restarting is cut off mid-build and takes the site down (see "Never
@@ -312,11 +314,13 @@ Write-Host '  Azure now holds the key.'
 Write-Host 'Waiting for the restarted app to answer...'
 $restarted = Wait-Restart $site $oldProcess 'mail'
 if (-not $restarted) {
-    throw "The key was saved, but no restarted app has answered at $site in 6 minutes. Look at the app's log before doing anything else."
+    throw "The key was saved and read back, but 6 minutes passed without three answers in a row from a restarted app at $site. Look at the app's log before doing anything else."
 }
 
 Write-Host ''
-if ($restarted.Value -eq 'True') {
+if (-not $oldProcess) {
+    Write-Warning "The key is saved, but this script could not tell whether the process that answers is the restarted app: none was named before the save. Ask ${site}api/config in a few minutes: mail is true when email is on. Wait 5 minutes before any deploy."
+} elseif ($restarted.Value -eq 'True') {
     Write-Host 'Done. The restarted app says email is on. Wait 5 minutes before any deploy.'
 } else {
     Write-Warning "The key is saved, but the restarted app says email is off. The app's log says why at each start, in a line ending 'so no email is sent' (for example, PUBLIC_URL not set to https://snapandlog.com)."

@@ -20,11 +20,12 @@
 #   2. Saves it as the app setting. This restarts the app (about a minute).
 #   3. Reads the setting back and compares it with what was typed, without
 #      printing either.
-#   4. Waits until the restarted app answers.
+#   4. Waits, up to 6 minutes, for a process other than the one that answered before
+#      the save. If no process was named before the save, says that it cannot tell.
 #
-# Do NOT deploy until this script says the site is answering. A deploy sent
-# while the app is restarting is cut off mid-build and takes the site down
-# (see "Never change an app setting and deploy back to back" in docs/deploy.md).
+# Do NOT deploy for 5 minutes after this script ends. A deploy sent while the
+# app is restarting is cut off mid-build and takes the site down (see "Never
+# change an app setting and deploy back to back" in docs/deploy.md).
 
 param(
     # Skips the check that no deploy is under way. Only for an emergency key
@@ -167,9 +168,13 @@ Write-Host '  Azure now holds the new key.'
 Write-Host 'Waiting for the restarted app to answer...'
 $restarted = Wait-Restart $site $oldProcess
 if (-not $restarted) {
-    throw "The key was saved, but no restarted app has answered at $site in 6 minutes. Look at the app's log before doing anything else."
+    throw "The key was saved and read back, but 6 minutes passed without three answers in a row from a restarted app at $site. Look at the app's log before doing anything else."
 }
 
 Write-Host ''
-Write-Host 'Done. The restarted app is answering, with the new key.'
-Write-Host 'Log one photo meal to see an estimate come back.'
+if (-not $oldProcess) {
+    Write-Warning "The key is saved, but this script could not tell whether the process that answers is the restarted app: none was named before the save. Log one photo meal in a few minutes to see an estimate come back. Wait 5 minutes before any deploy."
+} else {
+    Write-Host 'Done. The restarted app is answering, with the new key.'
+    Write-Host 'Log one photo meal to see an estimate come back.'
+}

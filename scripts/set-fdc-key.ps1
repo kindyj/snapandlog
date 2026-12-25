@@ -24,7 +24,8 @@
 #   3. Reads the setting back and compares it with what was typed, without
 #      printing either.
 #   4. Waits, up to 6 minutes, for a process other than the one that answered before
-#      the save. If no process was named before the save, says that it cannot tell.
+#      the save. If no process was named
+#      before the save and the wait succeeds, says that it cannot tell.
 #
 # Do NOT deploy for 5 minutes after this script ends. A deploy sent while the
 # app is restarting is cut off mid-build and takes the site down (see "Never

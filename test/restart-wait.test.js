@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { listenOn } from "./serve.js";
 
 // set-resend-key.ps1, set-fdc-key.ps1 and set-anthropic-key.ps1 wait, after the save, for a process
-// other than the one from before it, and say they cannot tell when none was named then. Here steps 2 to 4 of each, as written, run against a stand-in: az and icacls
+// other than the one from before it, and, when that wait succeeds with none named then, say they cannot tell. Here steps 2 to 4 of each, as written, run against a stand-in: az and icacls
 // are PowerShell functions, the site is a server on 127.0.0.1, and Start-Sleep moves a pretend
 // clock that Get-Date reads, so no pause is really waited.
 

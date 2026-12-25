@@ -25,6 +25,15 @@ export const HOUR_MS = 60 * 60_000;
 // length() reads only a row's header, never the photo.
 const ONLY_IN_DATABASE = "length(m.thumb) > 0 AND NOT EXISTS (SELECT 1 FROM photo_blobs b WHERE b.meal_id = m.id)";
 
+// Points meal `meal_id` at blob `name` of `bytes`. One statement, so one transaction: the meal is
+// pointed at the blob only if it is still there, still the same person's (`user_id`), still has
+// the photo whose tag (`v`) was checked, and has no blob yet. Bound by an object of names, never
+// by position (PHOTO_TOTALS in server/db.js says why).
+export const POINT_AT = `INSERT INTO photo_blobs (meal_id, user_id, name, bytes)
+     SELECT m.id, m.user_id, :name, :bytes FROM meals m JOIN photo_tags t ON t.meal_id = m.id
+      WHERE m.id = :meal_id AND m.user_id = :user_id AND t.v = :v AND length(m.thumb) = :bytes
+        AND NOT EXISTS (SELECT 1 FROM photo_blobs b WHERE b.meal_id = m.id)`;
+
 /**
  * One photo, as the moves and the clearing tell photos apart: its meal's id, its tag and its size.
  * Ids are given out again and photos are replaced, so an id alone may name another photo later.
@@ -79,14 +88,7 @@ export function makePhotoMover({
   const photoOf = db.prepare(
     `SELECT m.user_id, m.thumb, t.v FROM meals m LEFT JOIN photo_tags t ON t.meal_id = m.id WHERE m.id = ? AND ${ONLY_IN_DATABASE}`,
   );
-  // One statement, so one transaction: the meal is pointed at the blob only if it is still there,
-  // still the same person's, still has the photo whose tag was checked, and has no blob yet.
-  const pointAt = db.prepare(
-    `INSERT INTO photo_blobs (meal_id, user_id, name, bytes)
-     SELECT m.id, m.user_id, ?1, ?2 FROM meals m JOIN photo_tags t ON t.meal_id = m.id
-      WHERE m.id = ?3 AND m.user_id = ?4 AND t.v = ?5 AND length(m.thumb) = ?2
-        AND NOT EXISTS (SELECT 1 FROM photo_blobs b WHERE b.meal_id = m.id)`,
-  );
+  const pointAt = db.prepare(POINT_AT);
   const cannot = new Set(); // the photos (photoKey) that cannot be moved, until the next start
   let after = 0; // the meal tried last
   let failing = false; // said once per streak of failures, and again when it works
@@ -125,7 +127,7 @@ export function makePhotoMover({
       await forget(name);
       throw new PhotoStoreError(`Blob Storage gave back ${back ? "other bytes than" : "nothing for"} a photo just uploaded, so no meal was pointed to it.`);
     }
-    if (pointAt.run(name, bytes.length, id, row.user_id, row.v).changes === 1) return "moved";
+    if (pointAt.run({ name, bytes: bytes.length, meal_id: id, user_id: row.user_id, v: row.v }).changes === 1) return "moved";
     await forget(name);
     return "changed";
   }

@@ -46,6 +46,19 @@ const forms = [
     view: "Barcode/ProductEditView", held: "ProductEditForm.Field", in: `${core}ProductEdit.swift`, after: "struct ProductEditForm",
     never: { servingG: "the serving may be empty" },
   },
+  {
+    view: "Barcode/BarcodeView", held: "Field", in: `${views}Barcode/BarcodeView.swift`, after: "struct BarcodeView",
+    never: { amount: "held by the amount screen", label: "held by the label's form" },
+  },
+  {
+    view: "Barcode/ProductAmountView", held: "BarcodeView.Field", in: `${views}Barcode/BarcodeView.swift`, after: "struct BarcodeView",
+    never: { typed: "held by the scan screen", label: "held by the label's form" },
+  },
+  { view: "Again/AgainAmountView", held: "Missing", in: `${views}Again/AgainAmountView.swift`, after: "struct AgainAmountView" },
+  {
+    view: "Log/LogFoodView", held: "Field", in: `${views}Log/LogFoodView.swift`, after: "struct LogFoodView",
+    never: { weight: "may be empty; one that is not a weight is said above the button" },
+  },
   { view: "UseUp/UseUpView", held: "UseUpDraft.Field", in: `${core}UseUpDraft.swift`, after: "struct UseUpDraft" },
   {
     view: "Weight/WeightView", held: "WeightField", in: `${views}Weight/WeightEditorView.swift`, after: "",

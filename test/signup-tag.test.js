@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp, signupTag } from "../server/app.js";
 import { openDb, setAdmins } from "../server/db.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -24,7 +25,7 @@ before(async () => {
     // Every request here comes from one address, so the limit on its password hashes (tested in auth.test.js) is lifted.
     limits: { hashVisitorPer15Min: 1e6 },
   });
-  await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
+  server = await listenOn(app);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());

@@ -1,19 +1,23 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import express from "express";
+import { fetchRefuses } from "./draw-port.js";
 import { listenOn } from "./serve.js"; // at the top, so its file-level `after` hook closes what these tests leave open
 
+// How tests start their servers: `listenOn` in test/serve.js, over the port drawing in test/draw-port.js.
+//
 // kindyj/snapandlog#27: a test that throws before it closes its server must end its file with the
-// failure shown, and not leave the file's process running. The first two tests write small test files
-// to a temp folder, start a server in them through `listenOn` (test/serve.js), and run each with
-// `node --test` as a child process under a time limit: one fails an assertion on purpose, one fails a
-// request and then a second test, and one passes. The last two tests call `listenOn` directly: that it
-// binds 127.0.0.1 only, and that it rejects when listening fails.
+// failure shown, and not leave the file's process running. The first three tests write small test files
+// to a temp folder, start servers in them through `listenOn`, and run each with `node --test` as a
+// child process under a time limit. The others call `listenOn` directly: that it binds 127.0.0.1 only,
+// that it rejects when listening fails, and that it never settles on a port fetch refuses
+// (kindyj/snapandlog#101).
 
 const SERVE = new URL("./serve.js", import.meta.url).href;
 const LIMIT_MS = 30_000;
@@ -23,9 +27,10 @@ function runFixture(body) {
   const file = path.join(dir, "fixture.test.js");
   fs.writeFileSync(file, `import assert from "node:assert/strict";
 import http from "node:http";
+import net from "node:net";
 import { test } from "node:test";
 import { listenOn } from ${JSON.stringify(SERVE)};
-const app = { listen: (port, host, ready) => http.createServer((req, res) => res.end("ok")).listen(0, "127.0.0.1", ready) };
+const app = () => http.createServer((req, res) => res.end("ok"));
 ${body}
 `);
   const env = { ...process.env };
@@ -42,7 +47,7 @@ ${body}
 test("a failed assertion before the server is closed ends the file with the failure shown", () => {
   const { run, ms, out } = runFixture(`
 test("fails with its server open", async () => {
-  const server = await listenOn(app);
+  const server = await listenOn(app());
   assert.equal((await fetch("http://127.0.0.1:" + server.address().port)).status, 200);
   assert.equal(1, 2, "deliberate failure");
   server.close();
@@ -56,7 +61,7 @@ test("fails with its server open", async () => {
 test("a request that fails ends the file with the failure shown, and a passing file still passes", () => {
   const failed = runFixture(`
 test("first request fails", async () => {
-  const server = await listenOn(app);
+  const server = await listenOn(app());
   const port = server.address().port;
   server.closeAllConnections();
   server.close();
@@ -64,7 +69,7 @@ test("first request fails", async () => {
   await fetch("http://127.0.0.1:" + port);
 });
 test("a second one with its own server", async () => {
-  await listenOn(app);
+  await listenOn(app());
   assert.equal(1, 2, "second deliberate failure");
 });`);
   assert.equal(failed.run.error, undefined, `the file did not end within ${LIMIT_MS} ms`);
@@ -74,11 +79,28 @@ test("a second one with its own server", async () => {
 
   const passed = runFixture(`
 test("passes with its server open", async () => {
-  const server = await listenOn(app);
+  const server = await listenOn(app());
   assert.equal((await fetch("http://127.0.0.1:" + server.address().port)).status, 200);
 });`);
   assert.equal(passed.run.error, undefined, `the file did not end within ${LIMIT_MS} ms`);
   assert.equal(passed.run.status, 0, passed.out);
+});
+
+test("a node:net server, and one its test has closed already, are no trouble when the file ends", () => {
+  const { run, out } = runFixture(`
+test("leaves a node:net server open", async () => {
+  await listenOn(net.createServer());
+});
+test("closes its own", async () => {
+  const server = await listenOn(app());
+  server.close();
+  server.close();
+});
+test("leaves one open after those", async () => {
+  await listenOn(app());
+});`);
+  assert.equal(run.error, undefined, `the file did not end within ${LIMIT_MS} ms`);
+  assert.equal(run.status, 0, out);
 });
 
 test("listenOn listens on 127.0.0.1 only", async () => {
@@ -108,4 +130,63 @@ test("listenOn rejects, and does not resolve with a server that is not listening
     second?.close();
     taken.close();
   }
+});
+
+// A stand-in for the system's choice of port: each listen is given the next of `ports`. Nothing is
+// opened, so the test does not need any of those ports to be free.
+function draws(ports) {
+  const closed = [];
+  let next = 0;
+  return {
+    closed,
+    listen(_port, _host, callback) {
+      const port = ports[Math.min(next++, ports.length - 1)];
+      const server = Object.assign(new EventEmitter(), {
+        address: () => ({ port }),
+        close(done) {
+          closed.push(port);
+          done?.();
+        },
+      });
+      queueMicrotask(() => callback());
+      return server;
+    },
+  };
+}
+
+test("fetch is asked which ports it refuses, and nothing is sent to the port asked about", async (t) => {
+  assert.equal(await fetchRefuses(6000), true);
+  assert.equal(await fetchRefuses(10080), true);
+
+  let requests = 0;
+  const server = await listenOn(http.createServer((req, res) => res.end(String(++requests))));
+  t.after(() => server.close());
+  assert.equal(await fetchRefuses(server.address().port), false);
+  assert.equal(requests, 0);
+  assert.equal(await (await fetch(`http://127.0.0.1:${server.address().port}/`)).text(), "1");
+});
+
+test("a port fetch refuses is closed and another is drawn", async () => {
+  const system = draws([6000, 6665, 50000]);
+  const server = await listenOn(system);
+  assert.equal(server.address().port, 50000);
+  assert.deepEqual(system.closed, [6000, 6665]);
+});
+
+test("if every port drawn is refused, listenOn gives up and says which it was given", async () => {
+  const system = draws([6697]);
+  await assert.rejects(listenOn(system), /no port fetch will use after 20 draws: 6697, 6697/);
+  assert.equal(system.closed.length, 20);
+});
+
+test("a server that cannot listen fails the call", async () => {
+  const failed = Object.assign(new Error("listen EACCES"), { code: "EACCES" });
+  const system = {
+    listen() {
+      const server = new EventEmitter();
+      queueMicrotask(() => server.emit("error", failed));
+      return server;
+    },
+  };
+  await assert.rejects(listenOn(system), failed);
 });

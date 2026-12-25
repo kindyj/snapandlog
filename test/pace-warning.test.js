@@ -5,6 +5,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
 import { ADVISED_PACE_PCT, goalWeightOn, paceAboveAdvised, paceToReach, planForDay } from "../server/plan.js";
+import { listenOn } from "./serve.js";
 
 // A pace worked out from a goal date is not capped at 1% a week; above it the app says it is faster than usually advised.
 // A pace sent as a number is still held to 1% a week at most.
@@ -17,7 +18,7 @@ before(async () => {
     db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000,
   });
-  await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
+  server = await listenOn(app);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());

@@ -124,7 +124,7 @@ async function blobServer({ clock = () => Date.now() } = {}) {
     }
     fail(405);
   });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await listenOn(server);
   stand.base = `http://127.0.0.1:${server.address().port}`;
   stand.close = () => {
     server.closeAllConnections();

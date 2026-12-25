@@ -2,10 +2,12 @@
 // `HeldLine` of its field, so a field with no line holds the form back in silence: nothing shows, nothing
 // scrolls, and VoiceOver is sent words that are not on the screen. Nothing in the compiler catches that.
 //
-// A line counts only where its field is: in the same view, and under the same `if` and `switch` branches
-// (kindyj/snapandlog#108). This reads the text of the Swift files, not the compiled views, so a line or a
-// field built in a way it does not know (another spelling of `HeldLine(...)`, a branch made without `if`
-// or `switch`) is past it.
+// A line counts only where its field is: in the same view, and under the same `if`, `else` and `case`
+// branches (kindyj/snapandlog#108). This reads the text of the Swift files, not the compiled views. It
+// does not see where a line is within those (in a sheet's closure, say), a modifier that hides it, or a
+// condition made without `if` or `switch`. It can miss an `if` or `switch` whose condition goes on to
+// another line, unless the break is at a comma or an operator, and it can misread a raw string
+// (`#"..."#`) that has a quote inside.
 
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -88,7 +90,13 @@ function blocks(bare) {
   for (const { 0: brace, index } of bare.matchAll(/[{}]/g)) {
     if (brace === "{") {
       const header = bare.slice(from, index);
-      const last = header.trimEnd().split("\n").pop();
+      // A condition that goes on to the next line is read as one line.
+      const last = header
+        .trimEnd()
+        .replace(/([,&|=<>(\[+*/-])[ \t]*\n\s*/g, "$1 ")
+        .replace(/\n\s*(?=&&|\|\||[=!<>]=|[)\]])/g, " ")
+        .split("\n")
+        .pop();
       const type = /\b(?:struct|class|enum|extension)\s+(\w+)[^\n]*$/.exec(last);
       const member = /\bfunc\s+(\w+)[^]*$/.exec(header) ?? /\bvar\s+(\w+)\s*:[^=\n]*$/.exec(last);
       const branch = /(?:^|\s)(?:if|switch)\s[^\n]*$|\belse\s*$/.test(last);
@@ -121,15 +129,19 @@ function places(file, at, seen = new Set()) {
   });
   const owner = around[from];
   if (!owner) return [inside.join(" > ")];
-  if (owner.kind === "type" || owner.name === "body") return [[owner.name, ...inside].join(" > ")];
-  const view = around.slice(0, from).findLast((block) => block.kind === "type");
+  // Every view has a `body`, so a place starts with the types it is in.
+  const types = around.slice(0, from + 1).filter((block) => block.kind === "type");
+  const view = types.at(-1);
+  const within = types.map((block) => block.name);
+  if (owner.kind === "type") return [[...within, ...inside].join(" > ")];
+  if (owner.name === "body") return [[...within, owner.name, ...inside].join(" > ")];
   const named = new RegExp(`(?:^|[{;:])[ \\t]*(${owner.name})(?=[ \\t]*(?:\\(|$|[};.]))`, "gm");
   const uses = seen.has(owner.open)
     ? []
     : [...file.bare.matchAll(named)]
         .map((use) => use.index + use[0].length - owner.name.length)
         .filter((use) => view && view.open < use && use < view.close && !(owner.open < use && use < owner.close));
-  if (!uses.length) return [[view?.name, owner.name, ...inside].join(" > ")];
+  if (!uses.length) return [[...within, owner.name, ...inside].join(" > ")];
   const then = new Set([...seen, owner.open]);
   return uses.flatMap((use) => places(file, use, then)).map((place) => [place, ...inside].join(" > "));
 }
@@ -224,6 +236,7 @@ test("every form that holds a field is listed here", () => {
   const kept = [];
   for (const path of swift) {
     const { code } = read(app + path);
+    assert.doesNotMatch(code, /\bvar\s+\w+\s*=\s*Held\b/, `${path} keeps a Held without writing its type`);
     for (const { index } of code.matchAll(/\bHeld</g)) {
       const line = code.slice(code.lastIndexOf("\n", index) + 1, code.indexOf("\n", index));
       // A view is handed the `Held` of a listed one with `let`; every other mention keeps one.
@@ -246,7 +259,8 @@ for (const form of forms) {
     const drawn = (form.drawnIn ?? [form.view]).map((view) => read(`${views}${view}.swift`));
     const found = (pattern) =>
       drawn.flatMap((file, n) =>
-        [...file.code.matchAll(new RegExp(pattern.source, "gm"))].flatMap((match) =>
+        // Without the insides of strings, where a line or a field is only words.
+        [...file.bare.matchAll(new RegExp(pattern.source, "gm"))].flatMap((match) =>
           places(file, match.index + match[0].search(/\S/)).map((place) => `${n}: ${place}`),
         ),
       );

@@ -97,8 +97,8 @@ struct UseUpView: View {
         }
         .onChange(of: focus) { before, now in moved(from: before, to: now) }
         .onChange(of: typedFields) { held = nil }
-        // Several foods' grams, typed, kept or slid.
-        .onChange(of: draft.several?.pins) { held = nil }
+        // Several foods' weights, typed, kept or slid; not cut as the cursor leaves a field.
+        .onChange(of: draft.foodEdits) { held = nil }
         .dropsRefusal(for: held) { _ in error = nil }
         // Again when the screen comes back from the camera before the list had loaded.
         .task { await loadLookups() }

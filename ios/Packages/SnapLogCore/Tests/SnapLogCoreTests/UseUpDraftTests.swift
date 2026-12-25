@@ -250,6 +250,34 @@ private func jar(
     #expect(water.add(day: "2026-12-08", slot: "dinner") == .refused("These foods have no calories to count.", .grams))
 }
 
+@Test func aWeightCutAsTheCursorLeavesIsNoEdit() throws {
+    var d = try draft(500, ServerAnswers.lookupTwo)
+    d.typeCalories("1")
+    var edits = d.foodEdits
+    d.typeGrams(1, "50")
+    #expect(d.foodEdits > edits)
+    #expect(d.add(day: "2026-12-08", slot: "dinner") == .refused(UseUpDraft.tooFewCalories, .caloriesToUse))
+    edits = d.foodEdits
+    d.leaveGrams()
+    #expect(d.several?.pins == [1: 0], "leaving did not cut the weight")
+    #expect(d.foodEdits == edits, "the cut counted as an edit")
+    d.keep(0)
+    #expect(d.foodEdits > edits)
+    edits = d.foodEdits
+    d.slide(to: 700)
+    #expect(d.foodEdits > edits)
+    edits = d.foodEdits
+    _ = d.show(try lookup(ServerAnswers.lookupTwo))
+    #expect(d.foodEdits > edits)
+    // Under 1 g typed for the last food, the other at 0: the reason is the same before and after the cut.
+    d.typeCalories("500")
+    d.typeGrams(0, "0")
+    d.typeGrams(1, "0.5")
+    #expect(d.add(day: "2026-12-08", slot: "dinner") == .refused(UseUpDraft.noGrams, .grams))
+    d.leaveGrams()
+    #expect(d.add(day: "2026-12-08", slot: "dinner") == .refused(UseUpDraft.noGrams, .grams))
+}
+
 @Test func theLookupNeedsItsTwoFields() {
     var d = UseUpDraft(calories: 1196, slot: nil)
     #expect(d.kcal == "1196")

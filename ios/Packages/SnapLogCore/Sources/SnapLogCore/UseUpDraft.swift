@@ -27,6 +27,10 @@ public struct UseUpDraft: Equatable, Sendable {
     public private(set) var thumb = 500.0
     /// What is in the grams field with the cursor, as typed (`UseUp.Several.typing`).
     private var typedGrams = ""
+    /// Goes up when the person types a food's weight, keeps one or moves the slider, and when another food
+    /// is shown; not when a weight is cut to what fits as the cursor leaves its field. A sentence held at
+    /// the foods is let go when it changes.
+    public private(set) var foodEdits = 0
 
     /// The food or foods, and what the screen says under them.
     public struct Found: Equatable, Sendable {
@@ -93,6 +97,7 @@ public struct UseUpDraft: Equatable, Sendable {
 
     private mutating func setFound(_ next: Found) {
         found = next
+        foodEdits += 1
         thumb = 500
         followTheGrams()
     }
@@ -156,6 +161,7 @@ public struct UseUpDraft: Equatable, Sendable {
         let calories = kcal
         several?.type(i, text, kcalToUse: calories)
         typedGrams = text
+        foodEdits += 1
         followTheGrams()
     }
 
@@ -169,6 +175,7 @@ public struct UseUpDraft: Equatable, Sendable {
     public mutating func keep(_ i: Int) {
         let calories = kcal
         several?.keep(i, kcalToUse: calories)
+        foodEdits += 1
         followTheGrams()
     }
 
@@ -176,6 +183,7 @@ public struct UseUpDraft: Equatable, Sendable {
     public mutating func slide(to v: Double) {
         guard several != nil else { return }
         several?.slide(to: v)
+        foodEdits += 1
         thumb = several?.weights.last ?? thumb
     }
 
@@ -262,10 +270,10 @@ public struct UseUpDraft: Equatable, Sendable {
         return tooFew
     }
 
-    /// Why several foods are not added. With calories to use, and each food that has calories held at 0 g,
+    /// Why several foods are not added. With calories to use, and each food that has calories held at under 1 g,
     /// it is the foods: none has calories to count, or their grams are 0. Else it is the calories to use.
     private func shortOf(_ several: UseUp.Several) -> Add {
-        let atNothing = several.foods.indices.allSatisfy { several.pins[$0] == 0 || !(several.foods[$0].kcal > 0) }
+        let atNothing = several.foods.indices.allSatisfy { (several.pins[$0] ?? 1) < 1 || !(several.foods[$0].kcal > 0) }
         guard Numbers.num(Numbers.withPoint(kcal)) > 0, atNothing else { return tooFew }
         let counted = several.foods.contains { $0.kcal > 0 }
         return .refused(counted ? Self.noGrams : UseUp.noCaloriesLine, .grams)

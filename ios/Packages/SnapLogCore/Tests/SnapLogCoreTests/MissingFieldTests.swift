@@ -1,7 +1,7 @@
 import Testing
 @testable import SnapLogCore
 
-/// What each form says of an empty `required` field (`MissingField`).
+/// What each form says of a field left empty (`MissingField`), and the amounts of one that is no amount.
 @Test func signingInSaysWhichFieldIsEmpty() {
     var form = PasswordSignUpForm()
     #expect(form.signInHold() == .say("Type your name.", .name))
@@ -71,6 +71,33 @@ import Testing
     #expect(useUp.map { UseUpDraft.words(missing: $0) } == [
         "Type the calories to use.", "Type a food.", "Type a name.", "Type the calories.", "Type the grams.",
     ])
+}
+
+@Test func theTypedBarcodeAndTheLogScreensWords() {
+    #expect(BarcodeScan.typed("") == .empty)
+    #expect(MissingField.barcodeNumber == "Type the number under the barcode.")
+    #expect(BarcodeScan.typed(" ") == .notANumber, "spaces are not called missing: the number is refused")
+    #expect(!LogFood.canEstimate(hasPhoto: false, words: "  "))
+    #expect(MissingField.meal == "Type what the meal was, or add a photo.")
+}
+
+@Test func anAmountEatenSaysWhatIsMissingOrWrong() {
+    #expect(ProductAmount.words(held: Serving.Amount(mode: .grams, amount: "")) == "Type how much you ate.")
+    #expect(ProductAmount.words(held: Serving.Amount(mode: .grams, amount: "  ")) == "Type how much you ate.")
+    for none in ["0", "-1", "1..5"] {
+        #expect(ProductAmount.words(held: Serving.Amount(mode: .grams, amount: none)) == "The amount must be a number above 0.")
+    }
+}
+
+@Test func loggingAMealAgainSaysWhatIsMissingOrWrong() {
+    func pick(grams: Double?) -> AgainPick {
+        let food = AgainFood(name: "Rice", portion: "", grams: grams, calories: 130, proteinG: 3, carbsG: 28, fatG: 0)
+        return AgainPick(id: 1, title: "Rice", foods: [food], thumbV: nil)
+    }
+    #expect(pick(grams: 100).words(held: "") == "Type the weight in grams.")
+    #expect(pick(grams: 100).words(held: "0") == "The weight must be a number above 0.")
+    #expect(pick(grams: nil).words(held: " ") == "Type how much you had.")
+    #expect(pick(grams: nil).words(held: "0") == "The amount must be a number above 0.")
 }
 
 @Test func aFormWithoutItsRefusalIsTheSameForm() {

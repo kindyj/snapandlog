@@ -242,7 +242,7 @@ const ERRORS = [
 async function makeProber() {
   const apps = [];
   const server = http.createServer((req, res) => apps[Number(req.headers["x-probe-app"])](req, res));
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await listenOn(server);
   const base = `http://127.0.0.1:${server.address().port}`;
   const known = new Map();
   async function describe(fn, mount) {

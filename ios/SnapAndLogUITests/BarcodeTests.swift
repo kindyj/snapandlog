@@ -33,12 +33,16 @@ final class BarcodeTests: ScreenshotTestCase {
         XCTAssertFalse(app.buttons["Use the camera again"].exists, "a camera that is not there is offered again")
         XCTAssertFalse(app.descendants(matching: .any)["scan-box"].exists, "the camera's box is shown with no camera")
 
-        // Nothing typed: nothing is sent, and the cursor goes to the field.
+        // Nothing typed: nothing is sent, it is said under the field, and the cursor goes there.
         app.buttons["Look it up"].tap()
         let field = app.textFields["scan-typed"]
+        let missing = app.staticTexts["Type the number under the barcode."]
+        assertSaidInSight(missing, app)
+        snap("barcode-typed-missing", after: 1)
         XCTAssertTrue(waitForFocus(field), "the field was not given the cursor")
         app.typeText("1234567")
         XCTAssertTrue(waitFor { field.value as? String == "1234567" }, "the field holds \(String(describing: field.value))")
+        XCTAssertTrue(waitFor { !missing.exists }, "still said of a number that is typed")
         pressLookItUp(app)
         let short = "A barcode number has 8 to 14 digits. Type all of them, including the small ones at each end."
         XCTAssertTrue(app.staticTexts[short].waitForExistence(timeout: 5), "a short number was not refused")
@@ -212,8 +216,8 @@ final class BarcodeTests: ScreenshotTestCase {
     /// The amount screen. A product with no serving starts empty, in grams, and says so once the AI, asked
     /// for one, has none (ProductExtrasTests has a guess). Peanut butter
     /// starts at one serving; the field selects what it holds when tapped, so "2" replaces it; a change of
-    /// unit converts the amount; emptied, Add sends nothing and puts the cursor in the field; a refusal is
-    /// said in the card; added, Today comes back and loads the day again. Each step's words and numbers,
+    /// unit converts the amount; emptied or 0, Add sends nothing, says why and puts the cursor in the field;
+    /// a refusal is said in the card; added, Today comes back and loads the day again. Each step's words and numbers,
     /// and the body sent, are the page's own for the same steps (`AmountPage.steps`, `stepsBody`, which also
     /// go through grams).
     @MainActor
@@ -263,7 +267,8 @@ final class BarcodeTests: ScreenshotTestCase {
         expectStep(app, amount: "2.258", unit: "Ounces", note: "1 oz is 28.3 g", kcal: "376 kcal", detail: "64 g. Protein 14.1 g, carbs 14.1 g, fat 32 g.")
         snap("barcode-amount-ounces", after: 1)
 
-        // Emptied, there is nothing to add: Add sends nothing and puts the cursor in the field.
+        // Emptied, there is nothing to add: Add sends nothing, says so under the field and puts the cursor
+        // in it. A 0 is not called missing.
         field.tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
         XCTAssertTrue(waitFor { app.staticTexts["amount-kcal"].label == "Enter how much you ate." }, "an empty field still has calories")
@@ -272,10 +277,22 @@ final class BarcodeTests: ScreenshotTestCase {
         let add = app.buttons["Add it to today"]
         reach(add, app)
         add.tap()
-        pause(1)
+        let missing = app.staticTexts["Type how much you ate."]
+        assertSaidInSight(missing, app)
+        snap("barcode-amount-missing", after: 1)
         XCTAssertTrue(server.requests("POST", "/api/meals").isEmpty, "Add sent a meal with no amount")
         XCTAssertTrue(waitForFocus(field), "Add did not put the cursor in the amount")
+        app.typeText("0")
+        XCTAssertTrue(waitFor { !missing.exists }, "still said of an amount that is typed")
+        putTheKeyboardAway(app)
+        reach(add, app)
+        add.tap()
+        let zero = app.staticTexts["The amount must be a number above 0."]
+        assertSaidInSight(zero, app)
+        XCTAssertTrue(server.requests("POST", "/api/meals").isEmpty, "Add sent a meal of 0")
+        XCTAssertTrue(waitForFocus(field), "Add did not put the cursor in the amount of 0")
         app.typeText("3")
+        XCTAssertTrue(waitFor { !zero.exists }, "still said once another amount is typed")
         expectStep(app, amount: "3", unit: "Ounces", note: "1 oz is 28.3 g", kcal: "500 kcal", detail: "85 g. Protein 18.7 g, carbs 18.7 g, fat 42.5 g.")
         putTheKeyboardAway(app)
 

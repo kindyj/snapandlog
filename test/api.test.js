@@ -51,7 +51,7 @@ before(async () => {
       },
     ],
   });
-  await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
+  server = await listenOn(app);
   // The server and the tests' fetch share this process's one event loop. A test that holds it past
   // the server's idle limit (6 s on Node 22.23: keepAliveTimeout plus keepAliveTimeoutBuffer), as
   // the export test's VACUUM INTO of this database can on a busy machine, sent its next request on

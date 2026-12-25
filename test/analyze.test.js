@@ -73,7 +73,7 @@ before(async () => {
     readLabel: makeLabelReader({ client: claude }),
     lookupBarcode: async () => null,
   });
-  await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
+  server = await listenOn(app);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());

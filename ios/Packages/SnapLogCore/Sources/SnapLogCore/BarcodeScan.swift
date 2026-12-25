@@ -165,7 +165,8 @@ public enum BarcodeScan {
 
     /// What "Look it up" does with the field.
     public enum Typed: Equatable, Sendable {
-        /// Nothing is typed: the field's `required` stops the form, and the cursor goes to the field.
+        /// Nothing is typed: the field's `required` stops the form; `MissingField.barcodeNumber` is said,
+        /// and the cursor goes to the field.
         case empty
         /// Not 8 to 14 digits: say `ScanCodes.typedNumberError`.
         case notANumber

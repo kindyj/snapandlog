@@ -7,8 +7,8 @@ import SwiftUI
 /// 5.1.1(v)). The account confirms it is its owner the way the server takes for it (`AccountDeletion.way`):
 ///
 /// - With Apple and no password: "Delete my account…" asks first, in an alert that says everything goes
-///   and cannot be undone; then Apple's sheet, and POST /api/me/delete/apple with its identity token
-///   and a nonce asked for just before (issue #51).
+///   and cannot be undone; then Apple's sheet, and POST /api/me/delete/apple with its identity token,
+///   its authorization code (with which the server tells Apple) and a nonce asked for just before (issue #51).
 /// - With Google and no password (and no Apple): the same question, then Google's page, and POST
 ///   /api/me/delete/google with its ID token and a nonce asked for just before (#351).
 /// - With a password: "Delete my account…" opens the website's second step in the card, the password
@@ -35,7 +35,13 @@ struct DeleteAccountCard: View {
     @State private var askingPassword = false
     @State private var password = ""
     @State private var error: String?
+    /// "Type your password.", under the field, until the next press or anything typed.
+    @State private var held: Held<Missing>?
     @FocusState private var passwordFocused: Bool
+
+    private nonisolated enum Missing: Hashable {
+        case password
+    }
 
     init(user: User?, busy: Binding<String?>) {
         self.user = user
@@ -67,12 +73,14 @@ struct DeleteAccountCard: View {
                         .focused($passwordFocused)
                         .onSubmit { deleteWithPassword() }
                 }
+                HeldLine(held, at: .password)
                 errorLine
                 DangerButton("Delete everything for good") { deleteWithPassword() }
                 WideButton("Keep my account") {
                     askingPassword = false
                     password = ""
                     error = nil
+                    held = nil
                 }
             } else {
                 if ways.count > 1 {
@@ -86,6 +94,8 @@ struct DeleteAccountCard: View {
                 }
             }
         }
+        .onChange(of: password) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
         // An alert, not a confirmation dialog: on iOS 26 that is a popover whose only way out is a tap
         // outside it, and this question should say plainly what each choice does.
         .alert("Delete your account?", isPresented: $confirming) {
@@ -132,7 +142,9 @@ struct DeleteAccountCard: View {
                 )
                 busy = "Deleting your account…"
                 let request = try APIRequest.post(
-                    "/api/me/delete/apple", json: AppleDeleteBody(identityToken: credential.identityToken, nonce: nonce.nonce)
+                    "/api/me/delete/apple", json: AppleDeleteBody(
+                        identityToken: credential.identityToken, nonce: nonce.nonce, authorizationCode: credential.authorizationCode
+                    )
                 )
                 try await withTimeInTheBackground("Delete the account") {
                     try await model.deleteAccount(request)
@@ -174,8 +186,10 @@ struct DeleteAccountCard: View {
 
     private func deleteWithPassword() {
         guard busy == nil else { return }
-        // `required` on the page: nothing is sent, and the cursor goes to it.
+        // `required` on the page: nothing is sent, it is said, and the cursor goes to it.
+        held = nil
         if password.isEmpty {
+            held = Held(.password, MissingField.yourPassword)
             passwordFocused = true
             return
         }

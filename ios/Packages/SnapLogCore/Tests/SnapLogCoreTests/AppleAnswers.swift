@@ -44,6 +44,7 @@ extension ServerAnswers {
 
     /// POST /api/me/delete/apple and DELETE /api/me: done, and the refusals.
     static let deleted = #"{"ok":true}"#
+    static let deletedByHand = #"{"ok":true,"apple_by_hand":true}"#
     static let deleteWrongAccount = #"{"error":"That is not the Apple account linked to this one. Nothing was deleted.","wrong_account":true}"#
     static let deleteHasPassword = #"{"error":"This account has a password. Confirm with your password instead."}"#
     static let deleteNoPassword = #"{"error":"This account has no password. Confirm with Apple instead."}"#

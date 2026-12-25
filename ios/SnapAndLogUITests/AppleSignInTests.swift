@@ -69,6 +69,7 @@ final class AppleSignInTests: ScreenshotTestCase {
         for request in server.requests("POST", "/api/apple/signin") {
             let sent = body(request)
             XCTAssertEqual(sent["identity_token"] as? String, "fake:pat:\(claim)")
+            XCTAssertEqual(sent["authorization_code"] as? String, "fake-code:pat")
             XCTAssertEqual(sent["nonce"] as? String, nonce)
             XCTAssertNil(sent["name"], "a name was sent though Apple gave none")
             XCTAssertNil(request.header("Authorization"))
@@ -156,8 +157,10 @@ final class AppleSignInTests: ScreenshotTestCase {
         XCTAssertEqual(name.value as? String, "Pat")
         XCTAssertNotEqual(app.textFields["signup-code"].value as? String, "pancakes", "the form was not new")
 
-        // An empty code: nothing sent, the cursor in it.
+        // An empty code: nothing sent, said under it, the cursor in it.
         create(app)
+        XCTAssertTrue(app.staticTexts["Type the invite code."].waitForExistence(timeout: 10), "an empty code was not said")
+        snap("apple-sign-up-empty-code", after: 1)
         pause(1)
         XCTAssertEqual(server.requests("POST", "/api/apple/signup").count, 1, "an empty code was sent")
         XCTAssertTrue(waitForFocus(app.textFields["signup-code"]), "the cursor did not go to the code")

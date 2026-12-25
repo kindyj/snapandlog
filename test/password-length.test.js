@@ -10,7 +10,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { PASSWORD_MAX, passwordTooLong } from "../server/app-helpers.js";
 import { openDb } from "../server/db.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 const TOO_BIG = "password: Too big: expected string to have <=200 characters";
@@ -27,7 +27,7 @@ async function site(run) {
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", secureCookies: true, signupsPerDay: 1000, signupsPerVisitor: 1000,
   });
-  const server = await listen(app);
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   let made = 0;
   const person = () => {

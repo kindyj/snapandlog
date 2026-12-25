@@ -100,12 +100,14 @@ final class LabelTests: ScreenshotTestCase {
         pause(1)
         XCTAssertTrue(app.navigationBars["Check the label"].exists, "a swipe left the form")
 
-        // The name left empty: Next only puts the cursor in it. Then the serving, then a serving of 0.
+        // The name left empty: Next puts the cursor in it and says so. Then the serving, then a serving of 0.
         let next = app.buttons["Next: how much you ate"]
         reach(next, app)
         next.tap()
         let name = app.textFields["label-name"]
         XCTAssertTrue(waitForFocus(name), "Next did not put the cursor in the empty name")
+        XCTAssertTrue(app.staticTexts["Type a name."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("label-form-empty-name", after: 1)
         app.typeText("Bar")
         XCTAssertTrue(waitFor { fieldText(name) == "Bar" }, "the name holds \(fieldText(name))")
         putTheKeyboardAway(app)

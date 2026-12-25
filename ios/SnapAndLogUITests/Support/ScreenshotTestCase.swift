@@ -48,6 +48,11 @@ class ScreenshotTestCase: XCTestCase {
     /// pull request's description, or its "screenshots" input (docs/ios.md, "Asking for screenshots").
     static let picturesAsked = ProcessInfo.processInfo.environment["SNAPLOG_TEST_SCREENSHOTS"] == "1"
 
+    /// The launch arguments of the look this run asked for: none for the app's own choice, dark, or Light as if
+    /// chosen in Settings, saved nowhere. The workflow sets it from "ios-look: light" in a pull request's
+    /// description, or its "look" input (docs/ios.md, "The whole suite in light").
+    static let lookArguments = ProcessInfo.processInfo.environment["SNAPLOG_TEST_LOOK"] == "light" ? ["-appearance", "light"] : []
+
     /// Whether this test has kept the picture of its first failure.
     private var failurePictured = false
 
@@ -103,7 +108,8 @@ class ScreenshotTestCase: XCTestCase {
         settings[LaunchSetting.token] = token ?? ""
         settings[LaunchSetting.noStrongPassword] = "1"
         app.launchEnvironment = settings
-        app.launchArguments = arguments
+        // The test's own come last, so a look it gives itself is the one read.
+        app.launchArguments = Self.lookArguments + arguments
         app.launch()
         return app
     }
@@ -234,8 +240,9 @@ class ScreenshotTestCase: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     }
 
-    /// Scrolls the page up or down until `element` can be tapped, clear of the tab bar when there is one:
-    /// a tap on a part of the page under the bar lands on the bar, though `isHittable` says yes.
+    /// Scrolls the page up or down until `element` can be tapped, clear of the tab bar when there is one, and
+    /// of the strip of the page's colour under the clock (`Page`): a tap on a part of the page under either
+    /// lands on the bar or the strip, though `isHittable` says yes.
     @MainActor
     func reach(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         // Looked at before waiting: waitForExistence first looks about a second after it is called, even at
@@ -244,8 +251,9 @@ class ScreenshotTestCase: XCTestCase {
         let screen = app.windows.firstMatch.frame
         let tabBar = app.tabBars.firstMatch
         let floor = tabBar.exists ? tabBar.frame.minY : screen.maxY
+        let ceiling: CGFloat = 62 // the height of the clock's strip on the iPhone 17 the tests run on
         func clear() -> Bool {
-            element.isHittable && element.frame.midY < floor
+            element.isHittable && element.frame.midY < floor && element.frame.midY > ceiling
         }
         for _ in 0..<10 {
             if clear() { break }

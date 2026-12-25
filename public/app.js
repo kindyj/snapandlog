@@ -1,3 +1,22 @@
+// ---------- dark or light ----------
+
+const APPEARANCE_KEY = "appearance";
+const APPEARANCES = [["dark", "Dark"], ["light", "Light"]];
+/** The choice made in Settings on this device: dark, whatever the device is set to, until Light is chosen. */
+function savedAppearance() {
+  try {
+    return localStorage.getItem(APPEARANCE_KEY) === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
+/** style.css draws the page by this attribute of the root element. */
+function showAppearance(appearance) {
+  document.documentElement.dataset.appearance = appearance;
+}
+// Before anything else, so the first screen is drawn in the look chosen.
+showAppearance(savedAppearance());
+
 const root = document.getElementById("app");
 // The version of the front end this page was loaded as, written in by the server; every API answer
 // carries the server's current one (X-Front-End-Version). When they differ, a deploy has happened
@@ -316,7 +335,7 @@ function beginAccount(user) {
  * when the start-up code has not run (the tests) or is over.
  */
 let startCheck = Promise.resolve();
-let accountEpoch = 0; // moves when the page forgets an account it held, and when one signs in or up
+let accountEpoch = 0; // moves when the page forgets an account it held, when one signs in or up, and on a password reset
 let adminModule = null; // the admin screen's module (adminModuleCard), once an admin has opened Settings
 
 /** A request whose answer came after the page forgot the account it was sent for, or another signed in: nothing to show. */
@@ -745,7 +764,6 @@ function viewAuth() {
     "data-form-type": register ? "password,new" : "password",
     autocomplete: register ? "new-password" : "current-password",
     required: true,
-    minlength: register ? 8 : null,
     value: state.authPassword ?? "",
     oninput: (e) => (state.authPassword = e.target.value),
   });
@@ -770,6 +788,11 @@ function viewAuth() {
   const submit = (e) => {
     e.preventDefault();
     state.goodbye = "";
+    const short = register ? shortPasswordError(password.value) : "";
+    if (short) {
+      state.error = short;
+      return render();
+    }
     run("Signing in…", async () => {
       await startCheck; // a late 401 to the start-up's check would clear this sign-in's cookie
       const body = { name: name.value, password: password.value };
@@ -852,6 +875,16 @@ function viewAuth() {
     !register && legalLinks(),
     h("p", { class: "muted small center" }, h("a", { href: "/licenses.html", target: "_blank", rel: "noopener" }, "Acknowledgements and licences")),
   );
+}
+
+/**
+ * What the page says of a new password that is too short, or "" when it is long enough. The length is
+ * counted in Unicode code points, as the server counts it (`Credentials` in server/app-helpers.js). A
+ * field's `minlength` counts UTF-16 units, so the two new-password fields carry none
+ * (kindyj/snapandlog#55).
+ */
+function shortPasswordError(password) {
+  return [...password].length < 8 ? "Use at least 8 characters." : "";
 }
 
 /** Google's own mark and wording, as its sign-in branding rules ask. `tag` is "a" or "button". */
@@ -940,13 +973,7 @@ function viewConsent() {
       } catch (err) {
         throw err.status === 409 ? new Error(await showNewConsent(f, err.message)) : err;
       }
-      state.consentForm = null;
-      state.behindConsent = "";
-      state.error = f.said;
-      // Today and Weight load again. Any other view is as it was left; the camera, which render() stopped, starts.
-      if (state.view === "today") await loadDay();
-      if (state.view === "weight") await loadWeights();
-      if (state.view === "scan") startCamera();
+      await showBehindConsent();
     });
   };
   return h(
@@ -964,6 +991,21 @@ function viewConsent() {
       h("p", { class: "muted small" }, "If you do not agree, Settings is where you can download everything the app holds about you, or delete your account."),
     ),
   );
+}
+
+/**
+ * What "Before you go on" stood in front of, once the consent is no longer asked: agreed to here, or elsewhere
+ * and heard of from a later answer. Today and Weight load again, so what was said before (an earlier load's
+ * failure, say) is not said over them. Any other view is as it was left, with what it said; the camera, which
+ * render() stopped, starts.
+ */
+async function showBehindConsent() {
+  const load = { today: loadDay, weight: loadWeights }[state.view];
+  state.error = load ? "" : (state.consentForm?.said ?? "");
+  state.consentForm = null;
+  state.behindConsent = "";
+  await load?.();
+  if (state.view === "scan") startCamera();
 }
 
 /**
@@ -1176,15 +1218,23 @@ function viewMailLink() {
   }
   const password = h("input", {
     id: "new-password", name: "new-password", type: "password", "data-form-type": "password,new",
-    autocomplete: "new-password", required: true, minlength: 8, value: m.password ?? "",
+    autocomplete: "new-password", required: true, value: m.password ?? "",
     oninput: (e) => (m.password = e.target.value),
   });
   const submit = (e) => {
     e.preventDefault();
+    const short = shortPasswordError(password.value);
+    if (short) {
+      state.error = short;
+      return render();
+    }
     run("Saving…", async () => {
       const { name } = await api("POST", "/api/password/reset", { token: m.token, password: password.value }, { anyAccount: true });
       // The server has ended every session of the account, and this browser's.
       forgetAccountData();
+      // The generation moves even when no account was on the page: the start-up's `/api/me` may
+      // still be out, sent with the session this browser held, and its answer is not to be kept.
+      accountEpoch += 1;
       Object.assign(state, {
         mailLink: null, authMode: "login", authName: name,
         goodbye: "Your password is changed, and the account is signed out on every phone and browser. Sign in with your new password.",
@@ -1364,6 +1414,10 @@ const AUTH_WORDS = {
   toomany: "Too many tries from your network. Wait 15 minutes and try again.",
   // What came of deleting the account by confirming with Google (DELETE_WORDS are said on its card).
   deleted: "Your account was deleted, with everything in it.",
+  // The same, when it had an Apple account linked that the server could not tell Apple about (apple_by_hand).
+  deletedapple:
+    "Your account was deleted, with everything in it. To take Snap and Log off your Apple Account too, open the Settings app " +
+    "on your iPhone, tap your name, then Sign in with Apple, then Snap and Log, then Delete.",
   notdeleted: "Nothing was deleted: this browser is no longer signed in to the account that asked. Sign in and try again from Settings.",
   othersite: "Nothing was deleted, because the request did not come from this site's own page. Open the site at its usual address and try again.",
   wrongaccount: "That is not the Google account linked to this account, so nothing was deleted.",
@@ -1431,12 +1485,16 @@ function viewSignup() {
   );
 }
 
+/** Said beside a pace above 1% of body weight a week. */
+const PACE_WARNING = "That is faster than usually advised.";
+
 /** One line saying where a calculated goal came from. */
 function planLine(plan) {
   const burn = `You burn about ${plan.tdee.toLocaleString()} a day at ${plan.weight_lb} lb`;
   if (plan.reached_goal) return `${burn}. You are at your goal weight, so the goal is to hold it.`;
   if (plan.deficit === 0) return `${burn}. The goal is to hold your weight.`;
   let pace = `${burn}; ${plan.deficit.toLocaleString()} under that loses ${round2(state.user.pace_pct)}% a week.`;
+  if (state.user.pace_faster_than_advised) pace += ` ${PACE_WARNING}`;
   // Off the goal-weight line: calories are given back when under it, and cut when over it.
   if (plan.adjustment) {
     const off = Math.abs(round1(plan.goal_weight_lb - plan.weight_lb));
@@ -2837,6 +2895,7 @@ function viewFinish() {
             ],
         found.notes && h("div", { class: "muted small" }, found.notes),
         found.credit && h("div", { class: "muted small" }, found.credit),
+        labelReport(found.product),
         slotChooser(state),
         add,
       ),
@@ -3724,6 +3783,7 @@ function showProduct(product, from) {
         servingSv?.guess && "The serving size is the AI's guess, not what is printed.",
       ].filter(Boolean).join(" "),
       credit: foodCredit(product),
+      product, // for "Report these numbers" on another person's label
     };
     f.lookupId = null; // a barcode or a label is not a saved lookup
     f.reused = null;
@@ -3798,6 +3858,21 @@ function creditSource(p) {
 function foodCredit(p) {
   const parts = creditParts(creditSource(p), p.barcode);
   return parts && parts.map((x) => (typeof x === "string" ? x : h("a", { href: x.href, target: "_blank", rel: "noopener" }, x.text)));
+}
+
+/**
+ * On another person's label (the server sends its `label_id`), "Report these numbers", or that it has been
+ * reported; null on anything else. `p` is kept as the screen's own, so a drawing after the report says so.
+ */
+function labelReport(p) {
+  if (!p?.label_id) return null;
+  if (p.reported) return h("div", { class: "muted small", role: "status" }, "You reported these numbers. We will look at them.");
+  const report = () =>
+    run("Sending…", async () => {
+      await api("POST", `/api/foods/barcode/${p.barcode}/report`, { label_id: p.label_id });
+      p.reported = true;
+    });
+  return h("div", {}, h("button", { class: "link tap", type: "button", onclick: report }, "Report these numbers"));
 }
 
 function sourceText(p) {
@@ -4038,6 +4113,7 @@ function viewProduct() {
       h("div", { class: "small" }, `Numbers from ${sourceText(p)}.`),
       p.source === "label" && !p.mine &&
         h("div", { class: "small checkline" }, "Nobody has checked these. Compare them with your package before you trust them."),
+      labelReport(p),
       h(
         "div",
         { class: "muted small" },
@@ -4585,7 +4661,7 @@ function logRow(today) {
   );
 }
 
-/** "Your 7-day average is 229.5 lb, 4.2 lb above today's goal of 225.3 lb." Today's goal is the goal line's weight today. */
+/** "Your 7-day average is 247.8 lb, 15.2 lb above today's goal of 232.6 lb." Today's goal is the goal line's weight today. */
 function averageSentence(s) {
   if (s.goal_lb == null) return `Your 7-day average is ${s.avg_lb} lb.`;
   const gap = round1(s.avg_lb - s.goal_lb);
@@ -4624,7 +4700,7 @@ function leadCard(road, s) {
 
 /**
  * The bar from the start weight to the goal weight: filled to the 7-day average, with a tick at each
- * 10 lb mark and size between them. The words: "Start 248 lb" and "Goal 198 lb" under its two ends,
+ * 10 lb mark and size between them. The words: "Start 268 lb" and "Goal 214 lb" under its two ends,
  * and the next milestone's weight over its tick. Widths and places go through el.style (h()), which
  * the page's policy allows.
  */
@@ -5434,8 +5510,9 @@ function viewSettings() {
             "div",
             { class: "muted small" },
             savedByDate
-              ? `That works out to losing ${round2(u.pace_pct)}% of your weight a week.`
-              : "The pace is worked out when you save, from your weight when the plan starts. The fastest it will go is 1% a week.",
+              ? `That works out to losing ${round2(u.pace_pct)}% of your weight a week.` +
+                (u.pace_faster_than_advised ? ` ${PACE_WARNING}` : "")
+              : "The pace is worked out when you save, from your weight when the plan starts. Above 1% a week, it says so.",
           ),
         ]),
         h(
@@ -5470,6 +5547,7 @@ function viewSettings() {
         u.ai && h("p", {}, aiOut(u.ai) ? aiOutText(u.ai) : aiLeftText(u.ai)),
         u.ai?.note && h("p", { class: "muted small" }, aiNoteText(u.ai.note)),
       ),
+    appearanceCard(),
     nameCard(),
     signInCard(),
     emailCard(),
@@ -5522,7 +5600,7 @@ function adminModuleCard() {
   }
   if (adminModule === "loading") return h("div", { class: "card muted" }, "Loading…");
   if (adminModule instanceof Error) return h("div", { class: "card error" }, "The admin screen could not be loaded. Reload the page to try again.");
-  return adminModule.card({ h, api, render });
+  return [adminModule.labelsCard({ h, api, render }), adminModule.card({ h, api, render })];
 }
 
 /**
@@ -5571,6 +5649,39 @@ function feedbackCard() {
     fb.error && h("div", { class: "error", role: "alert" }, fb.error),
     fb.sent && h("div", { class: "notice", role: "status" }, "Thank you. Your message was sent."),
     h("button", { type: "submit", class: "wide" }, "Send"),
+  );
+}
+
+/**
+ * Settings: dark or light, kept on this device and never sent to the server. A tap changes the page and
+ * the buttons in place, so nothing typed on the screen is touched. Without storage it lasts until a reload.
+ */
+function appearanceCard() {
+  const buttons = APPEARANCES.map(([appearance, label]) =>
+    h("button", { type: "button", "data-appearance": appearance, onclick: () => choose(appearance) }, label),
+  );
+  const paint = () =>
+    buttons.forEach((b) => {
+      const on = b.dataset.appearance === document.documentElement.dataset.appearance;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  const choose = (appearance) => {
+    showAppearance(appearance);
+    try {
+      localStorage.setItem(APPEARANCE_KEY, appearance);
+    } catch {
+      /* the page works without it */
+    }
+    paint();
+  };
+  paint();
+  return h(
+    "div",
+    { class: "card" },
+    h("strong", {}, "Appearance"),
+    h("div", { class: "slots", role: "group", "aria-label": "Appearance" }, buttons),
+    h("div", { class: "muted small" }, "Your choice is kept on this device only."),
   );
 }
 
@@ -5711,15 +5822,16 @@ function deleteAccountCard() {
   const submit = (e) => {
     e.preventDefault();
     run("Deleting your account…", async () => {
+      let answer;
       try {
-        await api("DELETE", "/api/me", { password: password.value });
+        answer = await api("DELETE", "/api/me", { password: password.value });
       } catch (err) {
         if (err.stale || !state.user) throw err; // the session had ended: said on the sign-in screen
         d.error = err.message;
         return;
       }
       forgetAccountData();
-      Object.assign(state, { authMode: "login", goodbye: AUTH_WORDS.deleted });
+      Object.assign(state, { authMode: "login", goodbye: answer.apple_by_hand ? AUTH_WORDS.deletedapple : AUTH_WORDS.deleted });
     });
   };
   return h(
@@ -5740,24 +5852,27 @@ function deleteAccountCard() {
 const TAB_VIEWS = ["today", "weight", "settings"];
 
 /**
- * A tab, tapped. While "Before you go on" is up, or Settings is open past it, the view it stands in front of
- * is kept as it was, so agreeing gives it back: Today and Weight then lead back to a meal or another entry
- * not yet saved, not away from it, and to their own view without starting its forms again.
+ * A tab, tapped. While "Before you go on" is up, the view it stands in front of is held for as long as Settings
+ * is open past it, and Today and Weight lead back to a meal or another entry not yet saved, not away from it,
+ * and to their own view without starting its forms again. That holds too when the consent has been given by the
+ * time a tab leads back, as when it was agreed to on another device and a save in Settings brought that answer.
  */
 function goTab(view) {
-  if (state.user?.needs_consent) {
-    if (state.view !== "settings") {
-      state.behindConsent = state.view;
-      if (state.consentForm) state.consentForm.said ??= state.error;
-    }
+  if (state.user?.needs_consent && state.view !== "settings") {
+    state.behindConsent = state.view;
+    if (state.consentForm) state.consentForm.said ??= state.error;
+  }
+  if (view !== "settings") {
     const held = state.behindConsent;
-    if (view !== "settings" && held && (held === view || !TAB_VIEWS.includes(held))) {
-      state.error = "";
+    state.behindConsent = "";
+    if (held && (held === view || !TAB_VIEWS.includes(held))) {
       state.view = held;
+      if (!state.user.needs_consent) return run("", showBehindConsent);
+      state.error = "";
       return render();
     }
     // Another view: what the last one said is not its own.
-    if (view !== "settings" && state.consentForm) state.consentForm.said = "";
+    if (state.consentForm) state.consentForm.said = "";
   }
   go(view);
 }
@@ -5860,9 +5975,10 @@ addEventListener("hashchange", () => {
   if (word) history.replaceState(null, "", location.pathname);
   state.config = await api("GET", "/api/config", undefined, { anyAccount: true }).catch(() => state.config);
   // A signed-in person only goes to Google to link an account or to delete one, which they do
-  // from Settings, so whatever came of it is said there. "deleted" is said only on the sign-in
-  // screen: an address carrying it opened while someone is signed in deleted nothing.
-  const said = Object.hasOwn(AUTH_WORDS, word ?? "") && word !== "deleted";
+  // from Settings, so whatever came of it is said there. "deleted" and "deletedapple" are said only on the
+  // sign-in screen: an address carrying one opened while someone is signed in deleted nothing.
+  const deleted = word === "deleted" || word === "deletedapple";
+  const said = Object.hasOwn(AUTH_WORDS, word ?? "") && !deleted;
   const me = api("GET", "/api/me");
   // First to hear, so the start-up's own handling below runs before a waiting sign-in goes on.
   me.then(checked, checked);
@@ -5882,8 +5998,8 @@ addEventListener("hashchange", () => {
   }
   if (state.user && said) {
     state.notice = { text: AUTH_WORDS[word], bad: word !== "linked", del: DELETE_WORDS.includes(word) };
-  } else if (!state.user && word === "deleted") {
-    state.goodbye = AUTH_WORDS.deleted;
+  } else if (!state.user && deleted) {
+    state.goodbye = AUTH_WORDS[word];
   } else if (!state.user && word === "signup") {
     try {
       state.signup = await api("GET", "/api/signup");

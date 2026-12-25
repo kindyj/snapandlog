@@ -39,8 +39,8 @@ struct EmailCard: View {
     /// What the busy screen over Settings says, while a request is out.
     @Binding private var busy: String?
     @State private var form = EmailAddressForm()
-    /// "Enter an email address", under the field.
-    @State private var notAnAddress = false
+    /// What holds "Add" or "Change" back, said under its field until the next press or anything typed.
+    @State private var held: Held<EmailAddressForm.Field>?
     @State private var error: String?
     @State private var done: String?
     @FocusState private var focus: EmailAddressForm.Field?
@@ -88,6 +88,8 @@ struct EmailCard: View {
             .onChange(of: user.email?.confirmed) { _, confirmed in
                 if confirmed == true { done = nil }
             }
+            .onChange(of: form) { held = nil }
+            .dropsRefusal(for: held) { _ in error = nil }
         }
     }
 
@@ -105,9 +107,7 @@ struct EmailCard: View {
                 .focused($focus, equals: .email)
                 .onSubmit { focus = .password }
         }
-        if notAnAddress {
-            ErrorLine(EmailField.notAnAddress)
-        }
+        HeldLine(held, at: .email)
         LabelledField(label: EmailAddressCard.password) {
             SecureField(EmailAddressCard.password, text: $form.password, prompt: Text(""))
                 .accessibilityLabel(EmailAddressCard.password)
@@ -117,6 +117,7 @@ struct EmailCard: View {
                 .focused($focus, equals: .password)
                 .onSubmit { save() }
         }
+        HeldLine(held, at: .password)
         WideButton(user.email == nil ? EmailAddressCard.add : EmailAddressCard.change) { save() }
         if user.email != nil {
             WideButton(EmailAddressCard.remove) { remove() }
@@ -134,35 +135,28 @@ struct EmailCard: View {
     private var email: Binding<String> {
         Binding(
             get: { form.email },
-            set: {
-                let kept = EmailField.limited($0)
-                if kept != form.email { notAnAddress = false }
-                form.email = kept
-            }
+            set: { form.email = EmailField.limited($0) }
         )
     }
 
     private func save() {
         guard busy == nil else { return }
-        notAnAddress = false
-        switch form.hold() {
-        case .empty(let field):
-            focus = field
-        case .notAnAddress:
-            notAnAddress = true
-            focus = .email
-        case nil:
-            let body = form.changeBody
-            send("Saving…", "Save the email address") {
-                let saved = try await model.api.saveEmail(body)
-                saidAndCleared(saved, EmailAddressCard.changed(to: saved.email?.address ?? body.email))
-            }
+        let hold = form.hold()
+        held = hold.map { Held($0.field, $0.words) }
+        if let hold {
+            focus = hold.field
+            return
+        }
+        let body = form.changeBody
+        send("Saving…", "Save the email address") {
+            let saved = try await model.api.saveEmail(body)
+            saidAndCleared(saved, EmailAddressCard.changed(to: saved.email?.address ?? body.email))
         }
     }
 
     private func remove() {
         guard busy == nil else { return }
-        notAnAddress = false
+        held = nil
         let body = form.removeBody
         send("Saving…", "Remove the email address") {
             let saved = try await model.api.removeEmail(body)

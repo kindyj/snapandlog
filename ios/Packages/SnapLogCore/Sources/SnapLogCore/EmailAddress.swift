@@ -13,10 +13,26 @@ public struct EmailAddressForm: Equatable, Sendable {
 
     /// What holds "Add the address" or "Change the address" back, as Safari holds the page's form.
     public enum Hold: Equatable, Sendable {
-        /// An empty `required` field: the cursor goes to it.
+        /// An empty `required` field: its `MissingField` sentence is said, and the cursor goes to it.
         case empty(Field)
         /// Not an address (`EmailField.notAnAddress`).
         case notAnAddress
+
+        public var field: Field {
+            switch self {
+            case .empty(let field): field
+            case .notAnAddress: .email
+            }
+        }
+
+        /// What is said under the field.
+        public var words: String {
+            switch self {
+            case .empty(.email): MissingField.email
+            case .empty(.password): MissingField.yourPassword
+            case .notAnAddress: EmailField.notAnAddress
+            }
+        }
     }
 
     public init() {}

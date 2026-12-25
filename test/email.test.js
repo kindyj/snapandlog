@@ -15,7 +15,7 @@ import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { hashPassword, sha } from "../server/auth.js";
 import { openDb, setAdmins } from "../server/db.js";
 import { MailError } from "../server/mail.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -121,7 +121,7 @@ async function start(t, { mail = mailbox(), limits = {}, publicUrl = PUBLIC_URL,
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", publicUrl, signupsPerDay: 1000, signupsPerVisitor: 1000, mail, limits, now: () => clock, mailTickMs, secureCookies,
   });
-  const server = await listen(app);
+  const server = await listenOn(app);
   t.after(() => {
     app.locals.stopMail();
     server.closeAllConnections();
@@ -418,6 +418,35 @@ test("a third removal of the address at once from one visitor is refused before 
   assert.deepEqual(three.map((r) => r.status).sort(), [200, 200, 429]);
   assert.equal((await ann("GET", "/api/me")).body.user.email, null);
   assert.equal((await ann("DELETE", "/api/me/email", { password: PASSWORD })).status, 200, "the places came back");
+});
+
+test("a reset past the visitor's password hashes for the 15 minutes is refused, and its link still works after them", async (t) => {
+  const env = await start(t, { limits: { hashVisitorPer15Min: 2 } });
+  await env.signUp("Pat", "pat@example.com");
+  await env.confirm("pat@example.com");
+  await env.forgot("pat@example.com");
+  await env.flush();
+  const token = env.mail.token("pat@example.com", "reset");
+  assert.equal((await env.browser()("POST", "/api/login", { name: "Pat", password: PASSWORD })).status, 200);
+  const refused = await env.reset(token);
+  assert.deepEqual([refused.status, refused.body.error], [429, "Too many sign-ins or sign-ups from your network. Wait 15 minutes and try again."]);
+  env.tick(15 * 60 * 1000 + 1);
+  assert.equal((await env.reset(token)).status, 200);
+});
+
+test("a password reset counts as one of the visitor's password hashes", async (t) => {
+  const env = await start(t, { limits: { hashVisitorPer15Min: 2 } });
+  await env.signUp("Pat", "pat@example.com");
+  await env.confirm("pat@example.com");
+  await env.forgot("pat@example.com");
+  await env.flush();
+  assert.equal((await env.reset(env.mail.token("pat@example.com", "reset"), "a brand new password")).status, 200);
+  const r = await env.browser()("POST", "/api/login", { name: "Pat", password: "a brand new password" });
+  assert.deepEqual(
+    [r.status, r.body.error],
+    [429, "Too many sign-ins or sign-ups from your network. Wait 15 minutes and try again."],
+    "the sign-up and the reset were the two",
+  );
 });
 
 test("a confirming link is no reset link, and a reset link is no confirming link", async (t) => {

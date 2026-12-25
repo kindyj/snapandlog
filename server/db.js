@@ -219,6 +219,18 @@ export function openDb(path, journalMode = "WAL") {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS products_barcode_user ON products (barcode, COALESCE(user_id, 0));
 
+    -- Added 2026-12-23: who reported the numbers of a label another person saved, once for each
+    -- person and label. A report goes with the reporter's account, with the label's row (so with
+    -- its saver's account), and when an admin removes the label.
+    CREATE TABLE IF NOT EXISTS label_reports (
+      id         INTEGER PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      UNIQUE (user_id, product_id)
+    );
+    CREATE INDEX IF NOT EXISTS label_reports_product ON label_reports (product_id);
+
     -- Added 2026-12-02 (issue #120): the Open Food Facts products the app has cached, one per
     -- barcode, in a table of their own, apart from people's own entries in products. Open Food
     -- Facts' data is under a share-alike licence (the ODbL), so what came from it is kept where it
@@ -474,6 +486,12 @@ export function openDb(path, journalMode = "WAL") {
   // UTC in the database's own format, from the server's clock; NULL until it does. A seat lapses
   // after 30 days with none, and only an account that has saved one in 30 days joins the line.
   addColumns(db, "users", [["last_saved_at", "TEXT"]]);
+  // Added 2026-12-23 (kindyj/snapandlog#93): Apple's refresh token for an Apple account, kept only to
+  // revoke it when the account is deleted; it waits with a sign-up not finished yet. A credential: it
+  // is never exported or logged, and it works only with the key in the app's settings
+  // (makeAppleTokens in apple.js). NULL for Google, and for an Apple sign-in that brought no code.
+  addColumns(db, "identities", [["refresh_token", "TEXT"]]);
+  addColumns(db, "pending_signups", [["refresh_token", "TEXT"]]);
   // Added 2026-12-06 (issue #65): 1 on a call that is one of the free uses of an account without a
   // seat, once the program has started, and so draws on the monthly budget; NULL on every other.
   addColumns(db, "ai_calls", [["free", "INTEGER"]]);
@@ -489,6 +507,10 @@ export function openDb(path, journalMode = "WAL") {
   // believed (not whole numbers from 0, or more than the call could cost at its most), so its
   // tokens stay NULL and a free one keeps its hold; NULL on every other call.
   addColumns(db, "ai_calls", [["usage_unreadable", "INTEGER"]]);
+  // Added 2026-12-23: when an admin removed a person's label from what others are shown (UTC, the app's
+  // clock); NULL on every other row. The row stays its person's own, and a later save of theirs over it
+  // leaves this as it is, so the label is not shown to others again.
+  addColumns(db, "products", [["unshared_at", "TEXT"]]);
   // After every column is added: the spend history is copied from them, and the rebuilt users
   // table has them all.
   let rebuilt;
@@ -697,17 +719,21 @@ export function keepBirthYears(db, log = console.log) {
 export const photoTag = (bytes) => crypto.createHash("sha256").update(bytes).digest("base64url").slice(0, 16);
 
 /**
- * One person's photos, `n` and their `bytes`, whichever store holds each (issue #138), with `?`
- * the person's id. A meal is counted once: by its blob's row when it has one, else by the bytes
+ * One person's photos, `n` and their `bytes`, whichever store holds each (issue #138), bound as
+ * `{ user_id }`. A meal is counted once: by its blob's row when it has one, else by the bytes
  * of its thumb. A meal with both (a photo copied to Blob Storage that keeps its database copy) is
  * the same photo twice. Index-only reads: photo_blobs_user, and meals_user_photo with one probe
  * of photo_blobs per photo still in the database.
+ *
+ * A value used more than once is a named parameter bound by an object, never a numbered one:
+ * node:sqlite before Node 22.20 skips a numbered parameter when binding by position, and
+ * `engines` allows 22.13 (test/sql-parameters.test.js).
  */
 export const PHOTO_TOTALS = `
-  SELECT (SELECT COUNT(*) FROM photo_blobs WHERE user_id = ?1) + d.n AS n,
-         (SELECT COALESCE(SUM(bytes), 0) FROM photo_blobs WHERE user_id = ?1) + d.bytes AS bytes
+  SELECT (SELECT COUNT(*) FROM photo_blobs WHERE user_id = :user_id) + d.n AS n,
+         (SELECT COALESCE(SUM(bytes), 0) FROM photo_blobs WHERE user_id = :user_id) + d.bytes AS bytes
     FROM (SELECT COUNT(*) AS n, COALESCE(SUM(length(m.thumb)), 0) AS bytes FROM meals m
-           WHERE m.user_id = ?1 AND length(m.thumb) > 0 AND NOT EXISTS (SELECT 1 FROM photo_blobs b WHERE b.meal_id = m.id)) d`;
+           WHERE m.user_id = :user_id AND length(m.thumb) > 0 AND NOT EXISTS (SELECT 1 FROM photo_blobs b WHERE b.meal_id = m.id)) d`;
 
 /**
  * Tags every photo that has no tag yet: all of them the first time, none after. In batches of

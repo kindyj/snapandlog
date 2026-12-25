@@ -21,9 +21,9 @@ The routes are in `server/plan-weight-routes.js` (`registerPlanWeight`), apart f
 - The pace can be picked as a goal weight and a date to reach it by.
   - `PUT /api/plan` with a `goal_day` ignores any pace sent and works the pace out, as the goal line's own formula solved for the pace, so the line lands on the goal weight on that day.
   - It is worked out once, when the plan is saved, from the weight on the plan's start day, and stored in `users.pace_pct` beside `users.goal_day`; weigh-ins changed later do not move it until the plan is saved again.
-  - A date that needs more than 1% a week is refused with the soonest date that works.
+  - A date that needs more than 1% a week is saved, not refused: the pace is not capped. The `pace_faster_than_advised` field of the user in every answer that carries one (not a column; worked out by `paceAboveAdvised` in `server/plan.js`) is true when the pace is above 1% a week (with 1e-9 of slack, so a pace worked out to exactly 1% is not flagged), and the screens then add "That is faster than usually advised." after the pace: the page's plan line and the line under the date, and in the iPhone app Today's plan line (`PlanLine`) and the line under the date (`GoalForm.paceLine`), which both work the same test out from `pace_pct`. Nothing else changes with the pace. The worked-out pace is always under 700% a week, so the goal line never reaches zero.
   - Saving a plan with an ordinary pace clears `goal_day`.
-- Three plan rules are not in the sheet: a floor on the goal (1,200 kcal female, 1,500 male), adults only (18+), and pace capped at 1% a week.
+- Three plan rules are not in the sheet: a floor on the goal (1,200 kcal female, 1,500 male), adults only (18+), and the pace sent as a number (`pace_pct` in `PUT /api/plan` with no `goal_day`, and so every pace in the page's list) is held to 1% a week at most (`MAX_CHOSEN_PACE_PCT`) (above 700 the goal line would fall below zero); a pace worked out from a goal date is not capped, and is flagged above 1% (see above).
 - The goal moves when the person is off the goal-weight line (issue #15; the sheet's "Goal Miss Adjustment").
   - `missAdjustment` in `server/plan.js` spreads the miss over 14 days: (goal weight for the day less the 7-day average) times 3,500 over 14 is added to the goal, so being under the line gives calories back and being over it cuts more.
   - Either way it is at most half the deficit; the sheet capped only the giving back.
@@ -55,7 +55,7 @@ Design C, "Road to goal", built 2026-12-06 with the decisions Josh left on the i
   - The weight field's placeholder is "Weight", with "lb" written after the field, so nothing is cut at 320 px; on a screen too narrow for one line, Save takes a line of its own.
   - The field is never narrower than its placeholder (`min-width` in `.logrow .logweight`), so Save moves down before the word is cut: seen in Edge and Chrome at 320, 360 and 390 px.
 - **The lead card.** Losing: the pounds to go, a bar from the start weight to the goal weight filled to the 7-day average, and one sentence on the average against today's point on the goal line.
-  - The bar's words are "Start 248 lb" and "Goal 198 lb" under its two ends and the next milestone's weight over its tick; every 10 lb mark and size between start and goal has a tick, the next one thicker.
+  - The bar's words are "Start 268 lb" and "Goal 214 lb" under its two ends and the next milestone's weight over its tick; every 10 lb mark and size between start and goal has a tick, the next one thicker.
   - Widths and tick places are set through `h()`'s `style` (`el.style.cssText`), which the page's CSP allows.
   - Goal reached: "Goal reached", the bar full.
   - No goal weight (Josh): the 7-day average leads, with a "Set a goal weight" link that opens Settings at the calculated plan with the goal weight field focused (`openGoalWeight`), and nothing read from the goal line (no "above today's goal").
@@ -64,7 +64,7 @@ Design C, "Road to goal", built 2026-12-06 with the decisions Josh left on the i
   - It is pure: no clock, no database. The page only draws its `rows`.
   - Each row is one of `start`, `now`, `mark` (a 10 lb mark), `waist`, `shirt` (a smaller size, as the projections give them), `date` (a special date) and `goal`.
   - The goal weight is always the last row (Josh).
-- **10 lb marks fall on round numbers** (`tenPoundMarks`): every multiple of 10 strictly between the start weight and the goal weight, so a start of 248 gives 240, 230 and on, never 238.
+- **10 lb marks fall on round numbers** (`tenPoundMarks`): every multiple of 10 strictly between the start weight and the goal weight, so a start of 268 gives 260, 250 and on, never 258.
   - With no goal weight (no plan, or a plan without one) only the next two marks below the average are rows, and only the next two smaller sizes of each kind not yet reached (Josh said two marks; the sizes are cut the same way so the list has an end).
   - With no goal weight the shirt sizes are first cut to the three below the size given (`SHIRT_SIZES_WITHOUT_GOAL`), so fewer than two may be left ahead; sizes already reached stay as rows.
   - While gaining there are no marks.

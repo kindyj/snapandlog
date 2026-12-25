@@ -32,8 +32,10 @@ final class EmailCardTests: ScreenshotTestCase {
         XCTAssertFalse(app.buttons["Send the link again"].exists)
         XCTAssertFalse(app.buttons["Remove the address"].exists)
 
-        // Nothing typed: nothing sent, the cursor in the address.
+        // Nothing typed: nothing sent, it is said, the cursor in the address.
         add.tap()
+        XCTAssertTrue(says("Type your email address.", app).waitForExistence(timeout: 10), "an empty address was not said")
+        snap("settings-email-empty", after: 1)
         let address = app.textFields["email-address"]
         XCTAssertTrue(waitForFocus(address), "the cursor did not go to the address")
 
@@ -185,9 +187,10 @@ final class EmailCardTests: ScreenshotTestCase {
         reach(password, app)
         password.tap()
         typeAndWait("longenough", into: password)
-        // The keyboard put away by a drag down the page, so it covers no button.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        // The keyboard put away by a drag down the page, so it covers no button. In the page's margin: a
+        // drag that starts on a field with the cursor moves the cursor, and scrolls nothing.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.95)))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard did not close")
         reach(remove, app)
         remove.tap()
@@ -250,9 +253,10 @@ final class EmailCardTests: ScreenshotTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         XCTAssertTrue(waitForFocus(field), "the address did not take the cursor")
         replaceText(in: field, deleting: old.count, with: new)
-        // The keyboard put away by a drag down the page, so it covers no button.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        // The keyboard put away by a drag down the page, so it covers no button. In the page's margin: a
+        // drag that starts on a field with the cursor moves the cursor, and scrolls nothing.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.95)))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard did not close")
     }
 

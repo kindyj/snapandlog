@@ -10,7 +10,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze
 import { fakeApple, fakeAppleToken } from "../server/apple.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 const PASSWORD = "longenough";
@@ -29,7 +29,7 @@ async function site(run, options = {}) {
     // secureCookies, as the live site has, so X-Forwarded-For is read as one proxy's and names the visitor.
     familyCode: "pancakes", apple: fakeApple, secureCookies: true, signupsPerDay: 1000, signupsPerVisitor: 1000, ...options,
   });
-  const server = await listen(app);
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   const person = ({ app: isApp = false, from = "10.9.0.1" } = {}) => {
     const jar = new Map();

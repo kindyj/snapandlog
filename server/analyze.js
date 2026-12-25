@@ -118,14 +118,15 @@ If the first photo does not show a nutrition label you can read, set is_label to
 
 // The model every call but the serving guess asks unless CLAUDE_MODEL says otherwise (index.js),
 // and the serving guess's own (issue #213).
-export const DEFAULT_MODEL = "claude-opus-5-5";
+export const DEFAULT_MODEL = "claude-sonnet-5-6";
 export const SERVING_MODEL = "claude-haiku-5-5";
 
 // US dollars per million tokens, [input, output]: every model the claude-api reference lists as
 // current (shared/models.md, "Current Models"; read 2026-12-07, issue #65), at the prices of its
 // model table (SKILL.md, "Current Models", cached 2026-11-03). Mythos 5 is not in that price table;
 // models.md gives it "the same ... per-token pricing as Claude Fable 5.1". Haiku 4.5 is listed
-// under its alias and its full id, which an answer may name. Haiku 5.5 costs $0.50 / $2.50 for a
+// under its alias and its full id, which an answer may name. Sonnet 5.6's price is from Anthropic's
+// pricing page, read 2026-12-24 (platform.claude.com/docs/en/about-claude/pricing). Haiku 5.5 costs $0.50 / $2.50 for a
 // prompt over 100,000 tokens; no request this app sends comes near that (the largest input
 // worstCaseUsd counts, a photo with the longest note, is about 16,200 tokens), so its short-prompt
 // price is the one.
@@ -142,6 +143,7 @@ const PRICES = {
   "claude-opus-4-8": [5, 25],
   "claude-opus-4-7": [5, 25],
   "claude-opus-4-6": [5, 25],
+  "claude-sonnet-5-6": [2, 10],
   "claude-sonnet-5-5": [2, 10],
   "claude-sonnet-5": [2, 10],
   "claude-sonnet-4-6": [3, 15],
@@ -191,12 +193,15 @@ export const costAtMostUsd = (model, inputTokens, outputTokens, geo = null) =>
 // allowed_fallback_models ... expect Claude Opus 5 / claude-opus-4-8"; for Sonnet 5.5, the default
 // fallback "retries "cyber" and "frontier_llm" declines on Claude Sonnet 5"; for Fable 5.1, "the
 // permitted targets are claude-opus-4-8 and claude-opus-5", and for Fable 5.2 "its permitted
-// targets are Claude Opus 4.8 and Claude Opus 5". The default picks one
-// by the kind of decline; the worst case counts every one, as the guide does not say a fallback
-// model's own decline cannot go on to another. A model not listed (its targets not stated) is
+// targets are Claude Opus 4.8 and Claude Opus 5". For Sonnet 5.6, Anthropic's fallback-models page
+// (read 2026-12-24; platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/fallback-models)
+// permits claude-sonnet-5-5 and claude-sonnet-5. The default picks one by the kind of decline, and
+// its page says that is "one level deep" (server-side-fallback/requests, read the same day); the
+// worst case still counts every one, which errs high. A model not listed (its targets not stated) is
 // counted with FALLBACKS_UNKNOWN attempts at the highest prices known.
 const FALLBACKS = {
   "claude-opus-5-5": ["claude-opus-5", "claude-opus-4-8"],
+  "claude-sonnet-5-6": ["claude-sonnet-5-5", "claude-sonnet-5"],
   "claude-sonnet-5-5": ["claude-sonnet-5"],
   "claude-fable-5-2": ["claude-opus-5", "claude-opus-4-8"],
   "claude-fable-5-1": ["claude-opus-5", "claude-opus-4-8"],
@@ -213,7 +218,7 @@ const fallsBack = (model) => !model.startsWith("claude-haiku");
 export const chainFor = (model) => [model, ...(fallsBack(model) ? (FALLBACKS[model] ?? Array(FALLBACKS_UNKNOWN).fill(null)) : [])];
 // What one request can hold of input that is not its text, for the worst case: a full-resolution
 // photo uses "up to ~4784 tokens" on Opus 4.7 and later, and 4,784 at the limit on Sonnet 5
-// (model-migration guide, high-resolution vision), and
+// (model-migration guide, high-resolution vision) and Sonnet 5.6 (its migration guide), and
 // the API wraps the request in tokens of its own (the format of the messages, the structured
 // output's instructions), which Anthropic does not count out; these allow more than either.
 const IMAGE_TOKENS_MAX = 5000;
@@ -488,7 +493,11 @@ function makeAsk(model, given = null, clientOptions = {}) {
       console.error(`analyze: reply cut off at max_tokens ${maxTokens}, model ${usage.model}`);
       throw new AnalyzeError(502, "The AI's answer was cut off. Try again.", usage);
     }
-    const output = readReply(response.parsed_output, schema);
+    // Only a finished reply is read: one stopped with schema_enforcement_failed (Sonnet 5.6; HTTP 200,
+    // billed) is to be discarded, and the JSON is in the last text block, as an earlier one can hold
+    // unfinished JSON (Anthropic's structured outputs and Sonnet 5.6 migration pages, read 2026-12-24).
+    const last = response.stop_reason === "end_turn" ? response.content.findLast((b) => b.type === "text") : null;
+    const output = readReply(last?.text, schema);
     if (!output) {
       console.error("analyze: unreadable reply, stop_reason:", response.stop_reason);
       throw new AnalyzeError(502, "The AI gave an answer the app could not read. Try again.", usage);
@@ -867,7 +876,7 @@ export function makeServingGuesser({ model = SERVING_MODEL, client } = {}) {
 
 /** Canned estimate for running the app without an API key (FAKE_AI=1) and for tests. */
 export async function fakeAnalyzer({ note, weightG }) {
-  return { estimate: fakeEstimate(note, weightG), usage: { model: "claude-opus-5-5", input_tokens: 2000, output_tokens: 500, geo: "global" } };
+  return { estimate: fakeEstimate(note, weightG), usage: { model: DEFAULT_MODEL, input_tokens: 2000, output_tokens: 500, geo: "global" } };
 }
 Object.assign(fakeAnalyzer, { worstUsd: makeAnalyzer().worstUsd, models: makeAnalyzer().models });
 
@@ -917,7 +926,7 @@ export async function fakeFoodLookup({ food }) {
         ? "Fake lookup: the real AI is switched off. The split is a made-up guess."
         : "Fake lookup: the real AI is switched off, so these are the numbers for peanut butter.",
     }),
-    usage: { model: "claude-opus-5-5", input_tokens: 500, output_tokens: 200, geo: "global" },
+    usage: { model: DEFAULT_MODEL, input_tokens: 500, output_tokens: 200, geo: "global" },
   };
 }
 Object.assign(fakeFoodLookup, { worstUsd: makeFoodLookup().worstUsd, models: makeFoodLookup().models });
@@ -947,7 +956,7 @@ export async function fakeLabelReader({ front }) {
       fat_g: 16,
       notes: "Fake label read: the real AI is switched off, so these are the numbers for peanut butter.",
     },
-    usage: { model: "claude-opus-5-5", input_tokens: 3000, output_tokens: 300, geo: "global" },
+    usage: { model: DEFAULT_MODEL, input_tokens: 3000, output_tokens: 300, geo: "global" },
   };
 }
 Object.assign(fakeLabelReader, { worstUsd: makeLabelReader().worstUsd, models: makeLabelReader().models });

@@ -12,7 +12,7 @@ import {
   MIN_SECRET_LENGTH, ORIGIN_HEADER, PROCESS_HEADER, makeOriginCheck, originFromEnv, originSaid, originValueCarried, passedOriginCheck,
 } from "../server/origin.js";
 import { clientAddress } from "../server/throttle.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 // The origin check (issue #367): with ORIGIN_SECRET set, only a request carrying it in
 // X-Origin-Auth, as this site's Cloudflare zone adds it, is served. With ORIGIN_CHECK=report
@@ -40,7 +40,7 @@ async function serve(options, run) {
     readLabel: fakeLabelReader, familyCode: "pancakes", secureCookies: true, signupsPerDay: 1000, signupsPerVisitor: 1000,
     ...options,
   });
-  const server = await listen(app);
+  const server = await listenOn(app);
   const ask = (method, path, { headers = {}, body } = {}) =>
     new Promise((resolve, reject) => {
       const req = http.request({ host: "127.0.0.1", port: server.address().port, method, path, headers, agent: false }, (res) => {
@@ -425,7 +425,7 @@ test("the secret is in no log line, from start to an error", async () => {
       familyCode: "pancakes", secureCookies: true, originSecrets: [A, B], signupsPerDay: 1000, signupsPerVisitor: 1000,
       limits: { outsidePerMinute: 1e6, outsidePerDay: 1e6, outsideVisitorPerMinute: 1e6, outsideAllPerMinute: 1e6 },
     });
-    const server = await listen(app);
+    const server = await listenOn(app);
     try {
       const base = `http://127.0.0.1:${server.address().port}`;
       const send = (method, url, { auth = A, body, cookie } = {}) =>

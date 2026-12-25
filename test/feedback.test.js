@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb, setAdmins } from "../server/db.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -19,7 +19,7 @@ async function start(limits = {}, db = openDb(":memory:")) {
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => clock, limits,
   });
-  const server = await listen(app);
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   async function call(method, url, body, cookie = "") {
     const res = await fetch(base + url, {

@@ -8,8 +8,8 @@ import Testing
 // here was read from Node 22 running the page's own functions, cut out of public/app.js at commit
 // 16b48cb, on the same answer with today as 2026-12-09, `h()` building a plain tree, and `roadDay`
 // standing in as `stamp` below, since a phone and Linux write a date differently. Those for the long
-// road and the bars made up beside it were read again on 2026-12-17, from the same functions, when the
-// long road's answer was printed again (RoadAnswers.swift).
+// road and the bars made up beside it were read again on 2026-12-24, from the same functions at commit
+// 8b56834, when the long road's answer was printed again (RoadAnswers.swift).
 
 private let today = "2026-12-09"
 
@@ -50,26 +50,26 @@ private func rows(_ card: RoadCard, passedOpen: Bool, allOpen: Bool) -> [RoadCar
 @Test func theRoadIsReadAsTheServerSendsIt() throws {
     let long = try road(ServerAnswers.weightsRoadLong)
     #expect(long.state == .losing)
-    #expect(long.avgLb == 229.5)
-    #expect(long.startLb == 248)
-    #expect(long.goalLb == 198)
-    #expect(long.toGoLb == 31.5)
+    #expect(long.avgLb == 247.8)
+    #expect(long.startLb == 268)
+    #expect(long.goalLb == 214)
+    #expect(long.toGoLb == 33.8)
     let bar = try #require(long.bar)
-    #expect(bar.at == 0.37)
+    #expect(bar.at == 0.3741)
     #expect(bar.ticks.count == 10)
-    #expect(bar.ticks.first == Road.Tick(weightLb: 240, at: 0.16, reached: true, next: false))
-    #expect(bar.ticks[3] == Road.Tick(weightLb: 227.8, at: 0.404, reached: false, next: true))
+    #expect(bar.ticks.first == Road.Tick(weightLb: 260, at: 0.1481, reached: true, next: false))
+    #expect(bar.ticks[3] == Road.Tick(weightLb: 247.5, at: 0.3796, reached: false, next: true))
     #expect(long.rows.count == 17)
     #expect(long.rows.map(\.kind) == [
-        .start, .mark, .date, .waist, .mark, .now, .waist, .mark, .waist, .date, .shirt, .date, .mark, .waist, .mark, .date, .goal,
+        .start, .mark, .date, .waist, .mark, .now, .waist, .mark, .waist, .date, .shirt, .mark, .date, .waist, .mark, .date, .goal,
     ])
-    #expect(long.rows[0] == Road.Row(kind: .start, weightLb: 248, day: "2026-09-01", reached: true, passed: true))
+    #expect(long.rows[0] == Road.Row(kind: .start, weightLb: 268, day: "2026-09-01", reached: true, passed: true))
     #expect(long.rows[2] == Road.Row(kind: .date, day: "2026-10-27", reached: true, passed: true, name: "Old trip"))
-    #expect(long.rows[3] == Road.Row(kind: .waist, weightLb: 238.4, day: "2026-11-01", reached: true, passed: true, waistIn: 45))
-    #expect(long.rows[6] == Road.Row(kind: .waist, weightLb: 227.8, day: "2026-10-31", next: true, waistIn: 43))
-    #expect(long.rows[10] == Road.Row(kind: .shirt, weightLb: 212.5, day: "2026-12-19", size: "L"))
-    #expect(long.rows[11] == Road.Row(kind: .date, weightLb: 210.4, day: "2026-12-25", name: "Christmas", yearly: true))
-    #expect(long.rows[16] == Road.Row(kind: .goal, weightLb: 198, day: "2027-02-06"))
+    #expect(long.rows[3] == Road.Row(kind: .waist, weightLb: 258.8, day: "2026-11-01", reached: true, passed: true, waistIn: 46))
+    #expect(long.rows[6] == Road.Row(kind: .waist, weightLb: 247.5, day: "2026-10-27", next: true, waistIn: 44))
+    #expect(long.rows[10] == Road.Row(kind: .shirt, weightLb: 230.8, day: "2026-12-15", size: "L"))
+    #expect(long.rows[12] == Road.Row(kind: .date, weightLb: 227.4, day: "2026-12-25", name: "Christmas", yearly: true))
+    #expect(long.rows[16] == Road.Row(kind: .goal, weightLb: 214, day: "2027-02-06"))
 
     #expect(try answer(ServerAnswers.weightsNone).road == nil)
     let one = try road(ServerAnswers.weightsOne)
@@ -97,7 +97,7 @@ private func rows(_ card: RoadCard, passedOpen: Bool, allOpen: Bool) -> [RoadCar
 
 /// `[answer, the big line, the sentences under it, whether "Set a goal weight" is offered]`.
 private let leadCases: [(answer: String, big: RoadLead.Big, lines: [String], offers: Bool)] = [
-    (ServerAnswers.weightsRoadLong, .toGo("31.5"), ["Your 7-day average is 229.5 lb, 14.2 lb above today's goal of 215.3 lb."], false),
+    (ServerAnswers.weightsRoadLong, .toGo("33.8"), ["Your 7-day average is 247.8 lb, 15.2 lb above today's goal of 232.6 lb."], false),
     (ServerAnswers.weightsSeveral, .toGo("15.5"), ["Your 7-day average is 185.5 lb, 1 lb under today's goal of 186.5 lb."], false),
     (ServerAnswers.weightsRoadNoPace, .toGo("18.2"), ["Your 7-day average is 198.2 lb, 2.8 lb under today's goal of 201 lb."], false),
     (ServerAnswers.weightsRoadReached, .reached, ["Your 7-day average is 169.6 lb, 1.7 lb under today's goal of 171.3 lb."], false),
@@ -126,8 +126,8 @@ private let leadCases: [(answer: String, big: RoadLead.Big, lines: [String], off
 
 @Test func theAverageSentenceComparesTheAverageWithTodaysGoal() {
     #expect(RoadLead.averageSentence(WeightSummary(day: today, avgLb: 201, goalLb: nil)) == "Your 7-day average is 201 lb.")
-    #expect(RoadLead.averageSentence(WeightSummary(day: today, avgLb: 225.3, goalLb: 225.3)) == "Your 7-day average is 225.3 lb, right on today's goal.")
-    #expect(RoadLead.averageSentence(WeightSummary(day: today, avgLb: 247, goalLb: 247.6)) == "Your 7-day average is 247 lb, 0.6 lb under today's goal of 247.6 lb.")
+    #expect(RoadLead.averageSentence(WeightSummary(day: today, avgLb: 243.7, goalLb: 243.7)) == "Your 7-day average is 243.7 lb, right on today's goal.")
+    #expect(RoadLead.averageSentence(WeightSummary(day: today, avgLb: 262.6, goalLb: 263.2)) == "Your 7-day average is 262.6 lb, 0.6 lb under today's goal of 263.2 lb.")
 }
 
 /// Gaining with the average at or over the goal weight; one day is "1 day"; on the plan's first day
@@ -160,14 +160,14 @@ private struct DrawnBar {
 }
 
 private let longBar = DrawnBar(
-    fill: 37,
+    fill: 37.41,
     ticks: [
-        (16, true, false), (19.2, true, false), (36, true, false), (40.4, false, true), (56, false, false),
-        (61.6, false, false), (71, false, false), (76, false, false), (82.8, false, false), (96, false, false),
+        (14.81, true, false), (17.04, true, false), (33.33, true, false), (37.96, false, true), (51.85, false, false),
+        (58.7, false, false), (68.89, false, false), (70.37, false, false), (79.63, false, false), (88.89, false, false),
     ],
-    label: ("227.8 lb", 40.4, .middle),
-    ends: ["Start 248 lb", "Goal 198 lb"],
-    said: "From 248 lb at the start to your goal of 198 lb. Your 7-day average is 229.5 lb, and the next milestone is 227.8 lb."
+    label: ("247.5 lb", 37.96, .middle),
+    ends: ["Start 268 lb", "Goal 214 lb"],
+    said: "From 268 lb at the start to your goal of 214 lb. Your 7-day average is 247.8 lb, and the next milestone is 247.5 lb."
 )
 
 private let barCases: [(road: Road, drawn: DrawnBar)] = [
@@ -186,25 +186,25 @@ private let barCases: [(road: Road, drawn: DrawnBar)] = [
         said: "From 176 lb at the start to your goal of 170 lb. Your 7-day average is 169.6 lb."
     )),
     // Made up: the next tick near the bar's start, where the label starts at its tick (`.atstart`).
-    (Road(state: .losing, avgLb: 225.3, startLb: 248, goalLb: 198, toGoLb: 27.3, bar: Road.Bar(at: 0.1, ticks: [
-        Road.Tick(weightLb: 240, at: 0.1, reached: false, next: true),
+    (Road(state: .losing, avgLb: 262.6, startLb: 268, goalLb: 214, toGoLb: 48.6, bar: Road.Bar(at: 0.1, ticks: [
+        Road.Tick(weightLb: 260, at: 0.1, reached: false, next: true),
     ])), DrawnBar(
-        fill: 10, ticks: [(10, false, true)], label: ("240 lb", 10, .start), ends: ["Start 248 lb", "Goal 198 lb"],
-        said: "From 248 lb at the start to your goal of 198 lb. Your 7-day average is 225.3 lb, and the next milestone is 240 lb."
+        fill: 10, ticks: [(10, false, true)], label: ("260 lb", 10, .start), ends: ["Start 268 lb", "Goal 214 lb"],
+        said: "From 268 lb at the start to your goal of 214 lb. Your 7-day average is 262.6 lb, and the next milestone is 260 lb."
     )),
     // Near its end, where the label ends at its tick (`.atend`).
-    (Road(state: .losing, avgLb: 201, startLb: 248, goalLb: 198, toGoLb: 3, bar: Road.Bar(at: 0.94, ticks: [
-        Road.Tick(weightLb: 240, at: 0.16, reached: true, next: false), Road.Tick(weightLb: 200, at: 0.96, reached: false, next: true),
+    (Road(state: .losing, avgLb: 217, startLb: 268, goalLb: 214, toGoLb: 3, bar: Road.Bar(at: 0.94, ticks: [
+        Road.Tick(weightLb: 260, at: 0.16, reached: true, next: false), Road.Tick(weightLb: 220, at: 0.96, reached: false, next: true),
     ])), DrawnBar(
-        fill: 94, ticks: [(16, true, false), (96, false, true)], label: ("200 lb", 96, .end), ends: ["Start 248 lb", "Goal 198 lb"],
-        said: "From 248 lb at the start to your goal of 198 lb. Your 7-day average is 201 lb, and the next milestone is 200 lb."
+        fill: 94, ticks: [(16, true, false), (96, false, true)], label: ("220 lb", 96, .end), ends: ["Start 268 lb", "Goal 214 lb"],
+        said: "From 268 lb at the start to your goal of 214 lb. Your 7-day average is 217 lb, and the next milestone is 220 lb."
     )),
     // At 15% and at 85% exactly the label is still over its tick's middle.
-    (Road(state: .losing, avgLb: 247, startLb: 248, goalLb: 198, toGoLb: 49, bar: Road.Bar(at: 0.02, ticks: [
-        Road.Tick(weightLb: 240, at: 0.15, reached: false, next: true), Road.Tick(weightLb: 200, at: 0.85, reached: false, next: false),
+    (Road(state: .losing, avgLb: 266.9, startLb: 268, goalLb: 214, toGoLb: 52.9, bar: Road.Bar(at: 0.02, ticks: [
+        Road.Tick(weightLb: 260, at: 0.15, reached: false, next: true), Road.Tick(weightLb: 220, at: 0.85, reached: false, next: false),
     ])), DrawnBar(
-        fill: 2, ticks: [(15, false, true), (85, false, false)], label: ("240 lb", 15, .middle), ends: ["Start 248 lb", "Goal 198 lb"],
-        said: "From 248 lb at the start to your goal of 198 lb. Your 7-day average is 247 lb, and the next milestone is 240 lb."
+        fill: 2, ticks: [(15, false, true), (85, false, false)], label: ("260 lb", 15, .middle), ends: ["Start 268 lb", "Goal 214 lb"],
+        said: "From 268 lb at the start to your goal of 214 lb. Your 7-day average is 266.9 lb, and the next milestone is 260 lb."
     )),
 ]
 
@@ -243,31 +243,31 @@ private func near(_ fraction: Double, _ percent: Double) -> Bool {
 // ---- the road
 
 private let longPassed: [Drawn] = [
-    (false, "Start", "248 lb", "Started [2026-09-01]"),
-    (false, "240 lb", nil, "Reached [2026-10-01]"),
+    (false, "Start", "268 lb", "Started [2026-09-01]"),
+    (false, "260 lb", nil, "Reached [2026-10-01]"),
     (false, "Old trip", nil, "[2026-10-27]"),
-    (false, "Pants size 45", "238.4 lb", "Reached [2026-11-01]"),
-    (false, "230 lb", nil, "Reached [2026-12-05]"),
+    (false, "Pants size 46", "258.8 lb", "Reached [2026-11-01]"),
+    (false, "250 lb", nil, "Reached [2026-12-05]"),
 ]
-private let longNow: Drawn = (false, "Now", "229.5 lb", "Today, your 7-day average")
+private let longNow: Drawn = (false, "Now", "247.8 lb", "Today, your 7-day average")
 /// The first four ahead. Three are behind the goal line ("Was due"); the date is today's.
 private let longFirstFour: [Drawn] = [
-    (true, "Pants size 43", "227.8 lb", "Was due [2026-10-31]"),
-    (false, "220 lb", nil, "Was due [2026-11-24]"),
-    (false, "Pants size 41", "217.2 lb", "Was due [2026-12-03]"),
-    (false, "Weigh-in with Sam", "215.3 lb", "Today"),
+    (true, "Pants size 44", "247.5 lb", "Was due [2026-10-27]"),
+    (false, "240 lb", nil, "Was due [2026-11-18]"),
+    (false, "Pants size 42", "236.3 lb", "Was due [2026-11-29]"),
+    (false, "Weigh-in with Sam", "232.6 lb", "Today"),
 ]
 /// The six behind "Show all": a day in another year is written with its year, and a yearly date says so.
 /// The birthday falls after the goal's day, so the goal line has no weight for it.
 private let longRest: [Drawn] = [
-    (false, "Shirt size L", "212.5 lb", "[2026-12-19]"),
-    (false, "Christmas", "210.4 lb", "[2026-12-25], every year"),
-    (false, "210 lb", nil, "[2026-12-27]"),
-    (false, "Pants size 39", "206.6 lb", "[2027-01-07 y]"),
-    (false, "200 lb", nil, "[2027-01-30 y]"),
+    (false, "Shirt size L", "230.8 lb", "[2026-12-15]"),
+    (false, "230 lb", nil, "[2026-12-17]"),
+    (false, "Christmas", "227.4 lb", "[2026-12-25], every year"),
+    (false, "Pants size 40", "225 lb", "[2027-01-02 y]"),
+    (false, "220 lb", nil, "[2027-01-18 y]"),
     (false, "Birthday", nil, "[2027-03-14 y], every year"),
 ]
-private let longGoal: Drawn = (false, "Goal weight", "198 lb", "[2027-02-06 y]")
+private let longGoal: Drawn = (false, "Goal weight", "214 lb", "[2027-02-06 y]")
 
 @Test func aLongRoadFoldsWhatIsPassedAndShowsTheFirstFourAhead() throws {
     let card = try #require(RoadCard(answer: try answer(ServerAnswers.weightsRoadLong)))

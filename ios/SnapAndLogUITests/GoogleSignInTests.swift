@@ -205,6 +205,35 @@ final class GoogleSignInTests: ScreenshotTestCase {
         XCTAssertTrue(server.requests.filter { $0.path != "/api/days/\(today)" }.allSatisfy { $0.header("Authorization") == nil })
     }
 
+    /// "Create account" with the name emptied and the cursor already in it, the page scrolled down to
+    /// the button: nothing is sent, and the screen says what is missing, under the name, where it can be
+    /// seen.
+    @MainActor
+    func testAnEmptyNameSaysSo() throws {
+        let server = try startServer(answers)
+        server.answer("GET", "/api/config", try .fixture("config-google.json", scenario: answers))
+        server.answer("POST", "/api/google/nonce", try .fixture("nonce.json", scenario: answers))
+        server.answer("POST", "/api/google/signin", try .fixture("signin-needs-signup.json", scenario: answers))
+        let app = launchApp(server, environment: [LaunchSetting.google: "pat"])
+
+        let google = app.buttons["google-sign-in"]
+        XCTAssertTrue(google.waitForExistence(timeout: 30))
+        reach(google, app)
+        google.tap()
+        let name = app.textFields["signup-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "Finish signing up did not open")
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        replaceText(in: name, deleting: 3, with: "")
+
+        create(app)
+        let words = app.staticTexts["Type a name."]
+        let said = words.waitForExistence(timeout: 10)
+        snap("google-sign-up-empty-name", after: 1)
+        XCTAssertTrue(said, "an empty name was not said")
+        XCTAssertTrue(waitFor { words.isHittable }, "the sentence is out of sight")
+        XCTAssertTrue(server.requests("POST", "/api/google/signup").isEmpty, "an empty name was sent")
+    }
+
     /// A server with Sign in with Google off for the app (`google_app` false, though the website has it):
     /// no Google button, Apple's still there.
     @MainActor

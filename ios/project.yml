@@ -35,14 +35,15 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.snapandlog.app
         # Xcode writes the Info.plist from the INFOPLIST_KEY_ settings, as in a new Xcode project.
         GENERATE_INFOPLIST_FILE: "YES"
-        # What no INFOPLIST_KEY_ setting gives, merged into the generated Info.plist: the URL scheme Google
-        # sends the person back to after Sign in with Google (#351), the iOS client id reversed
-        # (GoogleOAuth.redirectScheme, which GoogleSignInTests checks against this file). It sits outside
+        # What no INFOPLIST_KEY_ setting gives, merged into the generated Info.plist. First, the launch screen
+        # (UILaunchScreen), in the colour LaunchBackground of Assets.xcassets: with none, iOS runs the app
+        # letterboxed, at an old iPhone's screen size, and with no colour it can flash white. Both workflows
+        # check it. Second, the URL scheme Google sends the person back to after Sign in with
+        # Google (#351), the iOS client id reversed (GoogleOAuth.redirectScheme, which GoogleSignInTests checks
+        # against this file). The file sits outside
         # SnapAndLog/ so XcodeGen does not copy it into the app.
         INFOPLIST_FILE: SnapAndLog-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Snap and Log
-        # Without a launch screen iOS runs the app letterboxed, at an old iPhone's screen size.
-        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
         # Portrait only: no screen is laid out for a phone on its side. With no orientations named, iOS
         # turns the app with the phone. Both workflows check the built app's.

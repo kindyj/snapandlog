@@ -34,6 +34,12 @@ on:
         required: false
         default: false
         type: boolean
+      look:
+        description: 'The look the UI tests run in: dark, as the app is by default, or light, as if Light were chosen in Settings.'
+        required: false
+        default: dark
+        type: choice
+        options: [dark, light]
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -56,6 +62,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       named: ${{ steps.plan.outputs.named }}
       screenshots: ${{ steps.screenshots.outputs.asked }}
+      look: ${{ steps.look.outputs.look }}
       services_off: ${{ steps.services.outputs.labels }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -223,6 +230,26 @@ jobs:
           esac
           echo "Keep screenshots: $asked"
           echo "asked=$asked" >> "$GITHUB_OUTPUT"
+      - name: Read which look to run in
+        # A pull request asks with a line of its description, "ios-look: light"; by hand, the "look" input.
+        # Otherwise, and on main, the tests launch the app as it is by default, dark.
+        id: look
+        env:
+          DISPATCH_LOOK: ${{ inputs.look }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) wanted="$DISPATCH_LOOK" ;;
+            pull_request) wanted=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -n 's/^ios-look:[[:space:]]*//p' | head -n 1 | sed 's/[[:space:]]*$//') ;;
+            *) wanted="" ;;
+          esac
+          case "$wanted" in
+            light) look=light ;;
+            ''|dark) look=dark ;;
+            *) echo "::error::ios-look: say light or dark"; exit 1 ;;
+          esac
+          echo "Look: $look"
+          echo "look=$look" >> "$GITHUB_OUTPUT"
       - name: Read the simulator services to switch off
         # For "Start the simulator" in each shard, which has no checkout.
         id: services
@@ -406,6 +433,10 @@ jobs:
           echo "orientations=$all, for iPhone alone=$iphone"
           # The key for iPhone alone would be read instead of the general one.
           [ "${iphone:-$all}" = "Array{UIInterfaceOrientationPortrait}" ] || { echo "::error::The built app's orientations are '${iphone:-$all}', not portrait only."; exit 1; }
+      - name: Check the launch screen is dark
+        # testflight.yml runs the same script on the archived app. LaunchBackground is the colour in
+        # Assets.xcassets.
+        run: bash ios/check-launch-screen.sh "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SnapAndLog.app"
       - name: Pack the build products
         # Build/Products holds the app, the test runner, both test bundles and the .xctestrun file that
         # test-without-building reads. The .xctestrun names each bundle by a path relative to its own
@@ -521,6 +552,8 @@ jobs:
           # xcodebuild gives the tests a TEST_RUNNER_ variable under the rest of its name: `picturesAsked`
           # in ios/SnapAndLogUITests/Support/ScreenshotTestCase.swift reads it.
           TEST_RUNNER_SNAPLOG_TEST_SCREENSHOTS: ${{ needs.plan.outputs.screenshots == 'true' && '1' || '0' }}
+          # `lookArguments` in the same file.
+          TEST_RUNNER_SNAPLOG_TEST_LOOK: ${{ needs.plan.outputs.look }}
         run: |
           args=()
           set -f # the plan allowed only names of letters, digits, "_" and "/"

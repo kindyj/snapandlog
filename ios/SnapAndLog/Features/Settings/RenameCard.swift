@@ -14,6 +14,8 @@ struct RenameCard: View {
     @State private var form = AccountRenameForm()
     @State private var error: String?
     @State private var done: String?
+    /// The empty field that holds the change back, until the next press or anything typed.
+    @State private var held: Held<AccountRenameForm.Field>?
     @FocusState private var focus: AccountRenameForm.Field?
 
     init(user: User, busy: Binding<String?>) {
@@ -42,6 +44,7 @@ struct RenameCard: View {
                     .focused($focus, equals: .name)
                     .onSubmit { if askPassword { focus = .password } else { save() } }
             }
+            HeldLine(held, at: .name)
             if askPassword {
                 LabelledField(label: "Your password, to confirm") {
                     SecureField("Your password, to confirm", text: $form.password, prompt: Text(""))
@@ -52,6 +55,7 @@ struct RenameCard: View {
                         .focused($focus, equals: .password)
                         .onSubmit { save() }
                 }
+                HeldLine(held, at: .password)
             }
             WideButton("Change the name") { save() }
             if let error {
@@ -63,6 +67,8 @@ struct RenameCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .onChange(of: form) { held = nil }
+        .dropsRefusal(for: held) { _ in error = nil }
     }
 
     /// The name as typed, kept to 30 as the sign-up's field keeps it (`AccountName.limited`).
@@ -72,8 +78,11 @@ struct RenameCard: View {
 
     private func save() {
         guard busy == nil else { return }
-        // Empty `required` fields: nothing is sent, and the cursor goes to the first, as in a browser.
-        if let missing = form.missing(askingForThePassword: askPassword) {
+        // Empty `required` fields: nothing is sent, and the first says so, the cursor in it, as in a
+        // browser.
+        let missing = form.missing(askingForThePassword: askPassword)
+        held = missing.map { Held($0, AccountRenameForm.words(missing: $0)) }
+        if let missing {
             focus = missing
             return
         }

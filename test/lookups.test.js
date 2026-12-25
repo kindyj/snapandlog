@@ -10,7 +10,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader, fitLookup } from "../ser
 import { HEALTH_CONSENT, LIMITS, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
 import { FILLER_WORDS, JOINING_WORDS, LOOKUP_SHAPE, lookupKey } from "../server/lookups.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -247,7 +247,7 @@ async function site({ cap = 100, limits = {}, db = openDb(":memory:") } = {}) {
     db, analyze: fakeAnalyzer, lookupFood, readLabel: fakeLabelReader, lookupBarcode: async () => null,
     familyCode: "pancakes", dailyAiLimit: cap, signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => clock.ms, limits,
   });
-  const server = await listen(app);
+  const server = await listenOn(app);
   servers.push(server);
   const base = `http://127.0.0.1:${server.address().port}`;
   /** One person's phone. `p.id` is their user id; `p.on(other)` is the same phone talking to another server. */
@@ -259,7 +259,7 @@ async function site({ cap = 100, limits = {}, db = openDb(":memory:") } = {}) {
         headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...(cookie ? { cookie } : {}) },
         body: body !== undefined ? JSON.stringify(body) : undefined,
       });
-      const set = res.headers.get("set-cookie");
+      const set = res.headers.getSetCookie().find((c) => /^(__Host-)?sid=/.test(c)); // the marker has its own line; only the session cookie's is followed (#241)
       if (set) cookie = set.split(";")[0];
       const text = await res.text();
       return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? JSON.parse(text) : null };

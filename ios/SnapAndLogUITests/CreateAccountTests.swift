@@ -60,8 +60,10 @@ final class CreateAccountTests: ScreenshotTestCase {
         XCTAssertTrue(app.buttons["apple-sign-in"].exists, "Apple's button is not offered while making an account")
         XCTAssertTrue(app.buttons["I already have an account"].exists)
 
-        // No password: nothing is sent.
+        // No password: nothing is sent, and it is said.
         create(app)
+        XCTAssertTrue(app.staticTexts["Type a password."].waitForExistence(timeout: 10), "an empty password was not said")
+        snap("sign-up-empty-password", after: 1)
         pause(1)
         XCTAssertTrue(server.requests("POST", "/api/register").isEmpty, "a form with no password was sent")
 
@@ -114,6 +116,7 @@ final class CreateAccountTests: ScreenshotTestCase {
         // server's words for the address.
         replace(email, with: "pat@localhost", app)
         create(app)
+        XCTAssertTrue(app.staticTexts["Type the invite code."].waitForExistence(timeout: 10), "an empty code was not said")
         pause(1)
         XCTAssertTrue(server.requests("POST", "/api/register").isEmpty, "an empty invite code was sent")
         XCTAssertTrue(waitForFocus(app.textFields["signup-code"]), "the cursor did not go to the invite code")
@@ -259,6 +262,30 @@ final class CreateAccountTests: ScreenshotTestCase {
         let asked = sent(server)
         XCTAssertGreaterThanOrEqual(asked.filter { $0 == "GET /api/config 503" }.count, 2, "opening the form did not ask for the config")
         XCTAssertEqual(asked.filter { $0 != "GET /api/config 503" }, ["GET /api/config 200", "POST /api/register 201", "GET /api/days/\(today) 200"])
+    }
+
+    /// "Sign in" with a field empty says which, under it, also with the cursor already there; nothing
+    /// is sent.
+    @MainActor
+    func testSigningInWithAnEmptyFieldSaysSo() throws {
+        let server = try startServer(answers)
+        server.answer("GET", "/api/config", try .fixture("config-mail.json", scenario: answers))
+        let app = launchApp(server)
+
+        let signIn = app.buttons["Sign in"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 30))
+        let name = app.textFields["Name"]
+        name.tap()
+        signIn.tap()
+        XCTAssertTrue(app.staticTexts["Type your name."].waitForExistence(timeout: 10), "an empty name was not said")
+        snap("sign-in-empty-name", after: 1)
+
+        typeAndWait("Pat", into: name)
+        XCTAssertFalse(app.staticTexts["Type your name."].exists, "it is still said once typed")
+        reach(signIn, app)
+        signIn.tap()
+        XCTAssertTrue(app.staticTexts["Type your password."].waitForExistence(timeout: 10), "an empty password was not said")
+        XCTAssertTrue(server.requests("POST", "/api/login").isEmpty, "it was sent")
     }
 
     // MARK: Helpers

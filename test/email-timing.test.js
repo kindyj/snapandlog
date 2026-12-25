@@ -29,7 +29,7 @@ import { test } from "node:test";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -46,7 +46,7 @@ test("\"Forgot password\" takes as long, and so does the request after it, for a
     limits: { mailPerAddressPerHour: 1e6, mailResetsPerAddressPerDay: 1e6, mailResetQuietMinutes: 0, mailsPerDay: 1e6, mailVisitorPerHour: 1e6 },
     mailTickMs: 24 * 60 * 60 * 1000, // the asks wait; no tick lands among the timings
   });
-  const server = await listen(app);
+  const server = await listenOn(app);
   t.after(() => {
     app.locals.stopMail();
     server.closeAllConnections();

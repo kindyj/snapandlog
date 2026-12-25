@@ -9,7 +9,7 @@ import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { fakeApple, fakeAppleToken } from "../server/apple.js";
 import { sha } from "../server/auth.js";
 import { openDb } from "../server/db.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -29,7 +29,7 @@ async function site(run, options = {}) {
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", secureCookies: true, signupsPerDay: 1000, signupsPerVisitor: 1000, ...options,
   });
-  const server = await listen(app);
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   let made = 0;
   /**
@@ -453,13 +453,16 @@ test("a request from the app never has a cookie read, set or cleared", () =>
 test("the page's sign-up, sign-in and sign-out are as before beside the app's: a cookie and no token, a token and no cookie", () =>
   site(async ({ ask }) => {
     const COOKIE = /^__Host-sid=[\w-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/;
+    const MARKER = /^__Host-was-in=1; Path=\/; HttpOnly; SameSite=Lax; Max-Age=34128000; Secure$/;
     const body = (name) => ({ name, password: PASSWORD, familyCode: "pancakes", ...BOXES });
 
+    // The page is given the session cookie and the marker that it has been signed in (#241).
     const page = await ask("POST", "/api/register", { body: body("Ann") });
     assert.equal(page.status, 201);
     assert.deepEqual(Object.keys(page.body), ["user"], "no token in the page's body");
-    assert.equal(page.set.length, 1);
+    assert.equal(page.set.length, 2);
     assert.match(page.set[0], COOKIE);
+    assert.match(page.set[1], MARKER);
     const app = await ask("POST", "/api/register", { version: VERSION, body: body("Bob") });
     assert.equal(app.status, 201);
     assert.deepEqual(Object.keys(app.body).sort(), ["token", "user"]);
@@ -467,8 +470,9 @@ test("the page's sign-up, sign-in and sign-out are as before beside the app's: a
 
     const pageIn = await ask("POST", "/api/login", { body: { name: "Ann", password: PASSWORD } });
     assert.deepEqual(Object.keys(pageIn.body), ["user"]);
-    assert.equal(pageIn.set.length, 1);
+    assert.equal(pageIn.set.length, 2);
     assert.match(pageIn.set[0], COOKIE);
+    assert.match(pageIn.set[1], MARKER);
     const appIn = await ask("POST", "/api/login", { version: VERSION, body: { name: "Bob", password: PASSWORD } });
     assert.deepEqual(Object.keys(appIn.body).sort(), ["token", "user"]);
     assert.deepEqual(appIn.set, []);

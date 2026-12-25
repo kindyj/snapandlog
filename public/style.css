@@ -1,4 +1,21 @@
+/* Dark whatever the device is set to; light is a choice in Settings, which app.js puts on the root element
+   (showAppearance). The app's Theme.swift has the same two sets under the same names. `color-scheme` makes
+   the browser's own parts (the canvas behind the page, scroll bars, date pickers) match. */
 :root {
+  color-scheme: dark;
+  --bg: #121512;
+  --card: #1c211d;
+  --ink: #edf1ec;
+  --muted: #9aa59d;
+  --line: #2d342f;
+  --brand: #3fae76;
+  --brand-ink: #08130c;
+  --warn: #ef8a72;
+  --track: #2a312c;
+  --next: #213529; /* the road's next row: the brand colour over the card, faint enough to read on */
+}
+:root[data-appearance="light"] {
+  color-scheme: light;
   --bg: #f5f6f3;
   --card: #ffffff;
   --ink: #1b211d;
@@ -8,19 +25,7 @@
   --brand-ink: #ffffff;
   --warn: #b3402a;
   --track: #e6eae4;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #121512;
-    --card: #1c211d;
-    --ink: #edf1ec;
-    --muted: #9aa59d;
-    --line: #2d342f;
-    --brand: #3fae76;
-    --brand-ink: #08130c;
-    --warn: #ef8a72;
-    --track: #2a312c;
-  }
+  --next: #f2f7f4;
 }
 
 * { box-sizing: border-box; }
@@ -50,7 +55,9 @@ p { margin: 8px 0; }
    every image, meaning to undo the system's inversion. But the system leaves a page that is
    already dark alone, so that filter is then the only thing inverting the photos. Seen on
    Josh's iPhone on 2026-12-01 (issue #61); taking the filter off fixed it. In Light Mode
-   Safari's filter is left as it is. */
+   Safari's filter is left as it is. This asks for the phone's setting on purpose, not the choice in
+   Settings: it was seen when the page followed the phone, so which of the two the system goes by is
+   not known for a page that differs from its phone. */
 @media (inverted-colors: inverted) and (prefers-color-scheme: dark) {
   img { filter: none; }
 }
@@ -78,6 +85,10 @@ button.danger { color: var(--warn); }
 button.link { border: 0; background: none; padding: 6px 8px; min-height: 0; color: var(--brand); }
 button.link.danger { color: var(--warn); }
 button:disabled { opacity: 0.5; cursor: default; }
+/* Grey, not faded: the words of the main button, and of a red one, faded together with it cannot be read. */
+button.primary:disabled, button.danger:disabled { opacity: 1; background: var(--track); color: var(--muted); border-color: var(--line); }
+/* A link has no fill to grey, only its words. */
+button.link.danger:disabled { background: none; }
 .row { display: flex; gap: 8px; align-items: center; }
 .grow { flex: 1; min-width: 0; }
 .stack { display: grid; gap: 10px; }
@@ -105,6 +116,8 @@ input, textarea, select {
   font-size: 18px; /* below 16px, iOS zooms the page on focus */
   color: var(--ink);
 }
+/* The browser's own grey is under 4.5 to 1 on the field. Firefox fades it too, unless told not to. */
+::placeholder { color: var(--muted); opacity: 1; }
 textarea { resize: vertical; min-height: 60px; }
 /* A box with its words beside it (the sign-up boxes, issues #114 and #260): the whole line is the
    tap target, at least 44px tall, and its words are read at 16px (label's size) in the ink colour,
@@ -166,7 +179,7 @@ label.agree input { flex: none; width: 24px; height: 24px; margin: 0; padding: 0
 /* Smaller since #109: the chart sits below the road, which leads the screen. */
 .chart { width: 100%; height: 120px; display: block; }
 .chart polyline { fill: none; stroke: var(--brand); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
-.chart polyline.raw { stroke: var(--muted); stroke-width: 1; opacity: 0.6; }
+.chart polyline.raw { stroke: var(--muted); stroke-width: 1; opacity: 0.8; }
 .chart polyline.goal { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
 .legend span::before {
@@ -228,7 +241,7 @@ button.link.tap { min-height: 44px; padding: 8px; }
 /* The next row not yet reached is the short-term goal. */
 .roadrow.next {
   border: 0; border-left: 4px solid var(--brand); border-radius: 8px; margin: 4px 0; padding-left: 10px;
-  background: color-mix(in srgb, var(--brand) 14%, var(--card));
+  background: var(--next);
 }
 .roadrow.next + .roadrow { border-top: 0; }
 .nextword { color: var(--brand); }

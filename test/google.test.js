@@ -7,7 +7,7 @@ import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { sha } from "../server/auth.js";
 import { deleteAccountRows, openDb, setAdmins } from "../server/db.js";
 import { GoogleError, fakeGoogle, makeGoogle, pkceChallenge } from "../server/google.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -41,7 +41,7 @@ before(async () => {
     db, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", google, publicUrl: "https://app.example", signupsPerDay: 1000, signupsPerVisitor: 1000,
   });
-  server = await listen(app);
+  server = await listenOn(app);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());
@@ -98,7 +98,7 @@ async function ownApp(options, run) {
     db: own, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", google, publicUrl: "https://app.example", signupsPerDay: 1000, signupsPerVisitor: 1000, ...options,
   });
-  const s = await listen(app);
+  const s = await listenOn(app);
   const realBase = base;
   base = `http://127.0.0.1:${s.address().port}`;
   const quiet = console.error;
@@ -165,7 +165,7 @@ test("a new Google account still owes a name and the invite code before it is an
   assert.equal(ok.body.user.name, "Pat");
   assert.equal(ok.body.user.has_password, false);
   assert.deepEqual(ok.body.user.google, { email: "pat@example.com" });
-  assert.deepEqual(phone.cookies(), ["sid"], "the sign-up cookie is gone and a session has begun");
+  assert.deepEqual(phone.cookies(), ["sid", "was-in"], "the sign-up cookie is gone and a session has begun");
   assert.equal((await phone("GET", "/api/me")).body.user.name, "Pat");
   assert.equal((await phone("GET", "/api/signup")).status, 410, "the sign-up cannot be used twice");
 });
@@ -323,12 +323,13 @@ test("another site cannot start linking a Google account, whatever the cookie do
   for (const headers of [
     { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }, { Origin: "https://evil.example" },
     { Origin: "null" }, { Origin: "http://app.example" }, { "Sec-Fetch-Site": "same-origin", Origin: "https://evil.example" },
+    { "Sec-Fetch-Site": "none" },
   ]) {
     const refused = await pam("POST", "/auth/google/link", undefined, headers);
     assert.equal(refused.location, "/?auth=linkothersite", JSON.stringify(headers));
   }
   assert.equal(sentTo.length, before, "none of them went to Google");
-  assert.deepEqual(pam.cookies(), ["sid"], "nor began a sign-in");
+  assert.deepEqual(pam.cookies(), ["sid", "was-in"], "nor began a sign-in");
   // From the site itself (PUBLIC_URL's origin here), it starts and links.
   const fromHere = await pam("POST", "/auth/google/link", undefined, { "Sec-Fetch-Site": "same-origin", Origin: "https://app.example" });
   const state = new URL(fromHere.location).searchParams.get("state");
@@ -360,7 +361,7 @@ test("on an https site every sign-in cookie is Secure, HttpOnly and SameSite=Lax
     db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null,
     readLabel: fakeLabelReader, familyCode: "pancakes", google: fakeGoogle, publicUrl: "https://app.example", secureCookies: true,
   });
-  const secure = await listen(app);
+  const secure = await listenOn(app);
   try {
     const at = `http://127.0.0.1:${secure.address().port}`;
     const start = await fetch(`${at}/auth/google`, { redirect: "manual" });
@@ -409,7 +410,7 @@ test("with no Google client there is no Google sign-in", async () => {
     db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null,
     readLabel: fakeLabelReader, familyCode: "pancakes",
   });
-  const plain = await listen(app);
+  const plain = await listenOn(app);
   try {
     const at = `http://127.0.0.1:${plain.address().port}`;
     assert.deepEqual(await (await fetch(`${at}/api/config`)).json(), { google: false, google_app: false, apple: false, mail: false, signup: "invite", consent: HEALTH_CONSENT });
@@ -494,6 +495,7 @@ test("a deletion is not confirmed by another Google account, another session, an
   for (const headers of [
     { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }, { Origin: "https://evil.example" },
     { Origin: "null" }, { Origin: "http://app.example" }, { "Sec-Fetch-Site": "same-origin", Origin: "https://evil.example" },
+    { "Sec-Fetch-Site": "none" },
   ]) {
     const refused = await hal("POST", "/auth/google/delete", undefined, headers);
     assert.equal(refused.location, "/?auth=othersite", JSON.stringify(headers));
@@ -550,6 +552,10 @@ test("a deletion is not confirmed by another Google account, another session, an
   console.log = () => {};
   try {
     assert.equal(await hal.google("hal", { del: true }), "/?auth=deleted");
+    // With an Apple account linked too, and nothing here to tell Apple with, the page says how to do it by hand.
+    const ivy = await googleOnly("ivy", "Ivy");
+    db.prepare("INSERT INTO identities (provider, subject, user_id, email) VALUES ('apple', 'apple-ivy', ?, 'ivy@example.com')").run(ivy.id);
+    assert.equal(await ivy.google("ivy", { del: true }), "/?auth=deletedapple");
   } finally {
     console.log = log;
   }
@@ -562,7 +568,7 @@ test("a Google sign-up is counted where deleting the account does not take it ba
     db: own, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", google, publicUrl: "https://app.example", signupsPerDay: 1, signupsPerVisitor: 5,
   });
-  const s = await listen(app);
+  const s = await listenOn(app);
   const realBase = base;
   base = `http://127.0.0.1:${s.address().port}`;
   try {
@@ -587,7 +593,7 @@ test("with no PUBLIC_URL, a deletion starts only from the address the request ca
     db: own, analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,
     familyCode: "pancakes", google: fakeGoogle,
   });
-  const s = await listen(app);
+  const s = await listenOn(app);
   try {
     const at = `http://127.0.0.1:${s.address().port}`;
     // A signed-in account with only Google, made straight in the database.
@@ -852,7 +858,7 @@ test("the second half of a Google sign-up is capped too, by the day and by the v
       db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null,
       readLabel: fakeLabelReader, familyCode: "pancakes", google, publicUrl: "https://app.example", ...options,
     });
-    const s = await listen(own);
+    const s = await listenOn(own);
     base = `http://127.0.0.1:${s.address().port}`;
     try {
       await run();
@@ -964,12 +970,12 @@ test("on an https site a plain-named Google cookie is not accepted, and the real
 
     // Sign-up, sign-out, sign-in and linking all work through the renamed cookies.
     assert.equal((await owner("POST", "/api/signup", { name: "Olive", familyCode: "pancakes", ...BOXES })).status, 201);
-    assert.deepEqual(owner.cookies(), ["__Host-sid"]);
+    assert.deepEqual(owner.cookies(), ["__Host-sid", "__Host-was-in"]);
     assert.equal(await owner.google("olive"), "/");
     const pw = browser();
     await pw("POST", "/api/register", { name: "Pw", password: "longenough", familyCode: "pancakes", ...BOXES });
     assert.equal(await pw.google("pwgoogle", { link: true }), "/?auth=linked");
-    assert.deepEqual(pw.cookies(), ["__Host-sid"], "the flow cookie is cleared again");
+    assert.deepEqual(pw.cookies(), ["__Host-sid", "__Host-was-in"], "the flow cookie is cleared again");
   });
 });
 

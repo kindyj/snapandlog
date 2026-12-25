@@ -166,6 +166,8 @@ final class ProductExtrasTests: ScreenshotTestCase {
         let save = app.buttons["Save my numbers"]
         tapInTheForm(save, app)
         XCTAssertTrue(waitForFocus(kcal), "Save did not put the cursor in the empty calories")
+        XCTAssertTrue(app.staticTexts["Type the calories."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("product-edit-empty-calories", after: 1)
         app.typeText("950")
         XCTAssertTrue(waitFor(timeout: 5) { kcal.value as? String == "950" }, "the calories hold \(String(describing: kcal.value))")
         putTheKeyboardAway(app)
@@ -186,6 +188,19 @@ final class ProductExtrasTests: ScreenshotTestCase {
         snap("product-fix-server-refused", after: 1)
         XCTAssertTrue(refused, "the server's refusal was not said")
         XCTAssertTrue(app.navigationBars["Fix the numbers"].exists, "a refusal closed the form")
+
+        // Emptied again: the sentence takes the refusal's place, and stays though the refusal left the form.
+        kcal.tap()
+        replaceText(in: kcal, deleting: 3, with: "")
+        putTheKeyboardAway(app)
+        tapInTheForm(save, app)
+        let noCalories = app.staticTexts["Type the calories."]
+        XCTAssertTrue(noCalories.waitForExistence(timeout: 5), "an emptied number was not said")
+        XCTAssertFalse(text(app, "You have saved your own numbers for 2,000 products, the most an account can.").exists, "the refusal before is still said")
+        pause(1)
+        XCTAssertTrue(noCalories.exists, "it went by itself")
+        typeAndWait("600", into: kcal)
+        putTheKeyboardAway(app)
 
         tapInTheForm(save, app)
         XCTAssertTrue(waitFor(timeout: 15) { !app.navigationBars["Fix the numbers"].exists }, "saved, the form did not close")

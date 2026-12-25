@@ -46,6 +46,8 @@ final class UseUpTests: ScreenshotTestCase {
         let food = app.textFields["use-up-food"]
         app.buttons["Look it up with AI"].tap()
         XCTAssertTrue(waitForFocus(food), "the food was not given the cursor")
+        XCTAssertTrue(app.staticTexts["Type a food."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("use-up-empty-food", after: 1)
         XCTAssertTrue(server.requests("POST", "/api/foods/lookup").isEmpty, "a lookup of nothing was sent")
         app.typeText("cherry ice cream with nutella")
         XCTAssertTrue(waitFor { food.value as? String == "cherry ice cream with nutella" }, "the food holds \(String(describing: food.value))")
@@ -243,6 +245,8 @@ final class UseUpTests: ScreenshotTestCase {
         tap(add, app)
         let kcal = app.textFields["use-up-kcal"]
         XCTAssertTrue(waitForFocus(kcal), "Add with no calories did not put the cursor there")
+        XCTAssertTrue(app.staticTexts["Type the calories."].waitForExistence(timeout: 5), "what is missing was not said")
+        snap("use-up-empty-calories", after: 1)
         typeAndWait("190", into: kcal)
         let inGrams = app.textFields["use-up-in-grams"]
         inGrams.tap()
@@ -288,6 +292,31 @@ final class UseUpTests: ScreenshotTestCase {
         let expected = try json(#"{"day":"\#(today)","source":"manual","slot":"snack","title":"Creamy Peanut Butter","note":"","items":[{"name":"Creamy Peanut Butter","portion":"340 g","grams":340,"calories":1999,"protein_g":74.8,"carbs_g":74.8,"fat_g":170}]}"#)
         XCTAssertEqual(body(post) as NSDictionary, expected, post.bodyText)
         _ = sent(server)
+    }
+
+    /// Another person's label fills the screen, and can be reported from it.
+    @MainActor
+    func testReportingAnotherPersonsLabel() throws {
+        let server = try startServer(answers, "barcode-answers")
+        try answerTheAccount(server, TodayTests.day(0))
+        server.answer("GET", "/api/foods/lookups", try .fixture("lookups-none.json", scenario: answers))
+        let app = launchApp(server, token: token)
+        openTheScreen(app)
+        openTheCamera(app)
+        lookUp("5901234123457", app)
+        let notes = app.staticTexts["use-up-notes"]
+        XCTAssertTrue(
+            waitFor(timeout: 15) { notes.exists && notes.label == "Numbers per 100 g from a label another person photographed." },
+            "the label did not fill the screen"
+        )
+        let report = app.buttons["Report these numbers"]
+        reach(report, app)
+        snap("use-up-others-label", after: 1)
+        tap(report, app)
+        XCTAssertTrue(app.staticTexts["You reported these numbers. We will look at them."].waitForExistence(timeout: 10), "the report was not said to be made")
+        XCTAssertFalse(report.exists, "a label reported is offered again")
+        let request = try XCTUnwrap(server.requests("POST", "/api/foods/barcode/5901234123457/report").first)
+        XCTAssertEqual(body(request) as NSDictionary, ["label_id": 7] as NSDictionary)
     }
 
     // MARK: Helpers

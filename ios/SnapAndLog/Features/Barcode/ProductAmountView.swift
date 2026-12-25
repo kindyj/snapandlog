@@ -85,7 +85,7 @@ struct ProductAmountView: View {
     }
 
     var body: some View {
-        ProductCard(product: product)
+        ProductCard(product: product, busy: $busy)
         Card {
             amountRow
             let unitNote = Serving.unitNote(product, amount.mode)

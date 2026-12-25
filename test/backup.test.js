@@ -13,7 +13,7 @@ import {
   PUT_BLOB_MAX_BYTES, backupName, checkCopy, checksStillRunning, copySize, makeBackups, makeBlobUploader, scheduleBackups, snapshot, uploadTimeoutMs,
 } from "../server/backup.js";
 import { openDb } from "../server/db.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "backup-test-"));
 after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
@@ -138,7 +138,7 @@ async function blobServer({ existing = {}, respond, silent = false, lateContinue
       }, lateContinueMs);
     }
   }
-  await listen(server);
+  await listenOn(server);
   const base = `http://127.0.0.1:${server.address().port}`;
   return {
     blobs,
@@ -1159,7 +1159,7 @@ test("a backup bigger than one Put Blob can carry is refused before anything is 
 
 test("a connection that cannot be made fails the backup with its reason", async () => {
   const closed = http.createServer();
-  await listen(closed);
+  await listenOn(closed);
   const port = closed.address().port;
   await new Promise((resolve) => closed.close(resolve));
   const said = [];

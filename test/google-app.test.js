@@ -13,7 +13,7 @@ import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { sha } from "../server/auth.js";
 import { openDb, setAdmins } from "../server/db.js";
 import { GoogleError, fakeGoogle, fakeGoogleApp, fakeGoogleAppToken, googleAppFromEnv, makeGoogle, makeGoogleApp } from "../server/google.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 const VERSION = "1.0";
@@ -242,7 +242,7 @@ async function site(run, options = {}) {
     signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => time,
     ...options,
   });
-  const server = await listen(app);
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   /** One request. `version` null sends no app version (a browser's request); `bearer` the app's token. */
   const ask = async (method, url, { bearer, version = VERSION, body, type = "application/json", from = "10.8.0.1", cookie } = {}) => {
@@ -319,7 +319,8 @@ test("the app's Google routes are the app's only; with no iOS client they do not
       for (const cookie of [undefined, "__Host-sid=ida-browser"]) {
         const res = await ask("POST", url, { version: null, cookie, body: { id_token: "x", nonce: "y" } });
         assert.deepEqual([res.status, res.body?.error], [url.startsWith("/api/me") && !cookie ? 401 : 403, url.startsWith("/api/me") && !cookie ? "Please sign in." : "This is for the iPhone app. On the website, use Sign in with Google."], `${url} ${cookie}`);
-        assert.deepEqual(res.set, [], url);
+        // Only a signed-in browser without the marker is given it (#241); nothing else is set.
+        assert.deepEqual(res.set, url.startsWith("/api/me") && cookie ? ["__Host-was-in=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=34128000; Secure"] : [], url);
       }
       const big = { id_token: "x".repeat(17 * 1024), nonce: "y" };
       const signedOut = !url.startsWith("/api/me");
@@ -359,7 +360,7 @@ test("a new Google account in the app owes a name, both boxes and the invite cod
     const pending = db.prepare("SELECT * FROM pending_signups").get();
     assert.deepEqual(
       { ...pending, expires_at: typeof pending.expires_at },
-      { token_hash: sha(first.body.signup_token), provider: "google", subject: "fake-pat", email: "pat@example.com", name: "Pat", expires_at: "number" },
+      { token_hash: sha(first.body.signup_token), provider: "google", subject: "fake-pat", email: "pat@example.com", name: "Pat", expires_at: "number", refresh_token: null },
     );
 
     const signUp = (more) =>

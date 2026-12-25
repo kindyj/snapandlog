@@ -10,7 +10,7 @@ import {
 } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { openDb, setAdmins } from "../server/db.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -22,6 +22,8 @@ const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSE
 // model: a Messages API response as the API sends it. So these tests check the request as it
 // goes out, and put every reply through the same reading and cutting as a live one.
 
+// The app's usual model (DEFAULT_MODEL), and another for the price arithmetic.
+const SONNET = "claude-sonnet-5-6";
 const OPUS = "claude-opus-5-5";
 const HAIKU = "claude-haiku-5-5";
 const sent = [];
@@ -63,13 +65,15 @@ before(async () => {
   const claude = new Anthropic({ apiKey: "test-key", maxRetries: 0, fetch: stubFetch });
   const app = createApp({
     db, familyCode: "pancakes", dailyAiLimit: 50, signupsPerDay: 1000, signupsPerVisitor: 1000,
+    // Every request here comes from one address, so the limit on its password hashes (tested in auth.test.js) is lifted.
+    limits: { hashVisitorPer15Min: 1e6 },
     analyze: makeAnalyzer({ client: claude }),
     compareAnalyzers: [{ model: HAIKU, analyze: makeAnalyzer({ model: HAIKU, client: claude }) }],
     lookupFood: makeFoodLookup({ client: claude }),
     readLabel: makeLabelReader({ client: claude }),
     lookupBarcode: async () => null,
   });
-  server = await listen(app);
+  server = await listenOn(app);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());
@@ -90,7 +94,7 @@ async function person(name) {
       headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { cookie } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const set = res.headers.get("set-cookie");
+    const set = res.headers.getSetCookie().find((c) => /^(__Host-)?sid=/.test(c)); // the marker has its own line; only the session cookie's is followed (#241)
     if (set) cookie = set.split(";")[0];
     return { status: res.status, body: await res.json() };
   };
@@ -180,14 +184,14 @@ function useUp(food, kcal) {
 
 test("each kind of call asks for its own max_tokens, and the length limits reach the model as words", async () => {
   const p = await person("Limits");
-  queue(OPUS, answer(OPUS, text(ESTIMATE)), answer(OPUS, text(FOOD)), answer(OPUS, text(LABEL)));
+  queue(SONNET, answer(SONNET, text(ESTIMATE)), answer(SONNET, text(FOOD)), answer(SONNET, text(LABEL)));
   assert.equal((await p("POST", "/api/analyze", { note: "a burrito bowl" })).status, 200);
   assert.equal((await p("POST", "/api/foods/lookup", { food: "peanut butter" })).status, 200);
   assert.equal((await p("POST", "/api/foods/label", { label: PHOTO })).status, 200);
 
   assert.deepEqual(
     sent.map((s) => [s.body.model, s.body.max_tokens, s.body.output_config.effort]),
-    [[OPUS, 4000, "medium"], [OPUS, 3000, "low"], [OPUS, 2000, "medium"]],
+    [[SONNET, 4000, "medium"], [SONNET, 3000, "low"], [SONNET, 2000, "medium"]],
   );
   // The request is the one the SDK's own parse sends: structured output, with the fallback.
   for (const s of sent) {
@@ -218,11 +222,11 @@ test("each kind of call asks for its own max_tokens, and the length limits reach
 
 test("a reply that fits comes through unchanged, is recorded, and saves", async () => {
   const p = await person("Fits");
-  queue(OPUS, answer(OPUS, text(ESTIMATE), { input: 3600, output: 900 }));
+  queue(SONNET, answer(SONNET, text(ESTIMATE), { input: 3600, output: 900 }));
   const res = await p("POST", "/api/analyze", { note: "a burrito bowl" });
   assert.equal(res.status, 200);
   assert.deepEqual(res.body.estimate, ESTIMATE);
-  assert.deepEqual(calls(p.id), [row(OPUS, 3600, 900)]);
+  assert.deepEqual(calls(p.id), [row(SONNET, 3600, 900)]);
   assert.equal((await p("POST", "/api/meals", mealFrom(res.body.estimate))).status, 201);
 });
 
@@ -243,7 +247,7 @@ test("an over-long estimate is cut to what a meal accepts, and saves", async () 
     confidence: "low",
     notes: "Long. ".repeat(400),
   };
-  queue(OPUS, answer(OPUS, text(huge), { output: 3900 }));
+  queue(SONNET, answer(SONNET, text(huge), { output: 3900 }));
   const res = await p("POST", "/api/analyze", { note: "everything" });
   assert.equal(res.status, 200);
   const e = res.body.estimate;
@@ -261,7 +265,7 @@ test("an over-long estimate is cut to what a meal accepts, and saves", async () 
     { ...e.items[3], name: e.items[3].name.length, portion: e.items[3].portion.length },
     { name: 120, portion: 120, grams: 20000, calories: 20000, protein_g: 2000, carbs_g: 2000, fat_g: 2000 },
   );
-  assert.deepEqual(calls(p.id), [row(OPUS, 3000, 3900)]);
+  assert.deepEqual(calls(p.id), [row(SONNET, 3000, 3900)]);
 
   const saved = await p("POST", "/api/meals", mealFrom(e));
   assert.equal(saved.status, 201, JSON.stringify(saved.body));
@@ -273,50 +277,73 @@ test("an over-long estimate is cut to what a meal accepts, and saves", async () 
 test("a reply cut off by max_tokens is recorded and answered with a clear 502, not a 500", async () => {
   const p = await person("Cut off");
   queue(
-    OPUS,
-    answer(OPUS, text(ESTIMATE).slice(0, 60), { stop: "max_tokens", input: 3600, output: 4000 }),
+    SONNET,
+    answer(SONNET, text(ESTIMATE).slice(0, 60), { stop: "max_tokens", input: 3600, output: 4000 }),
     // Stopped while still thinking: no text at all.
-    answer(OPUS, null, { stop: "max_tokens", input: 3600, output: 4000 }),
+    answer(SONNET, null, { stop: "max_tokens", input: 3600, output: 4000 }),
     // Cut off just after the JSON closed: it reads, but the stop reason says it is not whole.
-    answer(OPUS, text(ESTIMATE), { stop: "max_tokens", input: 3600, output: 4000 }),
+    answer(SONNET, text(ESTIMATE), { stop: "max_tokens", input: 3600, output: 4000 }),
   );
   for (let i = 0; i < 3; i++) {
     const res = await p("POST", "/api/analyze", { note: "a burrito bowl" });
     assert.deepEqual([res.status, res.body.error], [502, CUT_OFF], `reply ${i}`);
   }
-  assert.deepEqual(calls(p.id), [row(OPUS, 3600, 4000), row(OPUS, 3600, 4000), row(OPUS, 3600, 4000)]);
+  assert.deepEqual(calls(p.id), [row(SONNET, 3600, 4000), row(SONNET, 3600, 4000), row(SONNET, 3600, 4000)]);
   const usage = (await p("GET", "/api/usage")).body;
   assert.equal(usage.estimates, 3, "billed calls are in the month's usage");
-  assert.ok(Math.abs(usage.cost_usd - 3 * (3600 * 4 + 4000 * 20) / 1e6) < 1e-9);
+  assert.ok(Math.abs(usage.cost_usd - 3 * (3600 * 2 + 4000 * 10) / 1e6) < 1e-9);
 });
 
 test("a reply that cannot be read is recorded and answered with a clear 502, not a 500", async () => {
   const p = await person("Unreadable");
   queue(
-    OPUS,
-    answer(OPUS, "Here is my estimate: about 800 calories.", { output: 300 }),
-    answer(OPUS, text({ ...ESTIMATE, items: "chicken and rice" }), { output: 400 }),
+    SONNET,
+    answer(SONNET, "Here is my estimate: about 800 calories.", { output: 300 }),
+    answer(SONNET, text({ ...ESTIMATE, items: "chicken and rice" }), { output: 400 }),
   );
   for (let i = 0; i < 2; i++) {
     const res = await p("POST", "/api/analyze", { note: "a burrito bowl" });
     assert.deepEqual([res.status, res.body.error], [502, UNREADABLE], `reply ${i}`);
   }
-  assert.deepEqual(calls(p.id), [row(OPUS, 3000, 300), row(OPUS, 3000, 400)]);
+  assert.deepEqual(calls(p.id), [row(SONNET, 3000, 300), row(SONNET, 3000, 400)]);
+});
+
+test("a reply that stopped because it does not match the schema is never used, even when it reads; and the answer is the last text block", async () => {
+  const p = await person("Mismatch");
+  // Sonnet 5.6 may stop with schema_enforcement_failed (HTTP 200, billed): Anthropic's structured
+  // outputs troubleshooting page says to parse JSON only at end_turn and discard anything else.
+  queue(
+    SONNET,
+    answer(SONNET, null, { stop: "schema_enforcement_failed", output: 300 }),
+    answer(SONNET, text(ESTIMATE), { stop: "schema_enforcement_failed", output: 400 }),
+  );
+  for (let i = 0; i < 2; i++) {
+    const res = await p("POST", "/api/analyze", { note: "a burrito bowl" });
+    assert.deepEqual([res.status, res.body.error], [502, UNREADABLE], `reply ${i}`);
+  }
+  assert.deepEqual(calls(p.id), [row(SONNET, 3000, 300), row(SONNET, 3000, 400)], "billed, so recorded");
+
+  // Its migration guide: "Read JSON from the last text block: An earlier block can hold unfinished JSON."
+  const twice = answer(SONNET, text(ESTIMATE));
+  twice.body.content.splice(1, 0, { type: "text", text: text(ESTIMATE).slice(0, 60) });
+  queue(SONNET, twice);
+  const res = await p("POST", "/api/analyze", { note: "a burrito bowl" });
+  assert.deepEqual([res.status, res.body.estimate], [200, ESTIMATE]);
 });
 
 test("a refusal is recorded too; a call the API never answered records no tokens and gives its place back", async () => {
   const p = await person("Refused");
-  queue(OPUS, answer(OPUS, null, { stop: "refusal", output: 50 }), apiFailure(500));
+  queue(SONNET, answer(SONNET, null, { stop: "refusal", output: 50 }), apiFailure(500));
   const refused = await p("POST", "/api/analyze", { note: "a burrito bowl" });
   assert.deepEqual([refused.status, refused.body.error], [422, "The AI declined to estimate that. You can enter the meal by hand."]);
   const failed = await p("POST", "/api/analyze", { note: "a burrito bowl" });
   assert.deepEqual([failed.status, failed.body.error], [502, "The AI had a problem. Try again."]);
   // #125: a call the API never answered gives its place back; only the refusal, which was billed, counts.
-  assert.deepEqual(calls(p.id), [row(OPUS, 3000, 50)]);
+  assert.deepEqual(calls(p.id), [row(SONNET, 3000, 50)]);
   assert.equal(unanswered(p.id), 1, "the failed call is kept, marked, against its own allowance");
 });
 
-test("an answer a fallback model gave after Opus 5.5 declined: every attempt in usage.iterations goes in ai_spend, at its own model", async () => {
+test("an answer a fallback model gave after Sonnet 5.6 declined: every attempt in usage.iterations goes in ai_spend, at its own model", async () => {
   const p = await person("Fallback");
   // As the API sends it (Anthropic's model-migration guide, "Billing", and SDK 1.14.0's types
   // BetaMessageIterationUsage and BetaFallbackMessageIterationUsage): the declined attempt is a
@@ -325,41 +352,41 @@ test("an answer a fallback model gave after Opus 5.5 declined: every attempt in 
   const entry = (type, model, input_tokens, output_tokens) => ({
     type, model, input_tokens, output_tokens, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, cache_creation: null,
   });
-  const reply = answer("claude-opus-4-8", text(ESTIMATE), { input: 3100, output: 700 });
-  reply.body.usage.iterations = [entry("message", OPUS, 3000, 120), entry("fallback_message", "claude-opus-4-8", 3100, 700)];
-  queue(OPUS, reply);
+  const reply = answer("claude-sonnet-5-5", text(ESTIMATE), { input: 3100, output: 700 });
+  reply.body.usage.iterations = [entry("message", SONNET, 3000, 120), entry("fallback_message", "claude-sonnet-5-5", 3100, 700)];
+  queue(SONNET, reply);
   const last = db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM ai_spend").get().id;
   const res = await p("POST", "/api/analyze", { note: "a burrito bowl" });
   assert.equal(res.status, 200);
-  assert.deepEqual(calls(p.id), [row("claude-opus-4-8", 3100, 700)], "the call's own row is the answer's");
+  assert.deepEqual(calls(p.id), [row("claude-sonnet-5-5", 3100, 700)], "the call's own row is the answer's");
   assert.deepEqual(
     db.prepare("SELECT model, input_tokens, output_tokens, declined FROM ai_spend WHERE id > ? ORDER BY id").all(last).map((r) => ({ ...r })),
     [
-      { model: OPUS, input_tokens: 3000, output_tokens: 120, declined: 1 },
-      { model: "claude-opus-4-8", input_tokens: 3100, output_tokens: 700, declined: null },
+      { model: SONNET, input_tokens: 3000, output_tokens: 120, declined: 1 },
+      { model: "claude-sonnet-5-5", input_tokens: 3100, output_tokens: 700, declined: null },
     ],
   );
   // With no iterations, as before: one row, the answer's.
-  queue(OPUS, answer(OPUS, text(ESTIMATE), { input: 3600, output: 900 }));
+  queue(SONNET, answer(SONNET, text(ESTIMATE), { input: 3600, output: 900 }));
   assert.equal((await p("POST", "/api/analyze", { note: "a burrito bowl" })).status, 200);
   assert.deepEqual(
     { ...db.prepare("SELECT model, input_tokens, output_tokens, declined FROM ai_spend ORDER BY id DESC LIMIT 1").get() },
-    { model: OPUS, input_tokens: 3600, output_tokens: 900, declined: null },
+    { model: SONNET, input_tokens: 3600, output_tokens: 900, declined: null },
   );
 });
 
 test("each call's worst case: its own request at the most it can be, at its model's price and every model it may fall back to, on every try", () => {
-  const ceiling = (inputTokens, outputTokens) => (inputTokens * 5 + outputTokens * 25) / 1e6; // Opus 5's and Opus 4.8's prices
-  // An estimate: Opus 5.5, then Opus 5 and Opus 4.8, up to 4,000 tokens out each, and the SDK's
+  const ceiling = (inputTokens, outputTokens) => (inputTokens * 2 + outputTokens * 10) / 1e6; // Sonnet 5.6's, 5.5's and 5's prices
+  // An estimate: Sonnet 5.6, then Sonnet 5.5 and Sonnet 5, up to 4,000 tokens out each, and the SDK's
   // two retries after a timeout or a lost connection: three requests.
-  const opus = makeAnalyzer();
-  const plain = opus.worstUsd({ note: "rice" });
-  assert.ok(plain > 3 * ((4000 * 20) / 1e6 + 2 * ceiling(0, 4000)), String(plain));
+  const usual = makeAnalyzer();
+  const plain = usual.worstUsd({ note: "rice" });
+  assert.ok(plain > 3 * 3 * ceiling(0, 4000), String(plain));
   // A photo is counted at 5,000 tokens, above the 4,784 a photo can be on these models.
-  const photo = opus.worstUsd({ mediaType: "image/jpeg", base64: "/9j/", note: "rice" });
-  assert.ok(photo - plain >= 3 * (5000 * (4 + 5 + 5)) / 1e6 - 1e-9, `${photo} ${plain}`);
+  const photo = usual.worstUsd({ mediaType: "image/jpeg", base64: "/9j/", note: "rice" });
+  assert.ok(photo - plain >= 3 * (5000 * (2 + 2 + 2)) / 1e6 - 1e-9, `${photo} ${plain}`);
   // A longer note can only hold more: three bytes a character is the most UTF-8 takes for one.
-  assert.ok(opus.worstUsd({ note: "é".repeat(2000) }) > plain);
+  assert.ok(usual.worstUsd({ note: "é".repeat(2000) }) > plain);
   // The serving guess: Haiku, which has no fallback, with no retry: well under a cent.
   const serving = makeServingGuesser().worstUsd({ name: "Cookies", brand: "Acme", kcalPer100g: 480 });
   assert.ok(serving < 0.002 && serving > (1000 * 0.5) / 1e6, String(serving));
@@ -372,13 +399,13 @@ test("each call's worst case: its own request at the most it can be, at its mode
 });
 
 // The claude-api reference's current models (SKILL.md, "Current Models", cached 2026-11-03; Mythos 5
-// and Haiku 4.5's full id from shared/models.md), read 2026-12-07 (issue #65): US dollars a million
-// tokens, [input, output]. Copied here, not read from server/analyze.js, so a price changed there
+// and Haiku 4.5's full id from shared/models.md), read 2026-12-07 (issue #65), and Sonnet 5.6's from Anthropic's
+// pricing page, read 2026-12-24: US dollars a million tokens, [input, output]. Copied here, not read from server/analyze.js, so a price changed there
 // alone fails this.
 const REFERENCE_PRICES = {
   "claude-fable-5-2": [8, 40], "claude-mythos-5-2": [8, 40], "claude-fable-5-1": [10, 50], "claude-mythos-5-1": [10, 50],
   "claude-fable-5": [10, 50], "claude-mythos-5": [10, 50], "claude-opus-5-5": [4, 20], "claude-opus-5": [5, 25], "claude-opus-4-8": [5, 25],
-  "claude-opus-4-7": [5, 25], "claude-opus-4-6": [5, 25], "claude-sonnet-5-5": [2, 10], "claude-sonnet-5": [2, 10], "claude-sonnet-4-6": [3, 15],
+  "claude-opus-4-7": [5, 25], "claude-opus-4-6": [5, 25], "claude-sonnet-5-6": [2, 10], "claude-sonnet-5-5": [2, 10], "claude-sonnet-5": [2, 10], "claude-sonnet-4-6": [3, 15],
   "claude-haiku-5-5": [0.1, 0.5], "claude-haiku-4-5": [1, 5], "claude-haiku-4-5-20251001": [1, 5],
 };
 
@@ -390,9 +417,9 @@ test("every current model has its price, as the claude-api reference gives it, a
   }
   assert.deepEqual(PRICE_CEILING, [10, 50], "Fable 5.1's and Fable 5's, the dearest");
   // The models the app calls unless CLAUDE_MODEL says otherwise, and the ones it names as their fallbacks.
-  assert.equal(DEFAULT_MODEL, "claude-opus-5-5");
+  assert.equal(DEFAULT_MODEL, "claude-sonnet-5-6");
   assert.equal(SERVING_MODEL, "claude-haiku-5-5");
-  assert.deepEqual(makeAnalyzer().models, [DEFAULT_MODEL, "claude-opus-5", "claude-opus-4-8"]);
+  assert.deepEqual(makeAnalyzer().models, [DEFAULT_MODEL, "claude-sonnet-5-5", "claude-sonnet-5"]);
   assert.deepEqual(makeServingGuesser().models, [SERVING_MODEL]);
   for (const fn of [makeAnalyzer(), makeFoodLookup(), makeLabelReader(), makeServingGuesser(), fakeAnalyzer, fakeFoodLookup, fakeLabelReader, fakeServingGuesser]) {
     assert.ok(fn.models.length > 0);
@@ -404,6 +431,7 @@ test("every current model has its price, as the claude-api reference gives it, a
 
 test("the models one call may be billed at: its own, then each fallback the reference names, or two at the highest prices known", () => {
   assert.deepEqual(chainFor("claude-opus-5-5"), ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"]);
+  assert.deepEqual(chainFor("claude-sonnet-5-6"), ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5"]);
   assert.deepEqual(chainFor("claude-sonnet-5-5"), ["claude-sonnet-5-5", "claude-sonnet-5"]);
   assert.deepEqual(chainFor("claude-fable-5-2"), ["claude-fable-5-2", "claude-opus-5", "claude-opus-4-8"]);
   assert.deepEqual(chainFor("claude-haiku-5-5"), ["claude-haiku-5-5"], "Haiku has no fallback");
@@ -443,7 +471,7 @@ test("token counts sent as strings of a whole number are read as the number, and
     { type: "message", input_tokens: 2000, output_tokens: "5" }, // no model named
     { type: "fallback_message", model: "claude-opus-4-8", input_tokens: "3100", output_tokens: 700 },
   ];
-  queue(OPUS, reply);
+  queue(SONNET, reply);
   const last = db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM ai_spend").get().id;
   assert.equal((await p("POST", "/api/analyze", { note: "a burrito bowl" })).status, 200);
   assert.deepEqual(calls(p.id), [row("claude-opus-4-8", 3100, 700)]);
@@ -461,8 +489,8 @@ test("an answer with a token count no API sends, or that would cost more than it
   const cases = [
     { input_tokens: -3100 }, { output_tokens: 700.6 }, { output_tokens: null }, { input_tokens: "1e3" }, { input_tokens: "12.0" },
     { input_tokens: 2 ** 53 }, { input_tokens: 1e300 },
-    { output_tokens: 3_000_000 }, // a whole number, but $60 at Opus 5.5's price: more than the call's worst case
-    { iterations: [null] }, { iterations: [{ type: "message", model: OPUS, input_tokens: 2000, output_tokens: -5 }] }, { iterations: "two" },
+    { output_tokens: 3_000_000 }, // a whole number, but $30 at Sonnet 5.6's price: more than the call's worst case
+    { iterations: [null] }, { iterations: [{ type: "message", model: SONNET, input_tokens: 2000, output_tokens: -5 }] }, { iterations: "two" },
   ];
   const last = db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM ai_spend").get().id;
   const said = [];
@@ -470,15 +498,15 @@ test("an answer with a token count no API sends, or that would cost more than it
   console.error = (...line) => said.push(line.join(" "));
   try {
     for (const counts of cases) {
-      const reply = answer(OPUS, text(ESTIMATE));
+      const reply = answer(SONNET, text(ESTIMATE));
       Object.assign(reply.body.usage, counts);
-      queue(OPUS, reply);
+      queue(SONNET, reply);
       assert.equal((await p("POST", "/api/analyze", { note: "a burrito bowl" })).status, 200, `${JSON.stringify(counts)}: the estimate is still the person's`);
     }
   } finally {
     console.error = error;
   }
-  assert.deepEqual(calls(p.id), cases.map(() => row(OPUS, null, null)));
+  assert.deepEqual(calls(p.id), cases.map(() => row(SONNET, null, null)));
   assert.deepEqual(
     db.prepare("SELECT usage_unreadable AS u FROM ai_calls WHERE user_id = ?").all(p.id).map((r) => r.u),
     cases.map(() => 1),
@@ -530,15 +558,15 @@ test("US-only inference is 1.1 times the price on Claude 4.6 and later, as is a 
 test("a food lookup is cut to a product's limits and saves; a cut-off lookup is recorded", async () => {
   const p = await person("Lookup");
   queue(
-    OPUS,
-    answer(OPUS, text({
+    SONNET,
+    answer(SONNET, text({
       ...FOOD, notes: "n".repeat(900),
       foods: [{
         ...FOOD_ITEM, name: "Peanut butter ".repeat(20), kcal_per_100g: 1200, protein_per_100g: 130, carbs_per_100g: 250,
         fat_per_100g: 150, unit_plural: "heaped tablespoons ".repeat(10), unit_g: 9000,
       }],
     })),
-    answer(OPUS, text(FOOD).slice(0, 30), { stop: "max_tokens", output: 2000 }),
+    answer(SONNET, text(FOOD).slice(0, 30), { stop: "max_tokens", output: 2000 }),
   );
   const res = await p("POST", "/api/foods/lookup", { food: "peanut butter" });
   assert.equal(res.status, 200);
@@ -566,7 +594,7 @@ test("a food lookup is cut to a product's limits and saves; a cut-off lookup is 
   // Other text: "peanut butter" again would be answered from the saved lookup (issue #251).
   const cut = await p("POST", "/api/foods/lookup", { food: "crunchy peanut butter" });
   assert.deepEqual([cut.status, cut.body.error], [502, CUT_OFF]);
-  assert.deepEqual(calls(p.id), [row(OPUS, 3000, 700), row(OPUS, 3000, 2000)]);
+  assert.deepEqual(calls(p.id), [row(SONNET, 3000, 700), row(SONNET, 3000, 2000)]);
 });
 
 /** A product saved the way the label form saves it, from a label read and its numbers per 100 g. */
@@ -577,7 +605,7 @@ const labelProduct = (l, per100) => ({
 
 test("a label read as printed comes through unchanged, passes the label form's check, and saves", async () => {
   const p = await person("Label");
-  queue(OPUS, answer(OPUS, text(LABEL)));
+  queue(SONNET, answer(SONNET, text(LABEL)));
   const res = await p("POST", "/api/foods/label", { barcode: BARCODE, label: PHOTO });
   assert.equal(res.status, 200);
   assert.deepEqual(res.body.label, LABEL);
@@ -590,11 +618,11 @@ test("a label read as printed comes through unchanged, passes the label form's c
 test("a misread label is not cut into one that looks right: the label form still refuses it", async () => {
   const p = await person("Misread");
   queue(
-    OPUS,
+    SONNET,
     // The serving read as 3.2 g, not 32 g.
-    answer(OPUS, text({ ...LABEL, serving_text: "2 tbsp (3.2g)", serving_amount: 3.2 })),
+    answer(SONNET, text({ ...LABEL, serving_text: "2 tbsp (3.2g)", serving_amount: 3.2 })),
     // The calories read as 1900, not 190.
-    answer(OPUS, text({ ...LABEL, calories: 1900 })),
+    answer(SONNET, text({ ...LABEL, calories: 1900 })),
   );
   const serving = await p("POST", "/api/foods/label", { barcode: BARCODE, label: PHOTO });
   assert.equal(serving.status, 200);
@@ -623,12 +651,12 @@ test("a misread label is not cut into one that looks right: the label form still
 test("an over-long label read is cut to what a product accepts, and an absurd number to a ceiling that is still refused", async () => {
   const p = await person("Long label");
   queue(
-    OPUS,
-    answer(OPUS, text({
+    SONNET,
+    answer(SONNET, text({
       ...LABEL, name: "Crunchy ".repeat(30), brand: "Acme ".repeat(40), serving_text: "2 tablespoons (32g) ".repeat(20),
       serving_amount: 9000, calories: 1e9, protein_g: 250000, carbs_g: -4, fat_g: 16, notes: "x".repeat(2000),
     })),
-    answer(OPUS, null, { stop: "max_tokens", output: 2000 }),
+    answer(SONNET, null, { stop: "max_tokens", output: 2000 }),
   );
   const res = await p("POST", "/api/foods/label", { barcode: BARCODE, label: PHOTO });
   assert.equal(res.status, 200);
@@ -652,14 +680,14 @@ test("an over-long label read is cut to what a product accepts, and an absurd nu
 
   const cut = await p("POST", "/api/foods/label", { barcode: BARCODE, label: PHOTO });
   assert.deepEqual([cut.status, cut.body.error], [502, CUT_OFF]);
-  assert.deepEqual(calls(p.id), [row(OPUS, 3000, 700), row(OPUS, 3000, 2000)]);
+  assert.deepEqual(calls(p.id), [row(SONNET, 3000, 700), row(SONNET, 3000, 2000)]);
 });
 
 test("'Use up the N left' saves even a food with almost no calories, by capping what it adds", async () => {
   const p = await person("Use up");
   const COLA = lookupOf([{ ...FOOD_ITEM, name: "Diet cola", kcal_per_100g: 0.4, protein_per_100g: 0, carbs_per_100g: 0.1, fat_per_100g: 0 }]);
   const OIL = lookupOf([{ ...FOOD_ITEM, name: "Olive oil", kcal_per_100g: 884, protein_per_100g: 0, carbs_per_100g: 0, fat_per_100g: 100 }]);
-  queue(OPUS, answer(OPUS, text(FOOD)), answer(OPUS, text(COLA)), answer(OPUS, text(OIL)));
+  queue(SONNET, answer(SONNET, text(FOOD)), answer(SONNET, text(COLA)), answer(SONNET, text(OIL)));
   const lookUp = async (food) => (await p("POST", "/api/foods/lookup", { food })).body.food;
 
   // An ordinary food, well inside the limits, comes out as it always did.
@@ -699,7 +727,7 @@ test("an admin's comparison records a failed model's tokens, whichever model fai
   setAdmins(db, [ann.id]);
 
   // The other model is cut off: the estimate still comes back, with that model's failure beside it.
-  queue(OPUS, answer(OPUS, text(ESTIMATE), { input: 3600, output: 800 }));
+  queue(SONNET, answer(SONNET, text(ESTIMATE), { input: 3600, output: 800 }));
   queue(HAIKU, answer(HAIKU, text(ESTIMATE).slice(0, 80), { stop: "max_tokens", input: 3600, output: 4000 }));
   const first = await ann("POST", "/api/analyze", { note: "a burrito bowl" });
   assert.equal(first.status, 200);
@@ -713,21 +741,44 @@ test("an admin's comparison records a failed model's tokens, whichever model fai
     .all(first.body.comparison.id)
     .map((r) => ({ ...r }));
   assert.deepEqual(kept, [
-    { model: OPUS, input_tokens: 3600, output_tokens: 800, error: null },
+    { model: SONNET, input_tokens: 3600, output_tokens: 800, error: null },
     { model: HAIKU, input_tokens: 3600, output_tokens: 4000, error: CUT_OFF },
   ]);
 
   // The usual model's reply cannot be read: the request fails, and both calls are recorded.
-  queue(OPUS, answer(OPUS, "Not JSON.", { input: 3600, output: 500 }));
+  queue(SONNET, answer(SONNET, "Not JSON.", { input: 3600, output: 500 }));
   queue(HAIKU, answer(HAIKU, text(ESTIMATE), { input: 3600, output: 600 }));
   const second = await ann("POST", "/api/analyze", { note: "a burrito bowl" });
   assert.deepEqual([second.status, second.body.error], [502, UNREADABLE]);
 
   assert.deepEqual(calls(ann.id), [
-    row(OPUS, 3600, 800), row(HAIKU, 3600, 4000, 1),
-    row(OPUS, 3600, 500), row(HAIKU, 3600, 600, 1),
+    row(SONNET, 3600, 800), row(HAIKU, 3600, 4000, 1),
+    row(SONNET, 3600, 500), row(HAIKU, 3600, 600, 1),
   ]);
   setAdmins(db, []);
+});
+
+test("with no COMPARE_MODELS an admin gets the usual model's one estimate, and no comparison", async (t) => {
+  // No test starts index.js (it listens on every interface), so its default is read from the source.
+  const index = readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
+  assert.match(index, /const compareModels = list\(env\.COMPARE_MODELS \|\| ""\)/, "unset is no other model");
+
+  const own = openDb(":memory:");
+  const claude = new Anthropic({ apiKey: "test-key", maxRetries: 0, fetch: stubFetch });
+  const app = createApp({ db: own, familyCode: "pancakes", analyze: makeAnalyzer({ client: claude }), compareAnalyzers: [] });
+  const s = await listenOn(app);
+  t.after(() => s.close());
+  const post = (url, body, cookie = "") =>
+    fetch(`http://127.0.0.1:${s.address().port}${url}`, { method: "POST", headers: { "Content-Type": "application/json", cookie }, body: JSON.stringify(body) });
+  const made = await post("/api/register", { name: "Only Admin", password: "longenough", familyCode: "pancakes", ...BOXES });
+  setAdmins(own, [(await made.json()).user.id]);
+  const cookie = made.headers.getSetCookie().find((c) => c.startsWith("sid=")).split(";")[0];
+  queue(SONNET, answer(SONNET, text(ESTIMATE)));
+  const res = await post("/api/analyze", { note: "a burrito bowl" }, cookie);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { estimate: ESTIMATE });
+  assert.deepEqual(sent.map((r) => r.body.model), [SONNET], "one call, to the usual model");
+  assert.equal(own.prepare("SELECT COUNT(*) AS n FROM comparisons").get().n, 0);
 });
 
 // ---------- the weight of the food, given with a photo (issue #157) ----------
@@ -740,7 +791,7 @@ const WEIGHT_TEXT = (g) =>
 
 test("with no weight the request sent to the model is exactly what it was before the field existed", async () => {
   const p = await person("No weight");
-  queue(OPUS, answer(OPUS, text(ESTIMATE)), answer(OPUS, text(ESTIMATE)), answer(OPUS, text(ESTIMATE)), answer(OPUS, text(ESTIMATE)));
+  queue(SONNET, answer(SONNET, text(ESTIMATE)), answer(SONNET, text(ESTIMATE)), answer(SONNET, text(ESTIMATE)), answer(SONNET, text(ESTIMATE)));
   assert.equal((await p("POST", "/api/analyze", { image: PHOTO, note: "extra butter" })).status, 200);
   assert.equal((await p("POST", "/api/analyze", { image: PHOTO, note: "extra butter", weight_g: null })).status, 200);
   assert.equal((await p("POST", "/api/analyze", { image: PHOTO })).status, 200);
@@ -754,7 +805,7 @@ test("with no weight the request sent to the model is exactly what it was before
 
 test("a weight goes to the model as its own labelled line, after the description, and the system prompt is unchanged", async () => {
   const p = await person("Weighs food");
-  queue(OPUS, answer(OPUS, text(ESTIMATE)), answer(OPUS, text(ESTIMATE)), answer(OPUS, text(ESTIMATE)), answer(OPUS, text(ESTIMATE)));
+  queue(SONNET, answer(SONNET, text(ESTIMATE)), answer(SONNET, text(ESTIMATE)), answer(SONNET, text(ESTIMATE)), answer(SONNET, text(ESTIMATE)));
   assert.equal((await p("POST", "/api/analyze", { image: PHOTO, note: "extra butter" })).status, 200);
   assert.equal((await p("POST", "/api/analyze", { image: PHOTO, note: "extra butter", weight_g: 350.246 })).status, 200);
   assert.equal((await p("POST", "/api/analyze", { image: PHOTO, weight_g: 20000 })).status, 200);
@@ -781,13 +832,13 @@ test("a weight that is not more than 0 and at most 20,000 g is refused before th
 test("an admin's comparison sends the weight to every model and keeps it", async () => {
   const ann = await person("Weighing Admin");
   setAdmins(db, [ann.id]);
-  queue(OPUS, answer(OPUS, text(ESTIMATE)), answer(OPUS, text(ESTIMATE)));
+  queue(SONNET, answer(SONNET, text(ESTIMATE)), answer(SONNET, text(ESTIMATE)));
   queue(HAIKU, answer(HAIKU, text(ESTIMATE)), answer(HAIKU, text(ESTIMATE)));
   const withWeight = await ann("POST", "/api/analyze", { image: PHOTO, note: "extra butter", weight_g: 453.59 });
   const without = await ann("POST", "/api/analyze", { image: PHOTO, note: "extra butter" });
   assert.deepEqual([withWeight.status, without.status], [200, 200]);
   const asked = (model) => sent.filter((s) => s.body.model === model).map(userText);
-  for (const model of [OPUS, HAIKU]) {
+  for (const model of [SONNET, HAIKU]) {
     assert.deepEqual(asked(model).map((t) => t.includes(WEIGHT_TEXT(453.59))).sort(), [false, true], model);
   }
   const weights = (id) => db.prepare("SELECT weight_g FROM comparisons WHERE id = ?").get(id).weight_g;
@@ -889,7 +940,7 @@ test("an Anthropic spend limit is told apart from a bad photo and a busy moment,
   try {
     const p = await person("Over the limit");
     // A photo estimate, a food lookup and a label read all say the same thing, for both replies.
-    queue(OPUS, setByCustomer(""), setByCustomer("workspace "), tierCap, tierCap, setByCustomer(""));
+    queue(SONNET, setByCustomer(""), setByCustomer("workspace "), tierCap, tierCap, setByCustomer(""));
     const asks = [
       () => p("POST", "/api/analyze", { note: "a burrito bowl" }),
       () => p("POST", "/api/analyze", { note: "a burrito bowl" }),
@@ -906,19 +957,19 @@ test("an Anthropic spend limit is told apart from a bad photo and a busy moment,
     assert.deepEqual(calls(p.id), []);
     assert.equal(unanswered(p.id), 5, "kept, marked, against the allowance for unanswered calls");
     // Anthropic's 402 billing_error is treated the same way (status and type are from the errors page).
-    queue(OPUS, { status: 402, body: { type: "error", error: { type: "billing_error", message: "Billing problem" } } });
+    queue(SONNET, { status: 402, body: { type: "error", error: { type: "billing_error", message: "Billing problem" } } });
     const billing = await p("POST", "/api/analyze", { note: "a burrito bowl" });
     assert.deepEqual([billing.status, billing.body.error], [503, UNAVAILABLE]);
     assert.deepEqual(calls(p.id), []);
     // A 5xx is what it was, and gives its place back too (#125).
-    queue(OPUS, apiFailure(500));
+    queue(SONNET, apiFailure(500));
     assert.equal((await p("POST", "/api/analyze", { note: "a burrito bowl" })).status, 502);
     assert.deepEqual(calls(p.id), []);
     assert.equal(errors.filter((e) => e.includes("bad request")).length, 0, "not logged as a bad photo");
 
     // A 429 with another code, and any other 400, are still what they were.
     queue(
-      OPUS,
+      SONNET,
       { status: 429, body: { type: "error", error: { type: "rate_limit_error", message: "Rate limited", details: { error_code: "ramp_limit_exceeded" } } } },
       { status: 400, body: { type: "error", error: { type: "invalid_request_error", message: "Could not process image" } } },
     );
@@ -931,13 +982,13 @@ test("an Anthropic spend limit is told apart from a bad photo and a busy moment,
     // The admin's Today screen says so, until a call is answered; nobody else is told.
     const ann = await person("Limit Ann");
     setAdmins(db, [ann.id]);
-    queue(OPUS, tierCap);
+    queue(SONNET, tierCap);
     queue(HAIKU, tierCap);
     assert.equal((await ann("POST", "/api/analyze", { note: "a burrito bowl" })).status, 503);
     const warned = (await ann("GET", `/api/days/${DAY}`)).body;
     assert.match(warned.ai_warning, /spend limit or a billing problem/);
     assert.equal("ai_warning" in (await p("GET", `/api/days/${DAY}`)).body, false);
-    queue(OPUS, answer(OPUS, text(ESTIMATE)));
+    queue(SONNET, answer(SONNET, text(ESTIMATE)));
     queue(HAIKU, answer(HAIKU, text(ESTIMATE)));
     assert.equal((await ann("POST", "/api/analyze", { note: "a burrito bowl" })).status, 200);
     assert.equal((await ann("GET", `/api/days/${DAY}`)).body.ai_warning, null, "an answered call clears it");
@@ -962,17 +1013,17 @@ test("the SDK does not retry the tier cap's 429, though it retries every other 4
     return { requests: sent.length - before, ms: Date.now() - started };
   };
   // Without the wrapper: the SDK's default of two retries, three requests, about 1.5 s of waiting.
-  queue(OPUS, tierCap(), tierCap(), tierCap());
+  queue(SONNET, tierCap(), tierCap(), tierCap());
   const plain = await asked(stubFetch);
   assert.equal(plain.requests, 3);
   assert.ok(plain.ms >= 900, `waited ${plain.ms} ms`);
   // With it, as the server builds its client: one request, no waiting.
-  queue(OPUS, tierCap());
+  queue(SONNET, tierCap());
   const wrapped = await asked(noRetryAtSpendLimit(stubFetch));
   assert.equal(wrapped.requests, 1);
   assert.ok(wrapped.ms < 500, `waited ${wrapped.ms} ms`);
   // Another 429 is still retried.
-  queue(OPUS, { status: 429, body: { type: "error", error: { type: "rate_limit_error", message: "slow down" } } }, answer(OPUS, text(ESTIMATE)));
+  queue(SONNET, { status: 429, body: { type: "error", error: { type: "rate_limit_error", message: "slow down" } } }, answer(SONNET, text(ESTIMATE)));
   const busy = await asked(noRetryAtSpendLimit(stubFetch), false);
   assert.equal(busy.requests, 2);
 });
@@ -990,7 +1041,7 @@ test("a call that began before the limit was seen cannot clear its warning (#115
   };
   // A call goes out first, and waits.
   // (The stub hands replies out in the order calls reach it: the later call asks first.)
-  queue(OPUS, tierCap, answer(OPUS, text(ESTIMATE)));
+  queue(SONNET, tierCap, answer(SONNET, text(ESTIMATE)));
   const early = makeAnalyzer({ client: slow })({ note: "a burrito bowl" });
   await new Promise((r) => setTimeout(r, 20));
   // A later call is stopped by the limit.
@@ -1001,7 +1052,7 @@ test("a call that began before the limit was seen cannot clear its warning (#115
   await early;
   assert.match(spendLimitWarning(), /last seen/);
   // One that began after it is answered: the warning goes.
-  queue(OPUS, answer(OPUS, text(ESTIMATE)));
+  queue(SONNET, answer(SONNET, text(ESTIMATE)));
   await makeAnalyzer({ client: fast })({ note: "a burrito bowl" });
   assert.equal(spendLimitWarning(), null);
 });
@@ -1014,10 +1065,10 @@ const SPREAD = { ...FOOD_ITEM, name: "Nutella", kcal_per_100g: 540, protein_per_
 test("a combination comes back as its foods apart, each cut as one food is, with shares that add up to 1", async () => {
   const p = await person("Combo");
   queue(
-    OPUS,
-    answer(OPUS, text(lookupOf([ICE, SPREAD], { title: "Cherry ice cream with Nutella", notes: "Assumed 80% ice cream." }))),
+    SONNET,
+    answer(SONNET, text(lookupOf([ICE, SPREAD], { title: "Cherry ice cream with Nutella", notes: "Assumed 80% ice cream." }))),
     // Shares as the model may give them (4 and 1 do not add up to 1), and numbers past every limit.
-    answer(OPUS, text(lookupOf(
+    answer(SONNET, text(lookupOf(
       [{ ...ICE, share: 4, kcal_per_100g: 1200, protein_per_100g: 130, unit_g: 9000 }, { ...SPREAD, share: 1 }],
       { title: "T".repeat(300) },
     ))),
@@ -1045,7 +1096,7 @@ test("a combination comes back as its foods apart, each cut as one food is, with
 
 test("one food is a list of one, and its old fields are the food itself", async () => {
   const p = await person("One");
-  queue(OPUS, answer(OPUS, text(lookupOf([{ ...FOOD_ITEM, share: 0.3 }], { title: "Something else" }))));
+  queue(SONNET, answer(SONNET, text(lookupOf([{ ...FOOD_ITEM, share: 0.3 }], { title: "Something else" }))));
   const f = (await p("POST", "/api/foods/lookup", { food: "peanut butter" })).body.food;
   assert.deepEqual(f.foods, [{ ...FOOD_ITEM, share: 1 }]);
   assert.deepEqual(

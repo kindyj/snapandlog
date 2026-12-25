@@ -12,7 +12,7 @@ import { PHOTO_TOTALS, openDb, photoTag } from "../server/db.js";
 import { makePhotoClearer } from "../server/photo-clear.js";
 import { makePhotoMover } from "../server/photo-move.js";
 import { CHECK_NAME, PHOTO_NAME, RENEW_MOST_MS, checkPhotoStore, makePhotoCleaner, makePhotoStore, newPhotoName, parseList } from "../server/photos.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 // Meal photos kept in Azure Blob Storage (issue #138): the store (server/photos.js), its clean-up,
 // and every path a photo takes through the app, each with the photo in the database (no store, as
@@ -124,7 +124,7 @@ async function blobServer({ clock = () => Date.now() } = {}) {
     }
     fail(405);
   });
-  await listen(server);
+  await listenOn(server);
   stand.base = `http://127.0.0.1:${server.address().port}`;
   stand.close = () => {
     server.closeAllConnections();
@@ -170,7 +170,7 @@ async function site({ store = true, limits = {}, db = openDb(":memory:"), cleane
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000, now: () => clock, limits,
     photoStore, photoCleaner: { pauseMs: 0, ...cleaner },
   });
-  const server = await listen(app);
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   async function person(name) {
     const reg = await fetch(`${base}/api/register`, {
@@ -1372,7 +1372,7 @@ test("the move copies each photo in the database to Blob Storage, a few a run, k
     const ids = databasePhotos(t.db, ann.id, photos);
     const seen = async () => ({
       day: (await ann.call("GET", "/api/days/2026-12-07")).body,
-      totals: { ...t.db.prepare(PHOTO_TOTALS).get(ann.id) },
+      totals: { ...t.db.prepare(PHOTO_TOTALS).get({ user_id: ann.id }) },
       shown: await Promise.all(ids.map(async (id, i) => {
         const r = await ann.thumb(id, photoTag(photos[i]));
         return [r.status, r.headers.get("etag"), r.headers.get("cache-control"), r.body];
@@ -1900,7 +1900,7 @@ test("the clearing reads each blob back, clears the database copy only when it i
       const data = await ann.call("GET", "/api/export");
       return {
         days: [(await ann.call("GET", "/api/days/2026-12-07")).body, (await ben.call("GET", "/api/days/2026-12-07")).body],
-        totals: [ann.id, ben.id].map((u) => ({ ...t.db.prepare(PHOTO_TOTALS).get(u) })),
+        totals: [ann.id, ben.id].map((u) => ({ ...t.db.prepare(PHOTO_TOTALS).get({ user_id: u }) })),
         views,
         zip: [zip.status, zipEntries(zip.body).map((e) => [e.name, e.data.toString("hex")])],
         json: [data.status, data.body.meals],
@@ -1979,7 +1979,7 @@ test("the photo limit counts a cleared photo once, at its size, and takes it off
     const [oldest, next] = await movedPhotos(t, ann.id, [jpeg(1), jpeg(2)]);
     const { clearer } = clearingOf(t);
     assert.equal((await clearer.run()).cleared, 2);
-    assert.deepEqual({ ...t.db.prepare(PHOTO_TOTALS).get(ann.id) }, { n: 2, bytes: 2000 });
+    assert.deepEqual({ ...t.db.prepare(PHOTO_TOTALS).get({ user_id: ann.id }) }, { n: 2, bytes: 2000 });
     const oldestName = whereIs(t.db, oldest).name;
     const saved = await ann.save(jpeg(3, 1500));
     assert.equal(saved.body.photos_removed, 1, "3,500 bytes: the oldest goes");

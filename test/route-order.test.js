@@ -9,7 +9,7 @@ import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { fakeApple } from "../server/apple.js";
 import { openDb } from "../server/db.js";
 import { fakeGoogle, fakeGoogleApp } from "../server/google.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 // The order of the app's router stack, pinned, and the answers to OPTIONS.
 //
@@ -242,7 +242,7 @@ const ERRORS = [
 async function makeProber() {
   const apps = [];
   const server = http.createServer((req, res) => apps[Number(req.headers["x-probe-app"])](req, res));
-  await listen(server);
+  await listenOn(server);
   const base = `http://127.0.0.1:${server.address().port}`;
   const known = new Map();
   async function describe(fn, mount) {
@@ -657,7 +657,7 @@ test("readStack reads an app.all() route as one that takes every method, and nam
 // "Allow: POST" instead of the sign-in check's 401. This pins today's answers.
 test("OPTIONS is answered as it is today, signed in and signed out", async () => {
   const app = build({ google: fakeGoogle, apple: fakeApple, googleApp: fakeGoogleApp, publicUrl: "https://app.example" });
-  const server = await listen(app);
+  const server = await listenOn(app);
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
     const signup = await fetch(`${base}/api/register`, {

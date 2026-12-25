@@ -79,6 +79,14 @@ public struct AppleSignUpForm: Equatable, Sendable {
         return nil
     }
 
+    /// What is said under an empty field `missing` names. Only the code is ever missing here.
+    public static func words(missing field: Field) -> String {
+        switch field {
+        case .name: MissingField.name
+        case .code: MissingField.inviteCode
+        }
+    }
+
     /// The body, as `viewSignup` sends it: the name and the code as typed (the server cleans the name, `accountName`, and may store it differently). A name left empty is sent as typed, and the server makes one up.
     public func body(signupToken: String, consentVersion: String, askingForTheCode: Bool) -> AppleSignUpBody {
         AppleSignUpBody(
@@ -185,4 +193,7 @@ public enum AccountDeletion {
 
     /// What the sign-in screen says once the account is gone: `AUTH_WORDS.deleted` in public/app.js.
     public static let goodbye = "Your account was deleted, with everything in it."
+    /// The same when the server had nothing to tell Apple with (`AccountDeleted.appleByHand`):
+    /// `AUTH_WORDS.deletedapple`.
+    public static let goodbyeAppleByHand = goodbye + " To take Snap and Log off your Apple Account too, open the Settings app on your iPhone, tap your name, then Sign in with Apple, then Snap and Log, then Delete."
 }

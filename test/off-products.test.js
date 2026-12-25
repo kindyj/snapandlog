@@ -12,7 +12,7 @@ import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { normalizeBarcode } from "../server/barcode.js";
 import { openDb } from "../server/db.js";
-import { listen } from "./listen.js";
+import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
@@ -116,7 +116,7 @@ test("a database made before is carried over: Open Food Facts' rows move to thei
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM products WHERE source = 'off' AND user_id IS NULL").get().n, 0);
     // Every other row is still in products, exactly as it was, with where it began beside it.
     const after = plain(db.prepare("SELECT * FROM products ORDER BY id").all());
-    assert.deepEqual(after.map(({ origin, ...row }) => row), keptBefore);
+    assert.deepEqual(after.map(({ origin, unshared_at, ...row }) => row), keptBefore);
     assert.deepEqual(after.map((r) => [r.id, r.user_id, r.source, r.origin]), [
       [3, null, "usda", null], // USDA's shared row: public domain, so it stays, and it is nobody's
       [5, 1, "label", null], // Ann's label read: her own package
@@ -248,7 +248,7 @@ before(async () => {
     familyCode: "pancakes", signupsPerDay: 1000, signupsPerVisitor: 1000,
     limits: { outsidePerMinute: 1000, outsidePerDay: 1000, outsideVisitorPerMinute: 1000, outsideAllPerMinute: 1000 },
   });
-  server = await listen(app);
+  server = await listenOn(app);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());
@@ -262,7 +262,7 @@ async function person(name, at = base) {
       headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { cookie } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const set = res.headers.get("set-cookie");
+    const set = res.headers.getSetCookie().find((c) => /^(__Host-)?sid=/.test(c)); // the marker has its own line; only the session cookie's is followed (#241)
     if (set) cookie = set.split(";")[0];
     return { status: res.status, body: await res.json() };
   };
@@ -374,7 +374,7 @@ test("a shared Open Food Facts row the code before this caches in products, runn
     limits: { outsidePerMinute: 1000, outsidePerDay: 1000, outsideVisitorPerMinute: 1000, outsideAllPerMinute: 1000 },
   });
   let own;
-  own = await listen(app);
+  own = await listenOn(app);
   // What the code before this writes when it caches Open Food Facts' answer.
   const oldCache = (gtin, servingG = null) =>
     shared

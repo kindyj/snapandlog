@@ -15,6 +15,7 @@ import { sha } from "../server/auth.js";
 import { openDb } from "../server/db.js";
 import { GoogleError } from "../server/google.js";
 import { googleIdKeyFromEnv, makeGoogleIds } from "../server/google-ids.js";
+import { listenOn } from "./serve.js";
 
 const BOXES = { adult: true, health_consent: true, consent_version: HEALTH_CONSENT.version };
 const KEY = "k".repeat(43);
@@ -91,9 +92,7 @@ async function withApp(file, options, run) {
     db.close();
     throw err;
   }
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
+  const server = await listenOn(app);
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     await run({ db, base, browser: () => browser(base), phone: (body) => phone(base, body) });

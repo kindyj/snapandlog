@@ -412,7 +412,9 @@ test("the copy is taken in steps: the server keeps answering, reads and writes g
   // long as it stalls. So that time is reported, not judged. What is judged is the code's part:
   // the work between two turns of the loop is one step of 1 MiB and one sync (above), and this
   // thread computes for no more than 250 ms, in processor time, which a slow disk or a machine
-  // busy with other work does not add to.
+  // busy with other work does not add to. So a blocking wait in our own code that uses no processor
+  // time (300 ms of Atomics.wait in a step, say) is not caught: by the clock it looks the same as a
+  // disk that stalls.
   assert.ok(mostCpu < 250, `the event loop was held by at most ${mostCpu.toFixed(0)} ms of processor time (bound 250 ms)`);
 });
 

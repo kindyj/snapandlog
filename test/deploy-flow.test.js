@@ -1828,7 +1828,9 @@ async function settle(w) {
  * for the second half), "last" (the reader asks again after the last half), "built" (just after the
  * write stream is built, before its file is open: the window of #197), "checked" (the download has
  * ended, before the copy is checked and kept). argv: [] is the app's backup, ["--byte-copy"] the
- * file's bytes. extra: more options for the fake.
+ * file's bytes. extra: more options for the fake; extra.holdTimers: every timer set from the stop
+ * until the exit is kept in w.held, { ms, cleared }, and never fires. w.exitMs: the time from the
+ * stop to the exit.
  */
 async function stopDuringCopy(when, argv = [], extra = {}) {
   const dir = clone();
@@ -1842,7 +1844,28 @@ async function stopDuringCopy(when, argv = [], extra = {}) {
   for (const n of OLD_COPIES) fs.writeFileSync(path.join(w.copies, n), `old ${n}`);
   if (when === "ready") fs.writeFileSync(path.join(w.copies, STALE), "unfinished"); // only a run that gets past the gate deletes it
   const before = fs.readdirSync(w.copies).sort();
-  const trigger = () => { if (w.stopped) return; w.stopped = true; w.openAtStop = w.open; void stop(); };
+  const { setTimeout: realSetTimeout, clearTimeout: realClearTimeout } = globalThis;
+  const letTimersGo = () => Object.assign(globalThis, { setTimeout: realSetTimeout, clearTimeout: realClearTimeout });
+  w.held = [];
+  function holdTimers() {
+    globalThis.setTimeout = (_fn, ms) => {
+      const timer = { ms, cleared: false };
+      w.held.push(timer);
+      return timer;
+    };
+    globalThis.clearTimeout = (timer) => {
+      if (w.held.includes(timer)) timer.cleared = true;
+      else realClearTimeout(timer);
+    };
+  }
+  const trigger = () => {
+    if (w.stopped) return;
+    w.stopped = true;
+    w.openAtStop = w.open;
+    w.stoppedAt = performance.now();
+    if (extra.holdTimers) holdTimers();
+    void stop();
+  };
   if (when === "ready") opts.onSay = (_w, line) => { if (line.includes("Copies are kept in")) trigger(); };
   if (when === "before") opts.onDownload = trigger;
   if (when === "mid") opts.midDownload = trigger;
@@ -1876,7 +1899,7 @@ async function stopDuringCopy(when, argv = [], extra = {}) {
     const base = w.io().sleep;
     const io = w.io({
       onStop: (h) => ((stop = h), () => {}),
-      exit: (c) => { exitCode = c; w.openAtExit = w.open; },
+      exit: (c) => { w.exitMs = performance.now() - w.stoppedAt; exitCode = c; w.openAtExit = w.open; letTimersGo(); },
       sleep: (ms) => (exitCode === undefined ? base(ms) : new Promise(() => {})),
     });
     // The run ends by itself once the stop's cleanup has; this guard only turns a hang into a failure.
@@ -1886,6 +1909,7 @@ async function stopDuringCopy(when, argv = [], extra = {}) {
     await settle(w);
     return { w, before, text: w.out.join("\n"), exitCode, code };
   } finally {
+    letTimersGo();
     fs.createWriteStream = createWriteStream;
     fs.statSync = statSync;
     fs.renameSync = renameSync;
@@ -1922,14 +1946,29 @@ for (const argv of [[], ["--byte-copy"]]) {
   }
 }
 
-// The stop's abort is what ends a download that does not end by itself: without it the wait for the
-// streams runs out its 3 s bound and the run exits with the copy's file still open.
+// Whoever presses Ctrl-C while a copy is downloading gets the download closed, the unfinished copy
+// deleted and exit 130 at once, not after the stop's 3 s bound on its wait for the streams. The
+// stop's abort is what does that for a download that does not end by itself: without it the wait runs
+// out its bound and the run exits with the copy's file still open. Two checks, since each misses
+// something:
+// - Every global setTimeout set from the stop to the exit is held back and never fires. So a stop that
+//   needs the bound, or waits for any other such timer however short, never exits, and the guard in
+//   stopDuringCopy fails the test. The bound must be the only one set, and be cleared.
+// - Any other wait (another kind of timer, a blocked thread, an abort that comes late) is seen only by
+//   the clock: the time from the stop to the call of exit must be under STOP_BOUND_MS. One that adds
+//   less than that passes. The git and icacls processes the run starts before the stop are not in it.
+// The bound: on 2026-12-24, on Windows with Node 22.23.5 under heavy load (three runs of this file at a
+// time beside four loops of the backup and photo-store tests, the processor at 100% when looked at),
+// 72 stops in 36 runs took 3 ms in the middle and 544 ms at worst. A wait as long as the stop's own
+// bound takes 3 s.
+const STOP_BOUND_MS = 2000;
 for (const argv of [[], ["--byte-copy"]]) {
-  test(`Ctrl-C while a download that never ends is running closes it and exits 130 at once${argv.length ? " (--byte-copy)" : ""} (#197)`, async () => {
-    const started = Date.now();
-    const r = await stopDuringCopy("mid", argv, { neverEnds: true, afterLastChunk: () => {} });
+  test(`Ctrl-C while a download that never ends is running closes it and exits 130 at once${argv.length ? " (--byte-copy)" : ""} (#197)`, async (t) => {
+    const r = await stopDuringCopy("mid", argv, { neverEnds: true, afterLastChunk: () => {}, holdTimers: true });
     assertCopiesUntouched(r);
     assert.ok(r.w.openAtStop > 0);
-    assert.ok(Date.now() - started < 2500, "the stop waited for the download instead of ending it");
+    t.diagnostic(`Ctrl-C to exit: ${r.w.exitMs.toFixed(1)} ms`);
+    assert.deepEqual(r.w.held, [{ ms: 3000, cleared: true }], "the stop set one timer, the 3 s bound on its wait, and cleared it unfired");
+    assert.ok(r.w.exitMs < STOP_BOUND_MS, `the stop took ${r.w.exitMs.toFixed(0)} ms to exit (bound ${STOP_BOUND_MS} ms)`);
   });
 }

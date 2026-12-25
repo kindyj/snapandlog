@@ -14,6 +14,7 @@ import { fakeBarcodeLookup, makeBarcodeLookup } from "./barcode.js";
 import { openDb, setAdmins } from "./db.js";
 import { dbSize, mb } from "./dbsize.js";
 import { fakeGoogle, googleAppFromEnv, makeGoogle } from "./google.js";
+import { googleIdKeyFromEnv } from "./google-ids.js";
 import { makeMailDomainCheck } from "./mail-domain.js";
 import { mailerFromEnv } from "./mail.js";
 import { originFromEnv, originSaid } from "./origin.js";
@@ -113,6 +114,9 @@ const { appleTokens, off: appleTokensOff } = appleTokensFromEnv(env, { apple, fa
 // Sign in with Google in the iPhone app (issue #351) is on when GOOGLE_IOS_CLIENT_ID is the app's
 // iOS OAuth client, apart from the website's Google sign-in above. FAKE_GOOGLE=1 stands in here too.
 const { googleApp, fake: fakeGoogleAppOn, off: googleAppOff } = googleAppFromEnv(env, { realSite });
+// The key Google's ids are kept under (server/google-ids.js). Optional, and never to be changed or
+// removed once set (docs/accounts-and-sign-in.md).
+const googleIdKey = googleIdKeyFromEnv(env);
 
 // Email (issue #5) goes through Resend when the host gives the app a key. FAKE_MAIL=1 writes each
 // email to a file under DATA_DIR instead, so the screens can be tried with no key; the server will
@@ -140,6 +144,7 @@ const app = createApp({
   deletionRecords,
   google,
   googleApp,
+  googleIdKey: googleIdKey.key,
   apple,
   appleTokens,
   publicUrl,
@@ -252,6 +257,7 @@ const server = app.listen(port, () => {
       ? `Sign in with Google is on for the iPhone app${fakeGoogleAppOn ? " (FAKE: no real Google)" : `, for the iOS client ${env.GOOGLE_IOS_CLIENT_ID.trim()}`}.`
       : `${googleAppOff}, so there is no Sign in with Google in the iPhone app.`,
   );
+  (googleIdKey.warn ? console.warn : console.log)(googleIdKey.said);
   console.log(
     mail
       ? `Email is on${fakeMailOn ? " (FAKE: written to files, not sent)" : ", through Resend"}; its links go to ${publicUrl}.`

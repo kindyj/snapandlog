@@ -26,12 +26,21 @@ import { GoogleError } from "./google.js";
 import { clientAddress } from "./throttle.js";
 
 /**
+ * Blanks the address on a linked Google account's row, at its sign-in. The app keeps no Google address
+ * (openDb blanks those kept before); this clears one written by the code before this during a deploy's
+ * overlap, when the two run side by side.
+ */
+function forgetGoogleEmail(db, subject) {
+  db.prepare("UPDATE identities SET email = '' WHERE provider = 'google' AND subject = ? AND email != ''").run(subject);
+}
+
+/**
  * Adds the website's Google routes, before the sign-in check, to `app`. `ctx` is createApp's, described where
  * it is built in server/app.js.
  */
 export function registerGoogleWebsite(app, {
   SIGNUP_COOKIE, SIGNUP_PATH, SIGNUP_SECONDS, checkThrottle, db, deleteAccount, findPending, finishSignup, fromThisSite, google, jsonOnly,
-  limits, publicUrl, seconds, secureCookies, signOutBrowser, smallBody, throttle,
+  keptGoogle, limits, publicUrl, seconds, secureCookies, signOutBrowser, smallBody, throttle,
 }) {
   // ---------- sign-in with Google ----------
   //
@@ -160,6 +169,10 @@ export function registerGoogleWebsite(app, {
         return backToApp(res, "failed");
       }
       throttle.addressForgiven(visitor);
+      // Nothing is awaited from here. Google's id as the database keeps it; null while sign-in with
+      // Google cannot tell anyone's own account from a new one (keptGoogle in server/app.js).
+      who = keptGoogle(who);
+      if (!who) return backToApp(res, "unavailable");
       const owner = db
         .prepare("SELECT user_id FROM identities WHERE provider = 'google' AND subject = ?")
         .get(who.subject);
@@ -188,22 +201,21 @@ export function registerGoogleWebsite(app, {
         if (typeof flow.link !== "string" || !safeEqual(flow.link, sessionMark(req, secureCookies))) return backToApp(res, "expired");
         if (owner) return backToApp(res, owner.user_id === user.id ? "linked" : "taken");
         if (user.google_email != null) return backToApp(res, "already");
-        db.prepare("INSERT INTO identities (provider, subject, user_id, email) VALUES ('google', ?, ?, ?)").run(
-          who.subject, user.id, who.email,
-        );
+        db.prepare("INSERT INTO identities (provider, subject, user_id) VALUES ('google', ?, ?)").run(who.subject, user.id);
         return backToApp(res, "linked");
       }
 
       if (owner) {
-        db.prepare("UPDATE identities SET email = ? WHERE provider = 'google' AND subject = ?").run(who.email, who.subject);
+        forgetGoogleEmail(db, who.subject);
         startSession(db, res, owner.user_id, secureCookies, limits.sessions);
         return backToApp(res, "");
       }
 
+      // No address: only Google's id and the name it gave, the suggestion for the account's name.
       const token = randomToken();
       db.prepare(
-        "INSERT INTO pending_signups (token_hash, provider, subject, email, name, expires_at) VALUES (?, 'google', ?, ?, ?, ?)",
-      ).run(sha(token), who.subject, who.email, who.name.slice(0, 30), seconds() + SIGNUP_SECONDS);
+        "INSERT INTO pending_signups (token_hash, provider, subject, name, expires_at) VALUES (?, 'google', ?, ?, ?)",
+      ).run(sha(token), who.subject, who.name.slice(0, 30), seconds() + SIGNUP_SECONDS);
       setCookie(res, SIGNUP_COOKIE, token, { maxAge: SIGNUP_SECONDS, path: SIGNUP_PATH, secure: secureCookies });
       backToApp(res, "signup");
     });
@@ -215,10 +227,11 @@ export function registerGoogleWebsite(app, {
     return row;
   }
 
-  // Who is part-way through signing up, so the page can show their email and suggest a name.
+  // Who is part-way through signing up, so the page can suggest a name. `email` is always "": Google's
+  // address is not kept.
   app.get("/api/signup", (req, res) => {
-    const { provider, email, name } = pendingSignup(req);
-    res.json({ provider, email, name });
+    const { provider, name } = pendingSignup(req);
+    res.json({ provider, email: "", name });
   });
 
   // The second half of signing up through Google, on the page.
@@ -291,24 +304,24 @@ export function registerGoogleAppSignedOut(app, {
       res.json({ nonce: googleNonces.issue("signin"), expires_in: googleNonces.seconds });
     });
 
-    // { id_token, nonce }. The suggested name and the address come from the token, as on the website.
+    // { id_token, nonce }. The suggested name comes from the token, as on the website. An app that asks
+    // Google for the address gets it in the token too; it is not kept, and `email` is always "".
     app.post("/api/google/signin", googleAppOnly, jsonOnly, smallBody, async (req, res) => {
       const address = checkThrottle(req);
       const who = await googleAppIdentity(req, address, "signin", "");
       // Nothing is awaited from here.
       const owner = db.prepare("SELECT user_id FROM identities WHERE provider = 'google' AND subject = ?").get(who.subject);
       if (owner) {
-        // Kept to show which Google account is linked, as the website keeps it at each sign-in.
-        db.prepare("UPDATE identities SET email = ? WHERE provider = 'google' AND subject = ?").run(who.email, who.subject);
+        forgetGoogleEmail(db, who.subject);
         const token = startSession(db, res, owner.user_id, secureCookies, limits.sessions);
         return res.json({ user: publicUser(userById(db, owner.user_id)), token });
       }
       const signupToken = randomToken();
       const name = who.name.slice(0, 30);
       db.prepare(
-        "INSERT INTO pending_signups (token_hash, provider, subject, email, name, expires_at) VALUES (?, 'google', ?, ?, ?, ?)",
-      ).run(sha(signupToken), who.subject, who.email, name, seconds() + SIGNUP_SECONDS);
-      res.json({ needs_signup: true, signup_token: signupToken, email: who.email, name, expires_in: SIGNUP_SECONDS });
+        "INSERT INTO pending_signups (token_hash, provider, subject, name, expires_at) VALUES (?, 'google', ?, ?, ?)",
+      ).run(sha(signupToken), who.subject, name, seconds() + SIGNUP_SECONDS);
+      res.json({ needs_signup: true, signup_token: signupToken, email: "", name, expires_in: SIGNUP_SECONDS });
     });
 
     // The second half: { signup_token, name, adult, health_consent, consent_version, familyCode?, tag? }.
@@ -415,7 +428,7 @@ export function registerGoogleAppSignedIn(app, {
       }
       if (!owner) {
         if (user.google_email != null) throw new HttpError(409, "A Google account is already linked. Unlink it first to link another.");
-        db.prepare("INSERT INTO identities (provider, subject, user_id, email) VALUES ('google', ?, ?, ?)").run(who.subject, user.id, who.email);
+        db.prepare("INSERT INTO identities (provider, subject, user_id) VALUES ('google', ?, ?)").run(who.subject, user.id);
       }
       res.json({ user: publicUser(userById(db, user.id)) });
     });

@@ -54,7 +54,8 @@ public struct GoogleTokenBody: Encodable, Equatable, Sendable {
 public struct GoogleSignUpPending: Decodable, Equatable, Sendable {
     /// Sent back with the sign-up (POST /api/google/signup).
     public let signupToken: String
-    /// The address Google gave, or "" when it gave none. Shown, never asked for.
+    /// Always "" from the server, which keeps no Google address; still sent for the apps that read it as
+    /// text. `GoogleSignUpForm.intro` leaves an empty one out.
     public let email: String
     /// The first name Google gave, or "": the sign-up's suggested name.
     public let name: String

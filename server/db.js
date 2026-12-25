@@ -327,8 +327,10 @@ export function openDb(path, journalMode = "WAL") {
 
     -- Added 2026-11-30: an account at a sign-in provider ('google', or since 2026-12-08 'apple',
     -- issue #51) that opens one of ours, at most one per provider per account.
-    -- subject is the provider's own id for the account, which never changes; the email can,
-    -- so it is kept only to show the person which account is linked, never to find them by.
+    -- subject is the provider's own id for the account, which never changes (Google's is kept as a
+    -- keyed hash once GOOGLE_ID_KEY is set: server/google-ids.js). The email is Apple's, kept only to
+    -- show the person which account is linked, never to find them by; Google's is '', as the app
+    -- keeps no Google address (forgetGoogleEmails).
     -- A person made by a provider sign-in has no password: users.pass_hash is ''.
     CREATE TABLE IF NOT EXISTS identities (
       provider   TEXT NOT NULL,
@@ -553,14 +555,17 @@ export function openDb(path, journalMode = "WAL") {
     makeSignupDays(db);
     tagPhotos(db);
     keepOffApart(db);
+    forgetGoogleEmails(db);
     writtenOver = keepBirthYears(db);
   } catch (err) {
     db.close();
     throw err;
   }
   // Once, after the rebuild: write the file over, so space freed before secure_delete was on
-  // (an old photo replaced or deleted) is not left readable. Never stops the server.
-  if (rebuilt && !writtenOver) vacuum(db);
+  // (an old photo replaced or deleted) is not left readable. Never stops the server. The same after
+  // Google's addresses were blanked, by this start or by one stopped before it wrote the file over.
+  if (writtenOver) db.exec("PRAGMA user_version = 0");
+  else if (rebuilt || rewriteOwed(db)) rewriteFile(db);
   return db;
 }
 
@@ -695,6 +700,27 @@ function keepOffApart(db, log = console.log) {
 }
 
 /**
+ * The app keeps no Google address: every linked Google account's identities.email,
+ * and every half-finished Google sign-up's pending_signups.email, is blanked to ''. In one transaction;
+ * a later start finds nothing to blank, unless the code before this wrote one during a deploy's
+ * overlap. Apple's rows are left as they are. When a row was changed, the same start then writes the file
+ * over once (VACUUM): in keepBirthYears, which is why this runs before it, or else at the end of openDb.
+ */
+function forgetGoogleEmails(db, log = console.log) {
+  db.exec("BEGIN");
+  try {
+    const linked = db.prepare("UPDATE identities SET email = '' WHERE provider = 'google' AND email != ''").run().changes;
+    const pending = db.prepare("UPDATE pending_signups SET email = '' WHERE provider = 'google' AND email != ''").run().changes;
+    if (linked || pending) oweRewrite(db);
+    db.exec("COMMIT");
+    if (linked || pending) log(`Google addresses no longer kept: blanked on ${linked} linked accounts and ${pending} half-finished sign-ups.`);
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/**
  * Added 2026-12-22: the app keeps the year a person was born and never the date. A database that still
  * has users.birth_date (one made before, a backup of one put back, or one the code before this ran on
  * after a rollback, which adds the column again) is changed over in three steps, and the column goes
@@ -786,6 +812,18 @@ export function vacuum(db, log = console.log) {
     log(`VACUUM failed, so the file's unused space may still hold deleted data: ${err.message}`);
     return false;
   }
+}
+
+// The file is owed a VACUUM while its user_version is 1. It is set in the transaction that takes the old
+// values out of the rows, and cleared once the file has been written over, so a start stopped between the
+// two, or a VACUUM that failed, leaves it set and the next start writes the file over. Nothing else in
+// the app uses user_version.
+export const oweRewrite = (db) => db.exec("PRAGMA user_version = 1");
+const rewriteOwed = (db) => db.prepare("PRAGMA user_version").get().user_version === 1;
+
+/** Writes the file over, and clears what was owed (oweRewrite) once that is done. */
+export function rewriteFile(db, log = console.log) {
+  if (vacuum(db, log)) db.exec("PRAGMA user_version = 0");
 }
 
 /**

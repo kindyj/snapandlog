@@ -578,7 +578,7 @@ test("a linked Google account lets the AI in, and unlinking it shuts it again", 
   const ann = await env.register("Ann");
   await refusedEverywhere(env, ann, BOTH_WAYS);
   assert.match(await ann.google("ann", { link: true }), /^\/\?/);
-  assert.equal((await ann("GET", "/api/me")).body.user.google.email, "ann@example.com");
+  assert.deepEqual((await ann("GET", "/api/me")).body.user.google, { email: "" }, "linked, and no address kept");
   await allowedEverywhere(env, ann);
   assert.equal((await ann("DELETE", "/api/me/google")).status, 200);
   await refusedEverywhere(env, ann, BOTH_WAYS);
@@ -593,8 +593,8 @@ test("removing a confirmed address shuts the AI again", async (t) => {
   await refusedEverywhere(env, ann, BOTH_WAYS);
 });
 
-test("a linked Google account that gave no email address still counts as linked", async (t) => {
-  // Google may send no address; the link is then kept with an empty one (google.js), and is still a link.
+test("a linked Google account whose sign-in gives no email address counts as linked", async (t) => {
+  // The website does not ask Google for the address; the link is kept with an empty one, and is still a link.
   const noEmail = { ...fakeGoogle, identify: async (asked) => ({ ...(await fakeGoogle.identify(asked)), email: "" }) };
   const env = await start(t, { google: noEmail });
   const ann = await env.register("Ann");

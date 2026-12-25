@@ -205,6 +205,40 @@ final class UseUpTests: ScreenshotTestCase {
         tap(app.buttons["Ask the AI again"], app)
         XCTAssertTrue(waitFor { !reused.exists && app.textFields["use-up-grams-0"].exists }, "asked again, the food is still from the saved lookup")
 
+        // Too few calories to use, and Add pressed with the cursor still in a weight: the weight is cut as
+        // the cursor leaves it, and why nothing is added stays said.
+        let calories = app.textFields["use-up-calories"]
+        tap(calories, app)
+        typeAndWait("1", into: calories)
+        putTheKeyboardAway(app)
+        let weight = app.textFields["use-up-grams-1"]
+        tap(weight, app)
+        typeAndWait("50", into: weight)
+        let add = app.buttons["Add it to today"]
+        reach(add, app)
+        XCTAssertTrue(waitForFocus(weight), "the cursor left the weight before Add")
+        add.tap()
+        XCTAssertTrue(waitForFocus(calories), "the cursor did not go to the calories to use")
+        pause(1)
+        XCTAssertTrue(
+            app.staticTexts["That is too few calories to use: it comes to less than 1 g."].exists,
+            "why nothing is added was taken away"
+        )
+        typeAndWait("500", into: calories)
+        putTheKeyboardAway(app)
+
+        // Both weights 0: Add says why under the foods, and sends nothing.
+        for id in ["use-up-grams-0", "use-up-grams-1"] {
+            let grams = app.textFields[id]
+            tap(grams, app)
+            typeAndWait("0", into: grams)
+            putTheKeyboardAway(app)
+        }
+        tap(app.buttons["Add it to today"], app)
+        XCTAssertTrue(app.staticTexts["The grams must be more than 0."].waitForExistence(timeout: 5), "why nothing is added was not said")
+        XCTAssertTrue(server.requests("POST", "/api/meals").isEmpty, "a meal of nothing was sent")
+        putTheKeyboardAway(app)
+
         // Removed: gone from the list, the food kept. The list is short enough to need no search.
         tap(app.buttons["lookup-remove-6"], app)
         XCTAssertTrue(waitFor { !app.buttons["lookup-use-6"].exists && !search.exists }, "the lookup was not removed")

@@ -118,11 +118,10 @@ jobs:
           orientations=$(read_key UISupportedInterfaceOrientations~iphone | tr -d '[:space:]')
           [ -n "$orientations" ] || orientations=$(read_key UISupportedInterfaceOrientations | tr -d '[:space:]')
           [ "$orientations" = "Array{UIInterfaceOrientationPortrait}" ] || { echo "::error::The orientations are '$orientations', not portrait only."; ok=false; }
-          # The launch screen's dark colour, as ios.yml checks the Debug build. A missing UILaunchScreen
-          # entry, with which iOS would run the app letterboxed, fails this too.
-          launch_colour=$(read_key UILaunchScreen:UIColorName)
-          echo "launch screen colour=$launch_colour"
-          [ "$launch_colour" = LaunchBackground ] || { echo "::error::The launch screen colour is '$launch_colour', not LaunchBackground."; ok=false; }
+          # The launch screen's dark colour, named and held in Assets.car, with the script ios.yml
+          # runs on the Debug build. A missing UILaunchScreen entry, with which iOS would run the app
+          # letterboxed, fails this too.
+          bash ios/check-launch-screen.sh "${app[0]}" || ok=false
           # The privacy manifest, at the root of the bundle (docs/ios.md, "The privacy manifest").
           plutil -lint "${app[0]}/PrivacyInfo.xcprivacy" || { echo "::error::PrivacyInfo.xcprivacy is missing from the archived app or is not a property list."; ok=false; }
           $ok

@@ -116,6 +116,11 @@ function chunkedBody(bytes, opts, w, t, type) {
   return new Response(body, { status: 200, headers: { "content-type": type, date: new Date(t).toUTCString() } });
 }
 
+// What reading a body throws: past the request's time limit, and (as Node 22.23.5 gives it) when
+// the connection drops.
+const timedOut = () => new DOMException("The operation was aborted due to timeout", "TimeoutError");
+const droppedConnection = () => new TypeError("terminated", { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) });
+
 const iso = (ms) => new Date(ms).toISOString().replace("Z", "0000Z"); // Kudu writes seven fraction digits
 
 /**
@@ -299,6 +304,9 @@ function world(dir, opts = {}) {
   const respond = (body, status = 200, type = "application/json") =>
     new Response(typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body), { status, headers: { "content-type": type, date: new Date(t).toUTCString() } });
 
+  /** A 200 whose body fails with this error when it is read. */
+  const broken = (error) => new Response(new ReadableStream({ pull: (c) => c.error(error) }), { status: 200, headers: { "content-type": "application/json", date: new Date(t).toUTCString() } });
+
   w.fetch = async (url, init = {}) => {
     const method = init.method ?? "GET";
     w.requests.push(`${method} ${url}`);
@@ -352,6 +360,8 @@ function world(dir, opts = {}) {
     }
     if (u.origin === ARM) {
       if (!auth.includes("management.azure.com")) return respond("wrong token", 401);
+      // cutArm: Resource Manager's answer about the app is a 200 whose connection drops.
+      if (opts.cutArm && p.endsWith("/sites/snapandlog")) return broken(droppedConnection());
       if (p.endsWith("/sites/snapandlog")) {
         if (w.armFails) return respond("Bad Gateway", 502, "text/plain");
         return respond({ properties: { state: w.state, lastModifiedTimeUtc: w.lastModified, siteConfig: { appSettings: null } } });
@@ -441,6 +451,9 @@ function world(dir, opts = {}) {
     }
     if (p === "/api/vfs/data/") {
       opts.onListData?.(w);
+      // dataListStatus(w): Kudu answers this read of data/ with this status, when it gives one.
+      const listStatus = opts.dataListStatus?.(w);
+      if (listStatus) return respond("no", listStatus, "text/plain");
       const folder = w.takesRequests ? [{ name: "backup-requests", size: 0, mtime: iso(t - 60 * MINUTE), mime: "inode/directory" }] : [];
       return respond([{ name: "calories.db", size: w.db.length, mtime: w.dbMtime, mime: "application/octet-stream" }, ...folder]);
     }
@@ -448,10 +461,11 @@ function world(dir, opts = {}) {
       if (!w.takesRequests) return respond("not found", 404);
       const name = p.slice("/api/vfs/data/backup-requests/".length);
       // stalledListing: the folder's listing answers 200, and its body does not come within the limit.
-      if (name === "" && method === "GET" && opts.stalledListing) {
-        const stalled = new ReadableStream({ pull: (c) => c.error(new DOMException("The operation was aborted due to timeout", "TimeoutError")) });
-        return new Response(stalled, { status: 200, headers: { "content-type": "application/json", date: new Date(t).toUTCString() } });
-      }
+      if (name === "" && method === "GET" && opts.stalledListing) return broken(timedOut());
+      // cutListing: the folder's listing answers 200, and the connection drops before the body ends.
+      if (name === "" && method === "GET" && opts.cutListing) return broken(droppedConnection());
+      // htmlListing: the folder's listing answers 200 with a body that is not JSON.
+      if (name === "" && method === "GET" && opts.htmlListing) return respond("<html>", 200, "text/html");
       if (name === "" && method === "GET") return respond([...w.asks].map(([n, a]) => ({ name: n, size: a.text.length, mtime: iso(a.at), mime: "application/octet-stream" })));
       if (method === "PUT") {
         // onPut(w): the PUT is in flight (Ctrl-C can come now). putLandsAfter: Kudu writes the file
@@ -488,6 +502,8 @@ function world(dir, opts = {}) {
       const refused = name.endsWith(".json") && opts.answerStatus?.((w.answerReads = (w.answerReads ?? 0) + 1));
       if (refused) return respond("no", refused, "text/plain");
       const ask = w.asks.get(name);
+      // answerBody(): the read of the app's answer file answers 200, and its body fails with this.
+      if (ask && name.endsWith(".json") && opts.answerBody) return broken(opts.answerBody());
       return ask ? respond(ask.text, 200, "application/json") : respond("not found", 404);
     }
     if (p === "/api/vfs/data/calories.db") {
@@ -1318,6 +1334,50 @@ test("a listing whose body does not come in time is Kudu not answering when the 
   assert.deepEqual(sends(w), []);
   assert.match(text, /- Kudu is not answering: kudu\.test\/api\/vfs\/data\/backup-requests\/ gave no answer in \d+ s \(The operation was aborted due to timeout\)\./);
   assert.doesNotMatch(text, /--byte-copy|did not take the backup request/, text);
+});
+
+test("an answer file whose body does not come, or is cut off, ends the run at once as Kudu not answering", async () => {
+  for (const [answerBody, error] of [[timedOut, "The operation was aborted due to timeout"], [droppedConnection, "terminated: UND_ERR_SOCKET"]]) {
+    const { code, w, text } = await run({ answerBody });
+    assert.equal(code, 1, text);
+    assert.equal(w.posts.length, 0);
+    assert.deepEqual(sends(w), []);
+    assert.ok(text.includes("Refused. Nothing was sent:\n  - Kudu is not answering: kudu.test/api/vfs/data/backup-requests/"), text);
+    assert.ok(text.includes(`.json gave no answer in 0 s (${error}). The site answers 200.`), text);
+    assert.doesNotMatch(text, /\n\s+at |--byte-copy/, text);
+    assert.ok(w.said.at(-1).at - T0 < MINUTE, "it waited for another look");
+  }
+});
+
+test("a listing cut off by a dropped connection is Kudu not answering when the wait ends; one that is not JSON keeps the copy advice", async () => {
+  const cut = await run({ cutListing: true });
+  assert.equal(cut.code, 1, cut.text);
+  assert.deepEqual(sends(cut.w), []);
+  assert.match(cut.text, /- Kudu is not answering: kudu\.test\/api\/vfs\/data\/backup-requests\/ gave no answer in 0 s \(terminated: UND_ERR_SOCKET\)\./);
+  assert.doesNotMatch(cut.text, /\n\s+at |--byte-copy|did not take the backup request/, cut.text);
+  const html = await run({ htmlListing: true });
+  assert.equal(html.code, 1, html.text);
+  assert.deepEqual(sends(html.w), []);
+  assert.match(html.text, /The running app did not take the backup request in 2 minutes.*--byte-copy/);
+  assert.doesNotMatch(html.text, /\n\s+at |Kudu is not answering/, html.text);
+});
+
+test("a dropped connection under Resource Manager's answer is not reported as Kudu not answering", async () => {
+  const { code, w, text } = await run({ cutArm: true });
+  assert.equal(code, 1, text);
+  assert.equal(w.posts.length, 0);
+  assert.match(text, /Refused\. Nothing was sent:\n {2}- TypeError: terminated/);
+  assert.doesNotMatch(text, /Kudu is not answering/, text);
+});
+
+test("--byte-copy: a listing of data/ answered 404 is a refusal in one line, in the checks and in step 2", async () => {
+  for (const dataListStatus of [() => 404, (w) => (w.out.some((l) => l.includes("2. A copy")) ? 404 : null)]) {
+    const { code, w, text } = await run({ dataListStatus }, ["--byte-copy"]);
+    assert.equal(code, 1, text);
+    assert.equal(w.posts.length, 0);
+    assert.match(text, /Refused\. Nothing was sent:\n {2}- kudu\.test\/api\/vfs\/data\/ answered 404(\n|$)/);
+    assert.doesNotMatch(text, /\n\s+at /, text);
+  }
 });
 
 test("a request the app never takes is withdrawn after 2 minutes, and nothing is sent (#129)", async () => {

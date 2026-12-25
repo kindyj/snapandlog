@@ -97,6 +97,8 @@ struct UseUpView: View {
         }
         .onChange(of: focus) { before, now in moved(from: before, to: now) }
         .onChange(of: typedFields) { held = nil }
+        // Several foods' grams, typed, kept or slid.
+        .onChange(of: draft.several?.pins) { held = nil }
         .dropsRefusal(for: held) { _ in error = nil }
         // Again when the screen comes back from the camera before the list had loaded.
         .task { await loadLookups() }
@@ -268,6 +270,7 @@ struct UseUpView: View {
         ForEach(Array(shown.rows.enumerated()), id: \.offset) { i, row in
             foodRow(i, several, row)
         }
+        HeldLine(held, at: .grams)
         totalRow(shown)
         if let unused = shown.unused {
             small(UseUp.unusedLine(wholeNumber(unused)))
@@ -603,7 +606,8 @@ struct UseUpView: View {
             hold(field)
         case .refused(let words, let field):
             held = Held(field, words)
-            focus = .form(field)
+            // Several foods have a grams field each, and no one food's: the first takes the cursor.
+            focus = field == .grams && draft.several != nil ? .grams(0) : .form(field)
         case .send(let body):
             run("Saving…") {
                 let saved = try await withTimeInTheBackground("Save a meal") { try await model.api.saveMeal(id: nil, body) }

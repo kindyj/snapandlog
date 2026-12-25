@@ -230,6 +230,26 @@ private func jar(
     #expect(UseUpDraft(calories: 500, slot: nil).add(day: "2026-12-08", slot: "dinner") == .nothing)
 }
 
+@Test func severalFoodsAtNothingSayWhy() throws {
+    // Every weight typed as 0, with calories to use.
+    var d = try draft(500, ServerAnswers.lookupTwo)
+    d.typeGrams(0, "0")
+    d.typeGrams(1, "0")
+    #expect(d.add(day: "2026-12-08", slot: "dinner") == .refused("The grams must be more than 0.", .grams))
+    // With none to use, it is the calories to use.
+    d.typeCalories("0")
+    #expect(d.add(day: "2026-12-08", slot: "dinner") == .refused(UseUpDraft.tooFewCalories, .caloriesToUse))
+    // Foods with no calories, each kept at the 0 g it shows.
+    let none = ServerAnswers.lookupTwo
+        .replacingOccurrences(of: #""kcal_per_100g":200"#, with: #""kcal_per_100g":0"#)
+        .replacingOccurrences(of: #""kcal_per_100g":540"#, with: #""kcal_per_100g":0"#)
+    var water = try draft(500, none)
+    #expect(water.add(day: "2026-12-08", slot: "dinner") == .nothing)
+    water.keep(0)
+    water.keep(1)
+    #expect(water.add(day: "2026-12-08", slot: "dinner") == .refused("These foods have no calories to count.", .grams))
+}
+
 @Test func theLookupNeedsItsTwoFields() {
     var d = UseUpDraft(calories: 1196, slot: nil)
     #expect(d.kcal == "1196")

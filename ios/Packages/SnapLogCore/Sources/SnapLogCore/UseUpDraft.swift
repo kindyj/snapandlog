@@ -223,7 +223,7 @@ public struct UseUpDraft: Equatable, Sendable {
     public enum Add: Equatable, Sendable {
         case send(MealBody)
         case missing(Field)
-        /// Not added, for what is typed at this field: the sentence says what is wrong with it.
+        /// Not added, and said at this field: the sentence says why.
         case refused(String, Field)
         /// The foods have no calories to count, which the screen already says.
         case nothing
@@ -241,7 +241,7 @@ public struct UseUpDraft: Equatable, Sendable {
             items = one.items(kcalToUse: kcal)
         case .several(let several)?:
             let shown = several.shown(kcalToUse: kcal)
-            guard shown.canAdd else { return shown.noCalories ? .nothing : tooFew }
+            guard shown.canAdd else { return shown.noCalories ? .nothing : shortOf(several) }
             title = JS.trim(several.title)
             items = several.items(kcalToUse: kcal)
         }
@@ -260,6 +260,15 @@ public struct UseUpDraft: Equatable, Sendable {
         if JS.trim(one.grams).isEmpty { return .missing(.grams) }
         if !(Numbers.num(Numbers.withPoint(one.grams)) > 0) { return .refused(Self.noGrams, .grams) }
         return tooFew
+    }
+
+    /// Why several foods are not added. With calories to use, and each food that has calories held at 0 g,
+    /// it is the foods: none has calories to count, or their grams are 0. Else it is the calories to use.
+    private func shortOf(_ several: UseUp.Several) -> Add {
+        let atNothing = several.foods.indices.allSatisfy { several.pins[$0] == 0 || !(several.foods[$0].kcal > 0) }
+        guard Numbers.num(Numbers.withPoint(kcal)) > 0, atNothing else { return tooFew }
+        let counted = several.foods.contains { $0.kcal > 0 }
+        return .refused(counted ? Self.noGrams : UseUp.noCaloriesLine, .grams)
     }
 
     /// Nothing typed to use, or too little of it for 1 g of food.

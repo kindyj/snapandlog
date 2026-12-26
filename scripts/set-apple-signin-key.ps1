@@ -104,7 +104,8 @@ $env:AZ_INSTALLER = 'MSI'
 
 # Runs az and returns its output with the key blanked out, so that nothing az
 # says, an error included, can put the key on screen.
-function Invoke-Az([string[]]$azArgs, [string]$secret) {
+# With $onFailure, a failure is that message alone, with none of az's output.
+function Invoke-Az([string[]]$azArgs, [string]$secret, [string]$onFailure) {
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'   # az writes warnings to stderr
     try {
@@ -112,6 +113,10 @@ function Invoke-Az([string[]]$azArgs, [string]$secret) {
         $code = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $old
+    }
+    if ($code -ne 0 -and $onFailure) {
+        $out = $null
+        throw $onFailure
     }
     if ($secret) { $out = $out.Replace($secret, '[the key]') }
     if ($code -ne 0) { throw "az $($azArgs[0..2] -join ' ') failed:`n$out" }
@@ -139,11 +144,12 @@ $key = ([System.IO.File]::ReadAllText($keyPath) -replace '-----(BEGIN|END) PRIVA
 # Azure documents a restart when a setting is added, removed or edited, and says
 # nothing of a save that changes nothing, so step 4 could wait for a restart
 # that never comes. Such a save is not made.
-# All three must match. The key is compared as step 3 compares it; the two ids
-# are no secret. No value is printed.
+# All three must match. The key is compared as step 3 compares it. A failed read
+# ends with a message that carries none of az's output.
 function Get-Setting([string]$name, [string]$secret) {
     return (Invoke-Az @('webapp', 'config', 'appsettings', 'list', '-g', $group, '-n', $app,
-                        '--query', "[?name=='$name'].value | [0]", '-o', 'tsv') $secret).Trim()
+                        '--query', "[?name=='$name'].value | [0]", '-o', 'tsv') $secret `
+                      "Could not read the setting $name from Azure. Nothing was changed.").Trim()
 }
 $alreadySaved = [string]::Equals((Get-Setting 'APPLE_SIGNIN_KEY' $key), '[the key]', [StringComparison]::Ordinal) -and
     [string]::Equals((Get-Setting 'APPLE_SIGNIN_KEY_ID' $null), $KeyId, [StringComparison]::Ordinal) -and

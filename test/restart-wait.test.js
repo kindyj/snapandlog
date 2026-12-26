@@ -31,7 +31,7 @@ const shell = shells[0];
 const skip = !shell && !process.env.CI && "PowerShell is not installed";
 
 const HARNESS = `
-param($script, $helper, $site, $keyFile, $ask, $wait)
+param($script, $helper, $site, $keyFile, $ask, $wait, $az)
 $ErrorActionPreference = 'Stop'
 if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }
 $group = 'group'; $app = 'app'; $key = '${KEY}'; $KeyId = '${KEY_ID}'; $TeamId = '${TEAM_ID}'
@@ -55,6 +55,12 @@ function Invoke-Az([string[]]$azArgs, [string]$secret) {
     }
 }
 . $helper
+# The script's own Invoke-Az, running a stand-in for az.
+if ($az) {
+    $own = [regex]::Match([System.IO.File]::ReadAllText($script), '(?ms)^function Invoke-Az\\(.*?^\\}').Value
+    . ([scriptblock]::Create($own))
+    $azPython = $az
+}
 if ($ask) { $AskSeconds = [double]$ask }
 if ($wait) { $WaitSeconds = [double]$wait }
 $text = [System.IO.File]::ReadAllText($script).Replace('https://snapandlog.scm.azurewebsites.net/', "\${site}kudu/")
@@ -62,6 +68,7 @@ $text = $text.Substring($text.IndexOf('# --- Is it saved already?'))
 # Never the real Kudu.
 if ($text.Contains('scm.azurewebsites')) { throw 'The real Kudu is still named.' }
 try { . ([scriptblock]::Create($text)) } catch { Write-Host "THREW: $($_.Exception.Message)" }
+if ($az) { Write-Host "ERRORS KEPT: $($Error | Out-String)" }
 `;
 
 /**
@@ -76,7 +83,7 @@ try { . ([scriptblock]::Create($text)) } catch { Write-Host "THREW: $($_.Excepti
  */
 async function run(name, {
   takes = 40, oldMail = false, newMail = true, failed = 0, stale = [], broken = [], newId = NEW,
-  held = {}, deploying = false, stall = () => false, ask = "", wait = "", keyFile = false, using = shell,
+  held = {}, deploying = false, stall = () => false, ask = "", wait = "", keyFile = false, using = shell, az = "",
 } = {}) {
   let now = 0;
   let saved = null;
@@ -126,12 +133,14 @@ async function run(name, {
   try {
     const harness = path.join(dir, "harness.ps1");
     fs.writeFileSync(harness, HARNESS);
+    const standIn = path.join(dir, "az-stand-in.ps1");
+    if (az) fs.writeFileSync(standIn, az);
     const file = path.join(dir, "made-up-key.txt");
     if (keyFile) fs.writeFileSync(file, KEY);
     const { stdout, stderr } = await promisify(execFile)(using, [
       "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", harness,
       path.join(root, "scripts", name), path.join(root, "scripts", "wait-for-restart.ps1"),
-      `http://127.0.0.1:${server.address().port}/`, keyFile ? file : "", String(ask), String(wait),
+      `http://127.0.0.1:${server.address().port}/`, keyFile ? file : "", String(ask), String(wait), az ? standIn : "",
     ], { timeout: 60_000 });
     const said = (stdout + stderr).replace(/\s+/g, " ");
     assert.ok(!said.includes(KEY), "the key is not printed");
@@ -352,6 +361,33 @@ for (const using of shells.length ? shells : [undefined]) {
       server.close();
     }
   });
+}
+
+// az can print what was asked for and still fail, and what Azure holds before the save is not the
+// new key, so blanking the new key would not hide it. Each read is made to fail in turn, the reads
+// before it answering with what the script would save.
+const STORED = "zzq-old-stored-zzq-placeholder";
+const PARTS = Array.from({ length: STORED.length - 7 }, (_, i) => STORED.slice(i, i + 8));
+const FAILING_READS = [
+  ["set-resend-key.ps1", "RESEND_API_KEY"],
+  ["set-fdc-key.ps1", "FDC_API_KEY"],
+  ["set-anthropic-key.ps1", "ANTHROPIC_API_KEY"],
+  ...["APPLE_SIGNIN_KEY", "APPLE_SIGNIN_KEY_ID", "APPLE_TEAM_ID"].map((setting) => [APPLE, setting]),
+];
+for (const using of shells.length ? shells : [undefined]) {
+  for (const [name, setting] of FAILING_READS) {
+    test(`${using}: ${name}: a failed read of ${setting} before the save prints nothing az said`, { skip }, async () => {
+      const az = [
+        `if (($args -join ' ') -match "name=='${setting}'") { '${STORED}'; exit 1 }`,
+        `if (($args -join ' ') -match "name=='APPLE_SIGNIN_KEY_ID'") { '${KEY_ID}'; exit 0 }`,
+        `'${KEY}'; exit 0`,
+      ].join("\n");
+      const { said, saved } = await run(name, { using, az });
+      assert.deepEqual(PARTS.filter((part) => said.includes(part)), [], said);
+      assert.ok(said.includes(`THREW: Could not read the setting ${setting} from Azure. Nothing was changed.`), said);
+      assert.equal(saved, false, said);
+    });
+  }
 }
 
 // Read from the text: the runs above shorten these.

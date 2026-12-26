@@ -371,7 +371,7 @@ for (const using of shells.length ? shells : [undefined]) {
     }));
     try {
       const helper = path.join(root, "scripts", "wait-for-restart.ps1");
-      const ask = `. '${helper.replaceAll("'", "''")}'; $null = Get-Answer 'http://127.0.0.1:${server.address().port}/' -0.001; 'ENDED'`;
+      const ask = `$ErrorActionPreference = 'Stop'; . '${helper.replaceAll("'", "''")}'; $null = Get-Answer 'http://127.0.0.1:${server.address().port}/' -0.001; 'ENDED'`;
       const { stdout } = await promisify(execFile)(using, [
         "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ask,
       ], { timeout: 30_000 });

@@ -87,9 +87,22 @@ export class Refused extends Error {}
 class KuduNotAnswering extends Error {
   constructor(message, { url, status = null, ms, cause, local = false }) {
     super(message, cause ? { cause } : undefined);
-    // local: the fetch never reached Kudu because of this machine (isLocalFetchFault), so the run
-    // says that, not that Kudu is not answering.
+    // local: the fetch, or the answer's body, failed because of this machine (isLocalFetchFault),
+    // so the run says that, not that Kudu is not answering.
     Object.assign(this, { url, status, ms, local });
+  }
+}
+
+/**
+ * An answer whose body cannot be used and is not Kudu failing to answer: a body from Resource
+ * Manager or the backups' storage that did not come, or one from Kudu or Resource Manager that was
+ * to be JSON and is not. Its message is the error's own, so every line that prints one reads as it
+ * did; before anything is sent, the run says what happened instead of a stack trace.
+ */
+class UnreadableBody extends Error {
+  constructor(cause, { url, notJson }) {
+    super(cause.message, { cause });
+    Object.assign(this, { url, notJson });
   }
 }
 
@@ -388,11 +401,7 @@ export async function deploy(argv, io) {
       try {
         res = await io.fetch(url, { method, body, signal: AbortSignal.timeout(timeoutMs), headers: { authorization: auth, "cache-control": "no-cache", ...version, ...headers } });
       } catch (e) {
-        if (audience === KUDU_AUDIENCE) {
-          const local = isLocalFetchFault(e);
-          kuduFailed(local ? fetchErrorText(e) : `no answer: ${fetchErrorText(e)}`, local);
-          throw new KuduNotAnswering(fetchErrorText(e), { url, ms: io.now() - asked.at, cause: e, local });
-        }
+        if (audience === KUDU_AUDIENCE) throw noAnswerFromKudu(e, url, asked.at);
         throw e;
       } finally {
         asking.delete(asked);
@@ -405,7 +414,9 @@ export async function deploy(argv, io) {
         }
       }
       if (res.status !== 401 || attempt > 0) return res;
-      await res.body?.cancel();
+      // The zip's POST is not repeated over a 401 whose body failed: send() takes that failure and
+      // the deployments list decides.
+      await (method === "POST" ? res.body?.cancel() : discard(res));
     }
   }
   function kuduFailed(how, local = false) {
@@ -413,26 +424,38 @@ export async function deploy(argv, io) {
     kudu.trouble = how;
     kudu.local = local;
   }
+  /** A request to Kudu, or a body from it, that failed: no answer, or this machine's own fault. */
+  function noAnswerFromKudu(e, url, askedAt) {
+    const local = isLocalFetchFault(e);
+    kuduFailed(local ? fetchErrorText(e) : `no answer: ${fetchErrorText(e)}`, local);
+    return new KuduNotAnswering(fetchErrorText(e), { url, ms: io.now() - askedAt, cause: e, local });
+  }
   /**
-   * read() takes the body of an answer to url. From Kudu, a body that does not come within the
-   * request's time limit (which covers the body too), or whose connection drops, is no answer.
+   * read() takes the body of an answer to url. A body that does not come within the request's time
+   * limit (which covers the body too), or whose connection drops, is from Kudu no answer, and from
+   * anywhere else an UnreadableBody, as is one that read() finds is not JSON.
    */
   async function readBody(url, askedAt, read) {
     try {
       return await read();
     } catch (e) {
       // "terminated" is what fetch says when the connection drops under a body.
-      const noAnswer = e.name === "TimeoutError" || e.message === "terminated";
-      if (!noAnswer || audienceFor(url) !== KUDU_AUDIENCE) throw e;
-      kuduFailed(`no answer: ${fetchErrorText(e)}`);
-      throw new KuduNotAnswering(fetchErrorText(e), { url, ms: io.now() - askedAt, cause: e });
+      const cutOff = e.name === "TimeoutError" || e.message === "terminated";
+      if (cutOff && audienceFor(url) === KUDU_AUDIENCE) throw noAnswerFromKudu(e, url, askedAt);
+      if (cutOff || e instanceof SyntaxError) throw new UnreadableBody(e, { url, notJson: !cutOff });
+      throw e;
     }
   }
+  /**
+   * Drops the body of an answer whose status is all the run needs. cancel() fails when the
+   * connection has already gone, and the status says the same either way.
+   */
+  const discard = (res) => res.body?.cancel().catch(() => {});
   async function json(url) {
     const askedAt = io.now();
     const res = await call(url);
     if (!res.ok) {
-      await res.body?.cancel();
+      await discard(res);
       const text = `${where(url)} answered ${res.status}`;
       if (res.status >= 500 && audienceFor(url) === KUDU_AUDIENCE) throw new KuduNotAnswering(text, { url, status: res.status, ms: io.now() - askedAt });
       throw new Refused(text);
@@ -469,9 +492,10 @@ export async function deploy(argv, io) {
   const vfs = (p) => `${scm}/api/vfs/${p.split("/").map(encodeURIComponent).join("/")}`;
   /** This machine's clock less Azure's, from the Date header of a Kudu answer (to the second). */
   async function clockSkew() {
+    const url = `${scm}/api/deployments`;
     const before = io.now();
-    const res = await call(`${scm}/api/deployments`);
-    await res.body?.cancel();
+    const res = await call(url);
+    await readBody(url, before, () => res.body?.cancel());
     return (before + io.now()) / 2 - Date.parse(res.headers.get("date") ?? "");
   }
   /** Every file under site/wwwroot but the packages, as paths relative to it. */
@@ -682,7 +706,7 @@ export async function deploy(argv, io) {
     const put = await call(vfs(`${folder}${id}.request`), {
       method: "PUT", body: JSON.stringify({ commit: head.slice(0, 7), asked: utc(askedAt) }), headers: { "content-type": "application/json" },
     });
-    await put.body?.cancel();
+    await discard(put);
     if (!put.ok) {
       request = null; // Kudu refused it: there is no file to take away
       const text = `Kudu answered ${put.status} when asked to write the backup request.`;
@@ -723,7 +747,7 @@ export async function deploy(argv, io) {
           text = await readBody(url, readAt, () => res.text());
           continue;
         }
-        await res.body?.cancel();
+        await discard(res);
         // Read again at the next look, within the same limit.
         refusedRead = res.status;
         if (res.status >= 500) lastLook = new KuduNotAnswering(`Kudu answered ${res.status} when asked for the app's answer.`, { url, status: res.status, ms: io.now() - readAt });
@@ -774,10 +798,13 @@ export async function deploy(argv, io) {
     try {
       const res = await call(blob, { timeoutMs: 15 * 60_000 });
       if (!res.ok) {
-        await res.body?.cancel();
+        await discard(res);
         throw new Refused(`The backups container answered ${res.status} when asked for ${answer.name}. ${BYTE_COPY_ADVICE}`);
       }
-      await download(res);
+      await readBody(blob, io.now(), () => download(res)).catch((e) => {
+        if (!(e instanceof UnreadableBody)) throw e;
+        throw new Refused(`The download of ${answer.name} from the backups container did not finish (${fetchErrorText(e.cause)}). ${BYTE_COPY_ADVICE}`);
+      });
       const size = fs.statSync(partial).size;
       if (size !== answer.bytes) throw new Refused(`The download of ${answer.name} has ${size} bytes, not ${answer.bytes}. ${BYTE_COPY_ADVICE}`);
       const { verdict, pages } = await checkLocalCopy(partial);
@@ -812,12 +839,12 @@ export async function deploy(argv, io) {
         const readAt = io.now();
         const res = await call(vfs("data/calories.db"), { timeoutMs: 15 * 60_000 });
         if (!res.ok) {
-          await res.body?.cancel();
+          await discard(res);
           const text = `Kudu answered ${res.status} when asked for the database.`;
           if (res.status >= 500) throw new KuduNotAnswering(text, { url: vfs("data/calories.db"), status: res.status, ms: io.now() - readAt });
           throw new Refused(text);
         }
-        await download(res);
+        await readBody(vfs("data/calories.db"), readAt, () => download(res));
         const after = await json(vfs("data/"));
         const quiet = copyWasQuiet(before, after);
         const size = fs.statSync(partial).size;
@@ -1490,6 +1517,8 @@ export async function deploy(argv, io) {
     const why = e instanceof Refused ? e.message
       : kuduDown && e.local ? thisMachineFault({ where: where(e.url), error: e.message, site })
       : kuduDown ? kuduNotAnswering({ where: where(e.url), status: e.status, ms: e.ms, error: e.status ? "" : e.message, site })
+      : e instanceof UnreadableBody && e.notJson ? `${where(e.url)} answered with a body that is not JSON.`
+      : e instanceof UnreadableBody ? `${where(e.url)} answered, but its body did not come whole (${fetchErrorText(e.cause)}).`
       : e.stack || e.message;
     if (!sent) say(`\nRefused. Nothing was sent:\n  - ${why}`);
     else say(`\nStopped by an error after the zip was sent: ${e.stack || e.message}\nCheck https://snapandlog.com and ${scm}/api/deployments before doing anything else.`);

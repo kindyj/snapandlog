@@ -8,6 +8,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { after, before, test } from "node:test";
 import { AnalyzeError, fakeAnalyzer, fakeAnalyzerFor, fakeFoodLookup, fakeLabelReader, fakeServingGuesser } from "../server/analyze.js";
+import { MAX_IMAGE_BASE64 } from "../server/app-helpers.js";
 import { HEALTH_CONSENT, createApp, frontEndFromDiskOn } from "../server/app.js";
 import { openDb, photoTag, setAdmins } from "../server/db.js";
 import { Sink } from "../server/export.js";
@@ -1135,6 +1136,20 @@ test("a label read with no barcode is held to the cap, and what comes of it is a
   const huge = await lou("POST", "/api/foods/label", { label: `data:image/jpeg;base64,${"A".repeat(9 * 1024 * 1024)}` });
   assert.equal(huge.status, 413);
   assert.equal((await client()("POST", "/api/foods/label", { label: PHOTO })).status, 401);
+});
+
+test("a label read takes a photo of up to MAX_IMAGE_BASE64, and refuses a larger one of the label or of the front before it spends a call", async () => {
+  const val = client();
+  await val("POST", "/api/register", { name: "Val", password: "longenough", familyCode: "pancakes", ...BOXES });
+  // Each body here is under the 8 MB the route's body reader takes, so the refusals are the route's own.
+  const photoOf = (length) => `data:image/jpeg;base64,${"/9j/".padEnd(length, "A")}`;
+  const over = photoOf(MAX_IMAGE_BASE64 + 4);
+  for (const body of [{ label: over }, { label: PHOTO, front: over }]) {
+    const res = await val("POST", "/api/foods/label", body);
+    assert.deepEqual([res.status, res.body], [413, { error: "That photo is too large." }], Object.keys(body).join(" and "));
+  }
+  assert.equal((await val("GET", "/api/usage")).body.estimates, 0, "neither used one of the day's calls");
+  assert.equal((await val("POST", "/api/foods/label", { label: photoOf(MAX_IMAGE_BASE64) })).status, 200);
 });
 
 test("a photo for the AI must be the type it says it is, and junk is refused before it spends a call", async () => {

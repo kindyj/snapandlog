@@ -33,8 +33,8 @@
 # undone. When git is not installed or cannot answer, it refuses every key
 # file, since nothing then says the file is outside; type the key instead.
 # Once the key is saved and read back, and the script ends without an error,
-# it deletes the file and says so; if anything fails, the file is left as it
-# is, to run again.
+# it deletes the file and says so, also when Azure already held the key; if
+# anything fails, the file is left as it is, to run again.
 #
 # What it does, in order:
 #   1. Sends one email with the key, from the app's own address to Resend's
@@ -44,6 +44,8 @@
 #      is never uploaded. Then refuses if a deploy is running or finished in
 #      the last 2 minutes.
 #   2. Saves it as the app setting. This restarts the app (about a minute).
+#      When Azure already holds this very key, nothing is saved: the script
+#      says so and ends here, after the deploy check.
 #   3. Reads the setting back and compares it with what was typed, without
 #      printing either.
 #   4. Waits, up to 6 minutes, for a process other than the one that answered before
@@ -239,6 +241,21 @@ try {
 }
 Write-Host '  It works.'
 
+# --- Is it saved already? ----------------------------------------------------
+# Azure documents a restart when a setting is added, removed or edited, and says
+# nothing of a save that changes nothing, so step 4 could wait for a restart
+# that never comes. Such a save is not made.
+# The value is compared as step 3 compares it, and is never printed.
+$live = (Invoke-Az @('webapp', 'config', 'appsettings', 'list', '-g', $group, '-n', $app,
+                     '--query', "[?name=='RESEND_API_KEY'].value | [0]", '-o', 'tsv') $key).Trim()
+$alreadySaved = [string]::Equals($live, '[the key]', [StringComparison]::Ordinal)
+$live = $null
+
+# Asked before the deploy check, so that nothing slow comes between that check
+# and the save: the id of the process that answers now, for step 4.
+$oldProcess = $null
+if (-not $alreadySaved) { $oldProcess = Get-OldProcess $site }
+
 # --- Is a deploy under way? ------------------------------------------------
 # Saving a setting restarts Kudu, the build service, and a build running then
 # is cut off and takes the site down (2026-12-01, 16:52 UTC: a setting was
@@ -280,9 +297,17 @@ if ($SkipDeployCheck) {
 }
 
 # --- 2. Save it as the app setting -----------------------------------------
+if ($alreadySaved) {
+    Write-Warning "Azure already holds this key, so nothing was saved and this run did not restart the app. This script did not check that the running app uses it: if an earlier run ended in an error, look at the app's log. If the key was saved in the last 5 minutes, do not deploy until they have passed."
+    if ($KeyFile) {
+        Remove-Item -LiteralPath $keyPath -Force
+        Write-Host "Deleted the key file $keyPath."
+    }
+    return
+}
+
 # az reads the setting from a file ("@path"), so the key is never an argument
 # of any process.
-$oldProcess = Get-OldProcess $site   # before the save, for step 4
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("snapandlog-key-" + [guid]::NewGuid().ToString('N') + '.json')
 try {
     [System.IO.File]::WriteAllText($tmp, '{}', [System.Text.UTF8Encoding]::new($false))

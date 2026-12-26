@@ -9,26 +9,33 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { listenOn } from "./serve.js";
 
-// set-resend-key.ps1, set-fdc-key.ps1 and set-anthropic-key.ps1 wait, after the save, for a process
-// other than the one from before it, and, when that wait succeeds with none named then, say they cannot tell. Here steps 2 to 4 of each, as written, run against a stand-in: az and icacls
-// are PowerShell functions, the site is a server on 127.0.0.1, and Start-Sleep moves a pretend
-// clock that Get-Date reads, so no pause is really waited.
+// The four key scripts wait, after the save, for a process other than the one from before it, and,
+// when that wait succeeds with none named then, say they cannot tell; and they save nothing that
+// Azure already holds. Here each runs as written from its check of what is saved to its end, against
+// a stand-in: az and icacls are PowerShell functions, the site and Kudu are a server on 127.0.0.1,
+// and Start-Sleep moves a pretend clock that Get-Date reads, so no pause is really waited. A request
+// that stalls is waited for in real time, with the helper's limits made short.
 
 const KEY = "re_test_made_up";
 const OLD = "a".repeat(16);
 const NEW = "b".repeat(16);
+const KEY_ID = "KEYID12345";
+const TEAM_ID = "TEAMID1234";
+const HELD = "old-made-up-value";
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-const shell = ["pwsh", ...(process.platform === "win32" ? ["powershell"] : [])]
-  .find((name) => spawnSync(name, ["-NoProfile", "-NonInteractive", "-Command", "exit 0"]).status === 0);
+const shells = ["pwsh", ...(process.platform === "win32" ? ["powershell"] : [])]
+  .filter((name) => spawnSync(name, ["-NoProfile", "-NonInteractive", "-Command", "exit 0"]).status === 0);
+const shell = shells[0];
 // CI must run these: there, a missing PowerShell fails them.
 const skip = !shell && !process.env.CI && "PowerShell is not installed";
 
 const HARNESS = `
-param($script, $helper, $site)
+param($script, $helper, $site, $keyFile, $ask, $wait)
 $ErrorActionPreference = 'Stop'
 if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }
-$group = 'group'; $app = 'app'; $key = '${KEY}'
+$group = 'group'; $app = 'app'; $key = '${KEY}'; $KeyId = '${KEY_ID}'; $TeamId = '${TEAM_ID}'
+$keyPath = $keyFile
 $script:clock = [DateTime]'2000-01-01'
 function Get-Date { $script:clock }
 function Start-Sleep([int]$Seconds) {
@@ -37,31 +44,69 @@ function Start-Sleep([int]$Seconds) {
 }
 function icacls { }
 function Invoke-Az([string[]]$azArgs, [string]$secret) {
+    if ($azArgs -contains 'get-access-token') {
+        Invoke-RestMethod -Uri "\${site}stand-in/token" | Out-Null
+        return ('t' * 120)
+    }
     if ($azArgs -contains 'set') { Invoke-RestMethod -Uri "\${site}stand-in/save" | Out-Null }
-    if ($azArgs -contains 'list') { return '[the key]' }
+    if ($azArgs -contains 'list') {
+        $name = ($azArgs -join ' ') -replace ".*name=='(\\w+)'.*", '$1'
+        return [string](Invoke-RestMethod -Uri "\${site}stand-in/list?name=$name")
+    }
 }
 . $helper
-$text = [System.IO.File]::ReadAllText($script)
-try { . ([scriptblock]::Create($text.Substring($text.IndexOf('# --- 2. ')))) } catch { Write-Host "THREW: $($_.Exception.Message)" }
+if ($ask) { $AskSeconds = [double]$ask }
+if ($wait) { $WaitSeconds = [double]$wait }
+$text = [System.IO.File]::ReadAllText($script).Replace('https://snapandlog.scm.azurewebsites.net/', "\${site}kudu/")
+$text = $text.Substring($text.IndexOf('# --- Is it saved already?'))
+# Never the real Kudu.
+if ($text.Contains('scm.azurewebsites')) { throw 'The real Kudu is still named.' }
+try { . ([scriptblock]::Create($text)) } catch { Write-Host "THREW: $($_.Exception.Message)" }
 `;
 
 /**
- * Runs one script's steps 2 to 4. The old process answers until `takes` pretend seconds after the
- * save; after that the new one names itself `newId`. `failed` requests for /api/version fail first.
- * `stale` and `broken` number the requests for /api/config after the restart (from 1) that the old
- * process answers, or that fail. Returns what was printed, the pretend seconds before the save and
- * from the save to the end, and how many times /api/config was asked after the restart.
+ * Runs one script. The old process answers until `takes` pretend seconds after the save; after that
+ * the new one names itself `newId`. `failed` requests for /api/version fail first. `stale` and
+ * `broken` number the requests for /api/config after the restart (from 1) that the old process
+ * answers, or that fail. `held` is what Azure holds before the save, by setting name, where it is not
+ * HELD. `deploying` has Kudu report a deploy under way. `stall` says which requests get headers and
+ * the start of a body and nothing more. `keyFile` gives the script a key file. Returns what was
+ * printed, the pretend seconds before the save and from the save to the end, how many times
+ * /api/config was asked after the restart, the requests in order, and whether the key file is left.
  */
-async function run(name, { takes = 40, oldMail = false, newMail = true, failed = 0, stale = [], broken = [], newId = NEW } = {}) {
+async function run(name, {
+  takes = 40, oldMail = false, newMail = true, failed = 0, stale = [], broken = [], newId = NEW,
+  held = {}, deploying = false, stall = () => false, ask = "", wait = "", keyFile = false, using = shell,
+} = {}) {
   let now = 0;
   let saved = null;
   let configAsks = 0;
+  const events = [];
+  const agents = [];
   const restarted = () => saved !== null && now - saved >= takes;
+  const stored = { APPLE_SIGNIN_KEY_ID: KEY_ID, APPLE_TEAM_ID: TEAM_ID };
   const server = await listenOn(http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const json = (body) => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+    const word = url.pathname.split("/").pop();
+    if (word !== "sleep") events.push(word === "deployments" ? "kudu" : word);
     if (url.pathname === "/stand-in/sleep") now += Number(url.searchParams.get("s"));
     if (url.pathname === "/stand-in/save") saved = now;
+    if (url.pathname === "/stand-in/list") {
+      const setting = url.searchParams.get("name");
+      const value = saved !== null ? stored[setting] ?? "[the key]" : held[setting] ?? HELD;
+      return res.writeHead(200, { "Content-Type": "text/plain" }).end(`${value}\n`);
+    }
+    if (url.pathname === "/kudu/api/deployments") {
+      return json(deploying ? [{ complete: false, received_time: new Date().toISOString() }] : []);
+    }
+    if (url.pathname.startsWith("/api/")) {
+      agents.push(req.headers["user-agent"]);
+      if (stall({ path: url.pathname, saved: saved !== null, nth: events.filter((e) => e === word).length })) {
+        res.writeHead(200, { "Content-Type": "application/json", "Content-Length": "100" });
+        return res.write("{");
+      }
+    }
     if (url.pathname === "/api/version") {
       if (failed > 0) {
         failed -= 1;
@@ -81,17 +126,24 @@ async function run(name, { takes = 40, oldMail = false, newMail = true, failed =
   try {
     const harness = path.join(dir, "harness.ps1");
     fs.writeFileSync(harness, HARNESS);
-    const { stdout, stderr } = await promisify(execFile)(shell, [
+    const file = path.join(dir, "made-up-key.txt");
+    if (keyFile) fs.writeFileSync(file, KEY);
+    const { stdout, stderr } = await promisify(execFile)(using, [
       "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", harness,
       path.join(root, "scripts", name), path.join(root, "scripts", "wait-for-restart.ps1"),
-      `http://127.0.0.1:${server.address().port}/`,
+      `http://127.0.0.1:${server.address().port}/`, keyFile ? file : "", String(ask), String(wait),
     ], { timeout: 60_000 });
     const said = (stdout + stderr).replace(/\s+/g, " ");
     assert.ok(!said.includes(KEY), "the key is not printed");
-    assert.notEqual(saved, null, `the setting was saved: ${said}`);
-    return { said, before: saved, seconds: now - saved, configAsks };
+    assert.ok(!said.includes(HELD), "the value Azure held is not printed");
+    assert.ok(agents.every(Boolean), "each request to the site names who asks");
+    return {
+      said, events, configAsks, saved: saved !== null, keyFileLeft: fs.existsSync(file),
+      before: saved, seconds: saved === null ? null : now - saved,
+    };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+    server.closeAllConnections();
     server.close();
   }
 }
@@ -99,8 +151,16 @@ async function run(name, { takes = 40, oldMail = false, newMail = true, failed =
 const ON = /says email is on/;
 const OFF = /says email is off/;
 const UNKNOWN = /could not tell whether the process that answers is the restarted app/;
-const SCRIPTS = ["set-resend-key.ps1", "set-fdc-key.ps1", "set-anthropic-key.ps1"];
+const APPLE = "set-apple-signin-key.ps1";
+const SCRIPTS = ["set-resend-key.ps1", "set-fdc-key.ps1", "set-anthropic-key.ps1", APPLE];
 const OTHERS = SCRIPTS.slice(1);
+const DONE = { "set-resend-key.ps1": ON };
+for (const name of OTHERS) DONE[name] = /Done\. (The settings are saved and t|T)he restarted app is answering/;
+const ALREADY = /Azure already holds this key.*so nothing was saved/;
+// What Azure holds when it already holds all that the script would save.
+const SAME = (name) => (name === APPLE
+  ? { APPLE_SIGNIN_KEY: "[the key]", APPLE_SIGNIN_KEY_ID: KEY_ID, APPLE_TEAM_ID: TEAM_ID }
+  : Object.fromEntries(["RESEND_API_KEY", "FDC_API_KEY", "ANTHROPIC_API_KEY"].map((s) => [s, "[the key]"])));
 
 test("an old process that answers for 40 seconds after the save causes no warning", { skip }, async () => {
   const { said, seconds } = await run("set-resend-key.ps1");
@@ -115,10 +175,72 @@ test("a restarted app that says email is off still warns", { skip }, async () =>
   assert.doesNotMatch(said, ON);
 });
 
-test("an app that restarts at once is still seen to have restarted", { skip }, async () => {
-  const { said } = await run("set-resend-key.ps1", { takes: 0 });
-  assert.match(said, ON);
-  assert.doesNotMatch(said, /THREW/);
+for (const name of SCRIPTS) {
+  test(`${name}: an app that restarts at once is still seen to have restarted`, { skip }, async () => {
+    const { said } = await run(name, { takes: 0 });
+    assert.match(said, DONE[name]);
+    assert.doesNotMatch(said, /THREW/);
+  });
+
+  test(`${name} asks for the old process before the deploy check, and saves right after that check`, { skip }, async () => {
+    const { events } = await run(name);
+    const upToSave = events.slice(0, events.indexOf("save") + 1);
+    assert.deepEqual(upToSave, ["list", "version", "token", "kudu", "save"]);
+  });
+
+  test(`${name} saves nothing while a deploy is under way, whether or not Azure holds the value`, { skip }, async () => {
+    for (const held of [{}, SAME(name)]) {
+      const { said, saved, keyFileLeft } = await run(name, { deploying: true, held, keyFile: true });
+      assert.match(said, /THREW: A deploy received at .* is still running/);
+      assert.equal(saved, false, said);
+      assert.equal(keyFileLeft, true, said);
+    }
+  });
+
+  test(`${name} saves nothing that Azure already holds, and does not wait for a restart`, { skip }, async () => {
+    const { said, saved, events } = await run(name, { held: SAME(name), takes: Infinity });
+    assert.match(said, ALREADY);
+    assert.match(said, /do not deploy until/);
+    assert.doesNotMatch(said, /THREW|Done\./);
+    assert.equal(saved, false, said);
+    assert.deepEqual(events, [...(name === APPLE ? ["list", "list", "list"] : ["list"]), "token", "kudu"]);
+  });
+
+}
+
+for (const name of ["set-resend-key.ps1", "set-fdc-key.ps1", "set-anthropic-key.ps1"]) {
+  test(`${name} saves a value that only contains the new one`, { skip }, async () => {
+    const { said, saved } = await run(name, { held: Object.fromEntries(Object.entries(SAME(name)).map(([s, v]) => [s, `${v}x`])) });
+    assert.equal(saved, true, said);
+  });
+}
+
+for (const setting of ["APPLE_SIGNIN_KEY", "APPLE_SIGNIN_KEY_ID", "APPLE_TEAM_ID"]) {
+  // Different by one character more, so that only the whole value counts as the same.
+  test(`${APPLE} saves when ${setting} alone is different`, { skip }, async () => {
+    const { said, saved } = await run(APPLE, { held: { ...SAME(APPLE), [setting]: `${SAME(APPLE)[setting]}x` } });
+    assert.equal(saved, true, said);
+    assert.match(said, DONE[APPLE]);
+  });
+}
+
+test("the Resend script deletes the key file when Azure already held the key", { skip }, async () => {
+  const { said, keyFileLeft } = await run("set-resend-key.ps1", { held: SAME("set-resend-key.ps1"), keyFile: true });
+  assert.match(said, /Deleted the key file/);
+  assert.equal(keyFileLeft, false, said);
+});
+
+test("the Resend script deletes the key file after a save, and leaves it when the wait fails", { skip }, async () => {
+  assert.equal((await run("set-resend-key.ps1", { keyFile: true })).keyFileLeft, false);
+  assert.equal((await run("set-resend-key.ps1", { keyFile: true, takes: Infinity })).keyFileLeft, true);
+});
+
+test("the Apple script leaves its key file, saved or not", { skip }, async () => {
+  for (const held of [{}, SAME(APPLE)]) {
+    const { said, keyFileLeft } = await run(APPLE, { held, keyFile: true });
+    assert.match(said, /The key file is still at/);
+    assert.equal(keyFileLeft, true, said);
+  }
 });
 
 for (const stale of [[1], [3], [1, 2]]) {
@@ -154,7 +276,7 @@ test("with no process named before the save, the Resend script does not say whet
 for (const name of OTHERS) {
   test(`${name} says it is done only once the restarted app answers`, { skip }, async () => {
     const { said, seconds } = await run(name);
-    assert.match(said, /Done\. The restarted app is answering/);
+    assert.match(said, DONE[name]);
     assert.ok(seconds >= 40, said);
   });
 
@@ -181,16 +303,66 @@ test("an answer whose process is not 16 lowercase hex digits does not count", { 
   }
 });
 
-// Read from the text: a run would have to wait for real to see a request given up on.
-test("each request the helper makes has a time limit", () => {
-  const asks = fs.readFileSync(path.join(root, "scripts", "wait-for-restart.ps1"), "utf8")
-    .split("\n").filter((line) => line.includes("Invoke-RestMethod"));
-  assert.ok(asks.length > 0);
-  for (const line of asks) assert.match(line, /-TimeoutSec 20\b/);
+// A stalled answer: headers and the start of a body, then nothing. Both PowerShells are run, since
+// each gives up on a request in its own way.
+for (const using of shells.length ? shells : [undefined]) {
+  test(`${using}: a stalled /api/version before the save is given up on and asked again`, { skip }, async () => {
+    const { said } = await run("set-resend-key.ps1", {
+      using, ask: 2, stall: ({ path: asked, saved }) => asked === "/api/version" && !saved,
+    });
+    assert.match(said, /The app did not name its process before the save/);
+    assert.match(said, UNKNOWN);
+  });
+
+  test(`${using}: a stalled /api/config after the restart starts the three over`, { skip }, async () => {
+    const { said } = await run("set-resend-key.ps1", {
+      using, ask: 2, takes: 0, stall: ({ path: asked, nth }) => asked === "/api/config" && nth === 1,
+    });
+    assert.match(said, ON);
+    assert.doesNotMatch(said, /THREW/);
+  });
+
+  // With the limit on one request far longer than the run may take, only the time left ends these.
+  for (const stalled of ["/api/version", "/api/config"]) {
+    test(`${using}: a stalled ${stalled} is not waited for past the end of the wait`, { skip }, async () => {
+      const { said } = await run("set-resend-key.ps1", {
+        using, ask: 600, wait: 3, takes: 0, stall: ({ path: asked, saved }) => saved && asked === stalled,
+      });
+      assert.match(said, /THREW: .*without three answers in a row from a restarted app/);
+    });
+  }
+}
+
+// The time left can come out just below 0, and -1 milliseconds means "no end" to .NET.
+for (const using of shells.length ? shells : [undefined]) {
+  test(`${using}: a request with no time left is not waited for`, { skip }, async () => {
+    const server = await listenOn(http.createServer((req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json", "Content-Length": "100" });
+      res.write("{");
+    }));
+    try {
+      const helper = path.join(root, "scripts", "wait-for-restart.ps1");
+      const ask = `. '${helper.replaceAll("'", "''")}'; $null = Get-Answer 'http://127.0.0.1:${server.address().port}/' -0.001; 'ENDED'`;
+      const { stdout } = await promisify(execFile)(using, [
+        "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ask,
+      ], { timeout: 30_000 });
+      assert.match(stdout, /ENDED/);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+}
+
+// Read from the text: the runs above shorten these.
+test("one request is waited for 20 seconds, and the restart for 6 minutes", () => {
+  const source = fs.readFileSync(path.join(root, "scripts", "wait-for-restart.ps1"), "utf8");
+  assert.match(source, /^\$AskSeconds = 20\b/m);
+  assert.match(source, /^\$WaitSeconds = 360\b/m);
 });
 
-// The runs above load the helper themselves and start at step 2.
-test("each of the three scripts loads the helper", () => {
+// The runs above load the helper themselves and start part-way down each script.
+test("each of the key scripts loads the helper", () => {
   for (const name of SCRIPTS) {
     const source = fs.readFileSync(path.join(root, "scripts", name), "utf8");
     assert.match(source, /^\. \(Join-Path \$PSScriptRoot 'wait-for-restart\.ps1'\)\r?$/m, name);

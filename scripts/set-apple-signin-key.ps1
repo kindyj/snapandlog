@@ -32,9 +32,13 @@
 #      works as before, and only telling Apple fails. Then refuses if a deploy
 #      is running or finished in the last 2 minutes.
 #   2. Saves the three settings together. This restarts the app (about a minute).
+#      When Azure already holds all three, nothing is saved: the script says so
+#      and ends here, after the deploy check.
 #   3. Reads the key back and compares it with the file's, without printing
 #      either.
-#   4. Waits until the site answers again.
+#   4. Waits, up to 6 minutes, for a process other than the one that answered before
+#      the save. If no process was named
+#      before the save and the wait succeeds, says that it cannot tell.
 #
 # Do NOT deploy for 5 minutes after this script ends. A deploy sent while the
 # app is restarting is cut off mid-build and takes the site down (see "Never
@@ -60,6 +64,7 @@ $app = 'snapandlog'
 # The app's own azurewebsites.net address answers 403 to everyone but
 # Cloudflare, so the check goes through the public address.
 $site = 'https://snapandlog.com/'
+. (Join-Path $PSScriptRoot 'wait-for-restart.ps1')
 
 # --- What was given ----------------------------------------------------------
 if ($KeyId -cnotmatch '^[A-Z0-9]{10}$') { throw 'A Key ID is 10 capital letters and digits. Nothing was changed.' }
@@ -130,6 +135,25 @@ else { throw "$said Nothing was changed." }
 # As the setting keeps it: the file without its BEGIN and END lines, on one line.
 $key = ([System.IO.File]::ReadAllText($keyPath) -replace '-----(BEGIN|END) PRIVATE KEY-----', '') -replace '\s', ''
 
+# --- Is it saved already? ----------------------------------------------------
+# Azure documents a restart when a setting is added, removed or edited, and says
+# nothing of a save that changes nothing, so step 4 could wait for a restart
+# that never comes. Such a save is not made.
+# All three must match. The key is compared as step 3 compares it; the two ids
+# are no secret. No value is printed.
+function Get-Setting([string]$name, [string]$secret) {
+    return (Invoke-Az @('webapp', 'config', 'appsettings', 'list', '-g', $group, '-n', $app,
+                        '--query', "[?name=='$name'].value | [0]", '-o', 'tsv') $secret).Trim()
+}
+$alreadySaved = [string]::Equals((Get-Setting 'APPLE_SIGNIN_KEY' $key), '[the key]', [StringComparison]::Ordinal) -and
+    [string]::Equals((Get-Setting 'APPLE_SIGNIN_KEY_ID' $null), $KeyId, [StringComparison]::Ordinal) -and
+    [string]::Equals((Get-Setting 'APPLE_TEAM_ID' $null), $TeamId, [StringComparison]::Ordinal)
+
+# Asked before the deploy check, so that nothing slow comes between that check
+# and the save: the id of the process that answers now, for step 4.
+$oldProcess = $null
+if (-not $alreadySaved) { $oldProcess = Get-OldProcess $site }
+
 # --- Is a deploy under way? ------------------------------------------------
 # Saving a setting restarts Kudu, the build service, and a build running then
 # is cut off and takes the site down (2026-12-01, 16:52 UTC: a setting was
@@ -171,6 +195,12 @@ if ($SkipDeployCheck) {
 }
 
 # --- 2. Save the settings --------------------------------------------------
+if ($alreadySaved) {
+    Write-Warning "Azure already holds this key and these ids, so nothing was saved and this run did not restart the app. This script did not check that the running app uses them: if an earlier run ended in an error, look at the app's log. If they were saved in the last 5 minutes, do not deploy until they have passed."
+    Write-Host "The key file is still at $keyPath. Apple will not give it again: keep it in a password manager, then delete the file."
+    return
+}
+
 # az reads the settings from a file ("@path"), so the key is never an argument
 # of any process.
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("snapandlog-key-" + [guid]::NewGuid().ToString('N') + '.json')
@@ -200,24 +230,19 @@ if (-not [string]::Equals($live, '[the key]', [StringComparison]::Ordinal)) {
 $live = $null
 Write-Host '  Azure now holds the key.'
 
-# --- 4. Wait for the site ----------------------------------------------------
-Write-Host 'Waiting for the site to come back...'
-Start-Sleep -Seconds 20   # give the restart time to begin
-$deadline = (Get-Date).AddMinutes(6)
-$up = $false
-while ((Get-Date) -lt $deadline) {
-    try {
-        $r = Invoke-WebRequest -Uri $site -UseBasicParsing -TimeoutSec 20
-        if ($r.StatusCode -eq 200) { $up = $true; break }
-    } catch { }
-    Start-Sleep -Seconds 10
-}
-if (-not $up) {
-    throw "The key was saved, but $site has not answered 200 in 6 minutes. Look at the app's log before doing anything else."
+# --- 4. Wait for the restarted app -----------------------------------------
+Write-Host 'Waiting for the restarted app to answer...'
+$restarted = Wait-Restart $site $oldProcess
+if (-not $restarted) {
+    throw "The key was saved and read back, but 6 minutes passed without three answers in a row from a restarted app at $site. Look at the app's log before doing anything else."
 }
 
 Write-Host ''
-Write-Host 'Done. The settings are saved and the site is answering.'
+if (-not $oldProcess) {
+    Write-Warning "The settings are saved, but this script could not tell whether the process that answers is the restarted app: none was named before the save. Wait 5 minutes before any deploy."
+} else {
+    Write-Host 'Done. The settings are saved and the restarted app is answering.'
+}
 Write-Host "If the code running now has this feature, the app's log says at its last start: Apple is told when an account with Sign in with Apple is deleted."
 Write-Warning 'Never change an app setting and deploy back to back: do not deploy for the next 5 minutes.'
 Write-Host "The key file is still at $keyPath. Apple will not give it again: keep it in a password manager, then delete the file."

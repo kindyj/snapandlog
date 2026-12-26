@@ -273,6 +273,12 @@ test("a failed /api/config answer after the restart starts the three over and do
   assert.equal(configAsks, 6);
 });
 
+test("three failed /api/config answers in a row after the restart are not an answer", { skip }, async () => {
+  const { said } = await run("set-resend-key.ps1", { broken: [1, 2, 3] });
+  assert.match(said, ON);
+  assert.doesNotMatch(said, OFF);
+});
+
 test("two failed asks before the save are asked again, with a pause after each", { skip }, async () => {
   const { said, before } = await run("set-resend-key.ps1", { failed: 2 });
   assert.match(said, ON);

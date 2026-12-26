@@ -288,8 +288,9 @@ export function kuduNotAnswering({ where, status = null, ms, error = "", site = 
 }
 
 /**
- * What a run says when a request to Kudu failed before it reached anything (isLocalFetchFault):
- * the fault is usually this machine's, so nothing is said about Kudu. The codes can also come from
+ * What a run says when a request to Kudu, or the body of its answer, failed with a fault that
+ * points at this machine (isLocalFetchFault): the fault is usually this machine's, so nothing is
+ * said about Kudu. The codes can also come from
  * Azure's side (a DNS failure upstream, a lapsed certificate on Kudu's host), so the line keeps the
  * rule of "When Kudu is not answering": no restart, rescale or setting change unless Josh says so.
  * `error` is fetchErrorText of the failure.

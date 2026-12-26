@@ -337,6 +337,14 @@ for (const using of shells.length ? shells : [undefined]) {
     assert.doesNotMatch(said, /THREW/);
   });
 
+  test(`${using}: a stalled first /api/version after the save is given up on and the wait goes on`, { skip }, async () => {
+    const { said } = await run("set-resend-key.ps1", {
+      using, ask: 2, takes: 0, stall: ({ path: asked, saved, nth }) => asked === "/api/version" && saved && nth === 2,
+    });
+    assert.match(said, ON);
+    assert.doesNotMatch(said, /THREW/);
+  });
+
   // With the limit on one request far longer than the run may take, only the time left ends these.
   for (const stalled of ["/api/version", "/api/config"]) {
     test(`${using}: a stalled ${stalled} is not waited for past the end of the wait`, { skip }, async () => {

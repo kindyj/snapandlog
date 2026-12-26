@@ -51,7 +51,10 @@ function Invoke-Az([string[]]$azArgs, [string]$secret) {
     if ($azArgs -contains 'set') { Invoke-RestMethod -Uri "\${site}stand-in/save" | Out-Null }
     if ($azArgs -contains 'list') {
         $name = ($azArgs -join ' ') -replace ".*name=='(\\w+)'.*", '$1'
-        return [string](Invoke-RestMethod -Uri "\${site}stand-in/list?name=$name")
+        $value = [string](Invoke-RestMethod -Uri "\${site}stand-in/list?name=$name")
+        # As the real one does.
+        if ($secret) { $value = $value.Replace($secret, '[the key]') }
+        return $value
     }
 }
 . $helper
@@ -91,7 +94,7 @@ async function run(name, {
   const events = [];
   const agents = [];
   const restarted = () => saved !== null && now - saved >= takes;
-  const stored = { APPLE_SIGNIN_KEY_ID: KEY_ID, APPLE_TEAM_ID: TEAM_ID };
+  const stored = SAME(name);
   const server = await listenOn(http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const json = (body) => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
@@ -101,7 +104,7 @@ async function run(name, {
     if (url.pathname === "/stand-in/save") saved = now;
     if (url.pathname === "/stand-in/list") {
       const setting = url.searchParams.get("name");
-      const value = saved !== null ? stored[setting] ?? "[the key]" : held[setting] ?? HELD;
+      const value = (saved !== null ? stored[setting] : held[setting]) ?? HELD;
       return res.writeHead(200, { "Content-Type": "text/plain" }).end(`${value}\n`);
     }
     if (url.pathname === "/kudu/api/deployments") {
@@ -166,10 +169,13 @@ const OTHERS = SCRIPTS.slice(1);
 const DONE = { "set-resend-key.ps1": ON };
 for (const name of OTHERS) DONE[name] = /Done\. (The settings are saved and t|T)he restarted app is answering/;
 const ALREADY = /Azure already holds this key.*so nothing was saved/;
-// What Azure holds when it already holds all that the script would save.
-const SAME = (name) => (name === APPLE
-  ? { APPLE_SIGNIN_KEY: "[the key]", APPLE_SIGNIN_KEY_ID: KEY_ID, APPLE_TEAM_ID: TEAM_ID }
-  : Object.fromEntries(["RESEND_API_KEY", "FDC_API_KEY", "ANTHROPIC_API_KEY"].map((s) => [s, "[the key]"])));
+// What Azure holds when it already holds all that the script would save: its own settings only.
+const SAME = (name) => ({
+  "set-resend-key.ps1": { RESEND_API_KEY: KEY },
+  "set-fdc-key.ps1": { FDC_API_KEY: KEY },
+  "set-anthropic-key.ps1": { ANTHROPIC_API_KEY: KEY },
+  [APPLE]: { APPLE_SIGNIN_KEY: KEY, APPLE_SIGNIN_KEY_ID: KEY_ID, APPLE_TEAM_ID: TEAM_ID },
+})[name];
 
 test("an old process that answers for 40 seconds after the save causes no warning", { skip }, async () => {
   const { said, seconds } = await run("set-resend-key.ps1");

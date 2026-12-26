@@ -1366,7 +1366,7 @@ test("a dropped connection under Resource Manager's answer is not reported as Ku
   const { code, w, text } = await run({ cutArm: true });
   assert.equal(code, 1, text);
   assert.equal(w.posts.length, 0);
-  assert.match(text, /Refused\. Nothing was sent:\n {2}- TypeError: terminated/);
+  assert.match(text, /Refused\. Nothing was sent:\n {2}- arm\.test\/…\/snapandlog answered, but its body did not come whole \(terminated: UND_ERR_SOCKET\)\./);
   assert.doesNotMatch(text, /Kudu is not answering/, text);
 });
 
@@ -2032,3 +2032,142 @@ for (const argv of [[], ["--byte-copy"]]) {
     assert.ok(r.w.exitMs < STOP_BOUND_MS, `the stop took ${r.w.exitMs.toFixed(0)} ms to exit (bound ${STOP_BOUND_MS} ms)`);
   });
 }
+
+// An answer whose body fails after its status and headers have come: nothing of it, or `first`
+// bytes and then the failure.
+const failedBody = (res, error, first) => new Response(new ReadableStream({
+  start(c) { if (!first) c.error(error); },
+  pull(c) {
+    if (first) { c.enqueue(new Uint8Array(first)); first = null; } else c.error(error);
+  },
+}), { status: res.status, headers: res.headers });
+
+/** run() options under which change(res) replaces each answer that `match` picks. */
+const answering = (match, change, opts = {}) => ({
+  ...opts,
+  before: (dir, w) => {
+    const real = w.fetch;
+    let seen = 0;
+    w.fetch = async (url, init = {}) => {
+      const res = await real(url, init);
+      const u = new URL(url);
+      return match({ method: init.method ?? "GET", origin: u.origin, path: decodeURIComponent(u.pathname), url: u }, () => ++seen, w) ? change(res) : res;
+    };
+  },
+});
+
+const HOW = [[timedOut, "The operation was aborted due to timeout"], [droppedConnection, "terminated: UND_ERR_SOCKET"]];
+const isDatabase = (q) => q.path === "/api/vfs/data/calories.db";
+const isBlob = (q) => q.method === "GET" && q.origin === BLOB && q.path.startsWith("/backups/");
+const isApp = (q) => q.origin === ARM && q.path.endsWith("/sites/snapandlog");
+const isList = (q) => q.path === "/api/deployments";
+
+/** A run that ended before the send in one line of the script's own: exit 1, and the line that says so. */
+function assertRefused({ code, w, text }, said) {
+  assert.equal(code, 1, text);
+  assert.equal(w.posts.length, 0);
+  assert.ok(text.includes(`\nRefused. Nothing was sent:\n  - ${said}`), text);
+  assert.doesNotMatch(text, /\n\s+at |(TypeError|SyntaxError|TimeoutError)/, text);
+}
+
+test("--byte-copy: a database download that stalls or is cut off ends as Kudu not answering", async () => {
+  for (const [make, error] of HOW) {
+    const got = await run(answering(isDatabase, (res) => failedBody(res, make(), [1, 2, 3])), ["--byte-copy"]);
+    assertRefused(got, `Kudu is not answering: kudu.test/api/vfs/data/calories.db gave no answer in 0 s (${error}). The site answers 200.`);
+  }
+});
+
+test("a backup download from storage that stalls or is cut off is said of storage, with the copy advice", async () => {
+  for (const [make, error] of HOW) {
+    const got = await run(answering(isBlob, (res) => failedBody(res, make(), [1, 2, 3])));
+    assertRefused(got, "The download of calories-");
+    assert.ok(got.text.includes(`.db from the backups container did not finish (${error}). To deploy all the same, pass --byte-copy`), got.text);
+    assert.doesNotMatch(got.text, /Kudu is not answering/);
+  }
+});
+
+test("a Resource Manager answer whose body stalls or is cut off is said in one line, not of Kudu", async () => {
+  for (const [make, error] of HOW) {
+    const got = await run(answering(isApp, (res) => failedBody(res, make())));
+    assertRefused(got, `arm.test/…/snapandlog answered, but its body did not come whole (${error}).`);
+    assert.doesNotMatch(got.text, /Kudu is not answering/);
+  }
+});
+
+test("an answer that is not JSON, outside the wait for the backup, is said in one line", async () => {
+  const html = (res) => new Response("<html>", { status: res.status, headers: res.headers });
+  for (const [match, where] of [[isList, "kudu.test/api/deployments"], [isApp, "arm.test/…/snapandlog"]]) {
+    const got = await run(answering(match, html));
+    assertRefused(got, `${where} answered with a body that is not JSON.`);
+    assert.doesNotMatch(got.text, /Kudu is not answering/);
+  }
+});
+
+test("a connection that drops while the clock is read is Kudu not answering", async () => {
+  // The second read of the deployments list is the one the clock is taken from.
+  const got = await run(answering((q, count) => isList(q) && count() === 2, (res) => failedBody(res, droppedConnection())));
+  assertRefused(got, "Kudu is not answering: kudu.test/api/deployments gave no answer in 0 s (terminated: UND_ERR_SOCKET). The site answers 200.");
+});
+
+test("a fault on this machine under an answer's body is not reported as Kudu not answering", async () => {
+  const down = () => new TypeError("terminated", { cause: Object.assign(new Error("read ENETDOWN"), { code: "ENETDOWN" }) });
+  const got = await run({ answerBody: down });
+  assertRefused(got, "This machine could not reach Kudu: kudu.test/api/vfs/data/backup-requests/");
+  assert.ok(got.text.includes(".json failed with terminated (ENETDOWN: read ENETDOWN). "), got.text);
+  assert.doesNotMatch(got.text, /Kudu is not answering/);
+});
+
+test("an answer body cut off mid-build leaves the heartbeat saying since when Kudu has not answered", async () => {
+  let from = Infinity;
+  const { code, text } = await run(answering(
+    (q, count, w) => isList(q) && w.now() >= from && w.now() < from + 3 * MINUTE,
+    (res) => failedBody(res, droppedConnection()),
+    { restartAfter: 5 * MINUTE, onTaken: (w, b) => (from = b.received + 15_000) },
+  ));
+  assert.equal(code, 0, text);
+  assert.match(text, /still watching\. Kudu has not answered properly since .* \(no answer: terminated: UND_ERR_SOCKET\)/);
+});
+
+test("an error answer whose own body is cut off is still reported by its status", async () => {
+  const cut = (status) => () => failedBody({ status, headers: new Headers() }, droppedConnection());
+  const cases = [
+    [isList, 502, [], "Kudu is not answering: kudu.test/api/deployments answered 502 after 0 s."],
+    [isApp, 403, [], "arm.test/…/snapandlog answered 403"],
+    [(q) => q.method === "PUT", 403, [], "Kudu answered 403 when asked to write the backup request."],
+    [isBlob, 403, [], "The backups container answered 403 when asked for calories-"],
+    [isDatabase, 404, ["--byte-copy"], "Kudu answered 404 when asked for the database."],
+    [(q) => q.path.endsWith(".json") && q.path.includes("backup-requests"), 404, [], "The app answered the backup request, but its answer could not be read in 10 minutes: Kudu answered 404 when asked for it."],
+  ];
+  for (const [match, status, argv, said] of cases) assertRefused(await run(answering(match, cut(status)), argv), said);
+});
+
+test("a 401 whose body is cut off is asked again with a new token", async () => {
+  const cut = () => failedBody({ status: 401, headers: new Headers() }, droppedConnection());
+  const { code, text } = await run(answering((q, count) => isApp(q) && count() === 1, cut));
+  assert.equal(code, 0, text);
+});
+
+test("a 401 to the zip whose body is cut off is not sent again at once: the deployments list decides", async () => {
+  const cut = () => failedBody({ status: 401, headers: new Headers() }, droppedConnection());
+  const { text } = await run(answering((q, count) => q.path === "/api/publish" && count() === 1, cut));
+  assert.match(text, /Kudu answered nothing \(terminated\)\./);
+});
+
+test("an error that is not a body failing to come is not said to be one", async () => {
+  const other = () => new Error("something else went wrong");
+  for (const [match, argv] of [[isBlob, []], [isDatabase, ["--byte-copy"]]]) {
+    const { code, text } = await run(answering(match, (res) => failedBody(res, other(), [1, 2, 3])), argv);
+    assert.equal(code, 1, text);
+    assert.match(text, /Refused\. Nothing was sent:\n {2}- Error: something else went wrong\n\s+at /);
+  }
+});
+
+test("after the send, a Resource Manager body that is cut off is printed in the words it was before", async () => {
+  const { code, text } = await run(answering(
+    (q, count, w) => isApp(q) && w.out.some((l) => l.includes("Sending it once more")) && count() === 1,
+    (res) => failedBody(res, droppedConnection()),
+    { builds: (k) => ({ ms: 60_000, outcome: k === 1 ? "fail" : "ok" }) },
+  ));
+  assert.equal(code, 0, text);
+  assert.match(text, /  Waiting for Kudu and Azure to answer \(terminated\)\./);
+});

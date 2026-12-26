@@ -145,7 +145,7 @@ async function run(name, {
     const said = (stdout + stderr).replace(/\s+/g, " ");
     assert.ok(!said.includes(KEY), "the key is not printed");
     assert.ok(!said.includes(HELD), "the value Azure held is not printed");
-    assert.ok(agents.every(Boolean), "each request to the site names who asks");
+    for (const agent of agents) assert.match(agent ?? "", /^Mozilla\/5\.0 \(Windows NT[^)]*\) PowerShell\/\d+\.\d+/);
     return {
       said, events, configAsks, saved: saved !== null, keyFileLeft: fs.existsSync(file),
       before: saved, seconds: saved === null ? null : now - saved,

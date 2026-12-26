@@ -18,7 +18,8 @@ $WaitSeconds = 360  # how long Wait-Restart waits
 function Get-Answer([string]$uri, [double]$seconds) {
     $client = [System.Net.Http.HttpClient]::new()
     try {
-        $client.DefaultRequestHeaders.UserAgent.ParseAdd('snapandlog-key-script')
+        # Shaped like Invoke-WebRequest's own, as set-origin-secret.ps1 sends to the same site.
+        $client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT; snapandlog key script) PowerShell/$($PSVersionTable.PSVersion)")
         $said = $client.GetStringAsync($uri)
         # Never below 0: a wait of -1 milliseconds is one with no end.
         if (-not $said.Wait([TimeSpan]::FromSeconds([Math]::Max(0, $seconds)))) { return $null }

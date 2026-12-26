@@ -436,6 +436,21 @@ test("a special date is added, changed and removed, and shows on the road with t
   assert.equal(log.road, null, "no day from the phone, no road");
 });
 
+test("a special date changed to repeat every year is kept so, and the road shows its next day", async () => {
+  const uri = await person("RoadUri");
+  assert.equal((await uri("PUT", "/api/weights/2026-12-05", { weight_lb: 180 })).status, 200);
+  const { id } = (await uri("POST", "/api/special-dates", { name: "Birthday", day: "2027-06-01" })).body.special_date;
+
+  // A birthday typed with its real year, which only a date that repeats may have.
+  const birthday = { name: "Birthday", day: "1950-06-01", yearly: true };
+  const changed = await uri("PUT", `/api/special-dates/${id}`, birthday);
+  assert.deepEqual(changed, { status: 200, body: { special_date: { id, ...birthday } } });
+
+  const log = (await uri("GET", `/api/weights?today=${TODAY}`)).body;
+  assert.deepEqual(log.special_dates, [{ id, ...birthday }], "saved, not only answered");
+  assert.equal(log.road.rows.find((r) => r.name === "Birthday").day, "2027-06-01");
+});
+
 test("one person never reaches another's special dates, and hears what they would for one that is not there", async () => {
   const amy = await person("RoadAmy");
   const bo = await person("RoadBo");

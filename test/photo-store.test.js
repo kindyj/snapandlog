@@ -1135,6 +1135,42 @@ test("a save whose transaction fails after its upload leaves no blob: deleted at
   }
 });
 
+test("a refused save, new or an edit, is answered while the store has yet to answer the deletion of its upload", async () => {
+  const t = await site({ limits: { mealsPerDay: 2 } });
+  let release;
+  let saving;
+  try {
+    const ann = await t.person("Ann");
+    const { id } = (await ann.save(null)).body;
+    const fillDay = () => t.db.prepare("INSERT INTO meals (user_id, day, title, source) VALUES (?, '2026-12-07', 'x', 'manual')").run(ann.id);
+    const deleteMeal = () => t.db.prepare("DELETE FROM meals WHERE id = ?").run(id);
+    const edit = () => ann.call("PUT", `/api/meals/${id}`, meal({ thumb: dataUrl(jpeg(6)) }));
+    // What happens while the photo is uploaded makes the save's transaction refuse it.
+    for (const [what, save, meanwhile, status] of [["a new meal", () => ann.save(jpeg(5)), fillDay, 429], ["an edit", edit, deleteMeal, 404]]) {
+      t.blob.afterPut = async () => {
+        t.blob.afterPut = null;
+        meanwhile();
+      };
+      const held = new Promise((resolve) => (release = resolve));
+      t.blob.fault = (req) => (req.method === "DELETE" ? held : null);
+      const deletes = t.blob.count("DELETE");
+      let refused = null;
+      saving = save().then((r) => (refused = r));
+      // Ten seconds is only how long a failure takes: the deletion is held until after the answer.
+      await until(`the answer to ${what} while the deletion is held`, () => refused, 10_000);
+      assert.equal(refused.status, status, what);
+      await until(`the deletion asked for after ${what}`, () => t.blob.count("DELETE") === deletes + 1, 10_000);
+      assert.equal(t.blob.blobs.size, 1, `${what}: uploaded, and not deleted yet`);
+      release();
+      await until(`the upload of ${what} deleted`, () => t.blob.blobs.size === 0);
+    }
+  } finally {
+    release?.();
+    await saving?.catch(() => {});
+    t.close();
+  }
+});
+
 test("an account deleted while its photo is uploaded saves nothing and keeps no blob", async () => {
   const t = await site();
   try {

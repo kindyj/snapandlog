@@ -317,7 +317,7 @@ export function registerAi(app, {
 
   // What this person's AI estimates have cost, this calendar month (UTC) and the latest few.
   app.get("/api/usage", (req, res) => {
-    const month = new Date().toISOString().slice(0, 7);
+    const month = new Date(now()).toISOString().slice(0, 7);
     const rows = db
       .prepare(
         `SELECT utc_day, model, input_tokens, output_tokens FROM ai_calls

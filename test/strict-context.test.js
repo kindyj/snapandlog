@@ -70,7 +70,7 @@ let standIns;
 export function initialize(data) {
   standIns = data;
 }
-export async function resolve(specifier, context, next) {
+export function resolve(specifier, context, next) {
   const copy = /\\/server\\/app\\.js\\?strict-context=(\\w+)$/.exec(context.parentURL ?? "")?.[1];
   if (copy && specifier === "./feedback-routes.js") return { url: standIns[copy], shortCircuit: true };
   return next(specifier, context);
@@ -78,9 +78,14 @@ export async function resolve(specifier, context, next) {
 const dataUrl = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 
 test("createApp throws, naming the name, when an area's register function takes one its ctx does not hold", async () => {
-  module.register(dataUrl(HOOKS), import.meta.url, {
-    data: Object.fromEntries(Object.entries(STAND_INS).map(([copy, source]) => [copy, dataUrl(source)])),
-  });
+  const data = Object.fromEntries(Object.entries(STAND_INS).map(([copy, source]) => [copy, dataUrl(source)]));
+  if (module.registerHooks) {
+    const { initialize, resolve } = await import(dataUrl(HOOKS));
+    initialize(data);
+    module.registerHooks({ resolve });
+  } else {
+    module.register(dataUrl(HOOKS), import.meta.url, { data }); // an older Node, such as 22.13, has only this
+  }
   const build = ({ createApp }) =>
     createApp({
       db: openDb(":memory:"), analyze: fakeAnalyzer, lookupFood: fakeFoodLookup, lookupBarcode: async () => null, readLabel: fakeLabelReader,

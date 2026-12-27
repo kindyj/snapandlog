@@ -106,6 +106,18 @@ class UnreadableBody extends Error {
   }
 }
 
+/**
+ * A request to Resource Manager or the backups' storage that got no answer at all. Its message is
+ * the error's own, so every line that prints one reads as it did; before anything is sent, the run
+ * says which address gave none instead of a stack trace.
+ */
+class NoAnswer extends Error {
+  constructor(cause, { url, ms }) {
+    super(cause.message, { cause });
+    Object.assign(this, { url, ms });
+  }
+}
+
 // --- The real world --------------------------------------------------------------------------
 
 function runGit(root, args) {
@@ -402,7 +414,7 @@ export async function deploy(argv, io) {
         res = await io.fetch(url, { method, body, signal: AbortSignal.timeout(timeoutMs), headers: { authorization: auth, "cache-control": "no-cache", ...version, ...headers } });
       } catch (e) {
         if (audience === KUDU_AUDIENCE) throw noAnswerFromKudu(e, url, asked.at);
-        throw e;
+        throw new NoAnswer(e, { url, ms: io.now() - asked.at });
       } finally {
         asking.delete(asked);
       }
@@ -451,14 +463,18 @@ export async function deploy(argv, io) {
    * connection has already gone, and the status says the same either way.
    */
   const discard = (res) => res.body?.cancel().catch(() => {});
+  /** What an error status from url ends a run with: a 5xx from Kudu is Kudu not answering. */
+  function errorStatus(url, status, askedAt) {
+    const text = `${where(url)} answered ${status}`;
+    if (status >= 500 && audienceFor(url) === KUDU_AUDIENCE) return new KuduNotAnswering(text, { url, status, ms: io.now() - askedAt });
+    return new Refused(text);
+  }
   async function json(url) {
     const askedAt = io.now();
     const res = await call(url);
     if (!res.ok) {
       await discard(res);
-      const text = `${where(url)} answered ${res.status}`;
-      if (res.status >= 500 && audienceFor(url) === KUDU_AUDIENCE) throw new KuduNotAnswering(text, { url, status: res.status, ms: io.now() - askedAt });
-      throw new Refused(text);
+      throw errorStatus(url, res.status, askedAt);
     }
     return readBody(url, askedAt, () => res.json());
   }
@@ -495,7 +511,10 @@ export async function deploy(argv, io) {
     const url = `${scm}/api/deployments`;
     const before = io.now();
     const res = await call(url);
-    await readBody(url, before, () => res.body?.cancel());
+    await readBody(url, before, () => res.body?.cancel()).catch((e) => {
+      if (res.ok) throw e;
+      throw errorStatus(url, res.status, before); // Kudu answered: its status is what is said
+    });
     return (before + io.now()) / 2 - Date.parse(res.headers.get("date") ?? "");
   }
   /** Every file under site/wwwroot but the packages, as paths relative to it. */
@@ -646,6 +665,10 @@ export async function deploy(argv, io) {
     downloadEnded = new Promise((r) => (ended = r));
     try {
       await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(partial, { mode: 0o600 }), { signal: downloading.signal });
+    } catch (e) {
+      // A system call that failed is this machine's disk: the body's own failures carry none.
+      if (!e.syscall) throw e;
+      throw new Refused(`The copy of the database could not be written in ${copiesDir} (${e.code}). Check that disk, then run again.`);
     } finally {
       downloading = null;
       ended();
@@ -1501,6 +1524,14 @@ export async function deploy(argv, io) {
     return 0;
   }
 
+  /** The line for a NoAnswer: a fault on this machine is told apart, as for Kudu. */
+  function noAnswerLine({ url, ms, cause }) {
+    const said = isLocalFetchFault(cause)
+      ? `This machine could not reach ${where(url)}: the request failed with ${fetchErrorText(cause)}.`
+      : `${where(url)} gave no answer in ${Math.round(ms / 1000)} s (${fetchErrorText(cause)}).`;
+    return audienceFor(url) === STORAGE_AUDIENCE ? `${said} ${BYTE_COPY_ADVICE}` : said;
+  }
+
   try {
     // Once a stop has begun, the run ends when its cleanup does, even if the main flow is frozen
     // at a call it may no longer make.
@@ -1519,6 +1550,7 @@ export async function deploy(argv, io) {
       : kuduDown ? kuduNotAnswering({ where: where(e.url), status: e.status, ms: e.ms, error: e.status ? "" : e.message, site })
       : e instanceof UnreadableBody && e.notJson ? `${where(e.url)} answered with a body that is not JSON.`
       : e instanceof UnreadableBody ? `${where(e.url)} answered, but its body did not come whole (${fetchErrorText(e.cause)}).`
+      : e instanceof NoAnswer ? noAnswerLine(e)
       : e.stack || e.message;
     if (!sent) say(`\nRefused. Nothing was sent:\n  - ${why}`);
     else say(`\nStopped by an error after the zip was sent: ${e.stack || e.message}\nCheck https://snapandlog.com and ${scm}/api/deployments before doing anything else.`);

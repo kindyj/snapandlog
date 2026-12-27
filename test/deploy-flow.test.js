@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Writable } from "node:stream";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { defaultCopiesDir, deploy, secureFolder } from "../scripts/deploy.mjs";
@@ -2170,4 +2171,81 @@ test("after the send, a Resource Manager body that is cut off is printed in the 
   ));
   assert.equal(code, 0, text);
   assert.match(text, /  Waiting for Kudu and Azure to answer \(terminated\)\./);
+});
+
+test("an error status on the clock read is reported as that status when its body is cut off too", async () => {
+  const cut = (status) => () => failedBody({ status, headers: new Headers() }, droppedConnection());
+  const cases = [
+    [404, "kudu.test/api/deployments answered 404"],
+    [502, "Kudu is not answering: kudu.test/api/deployments answered 502 after 0 s."],
+  ];
+  for (const [status, said] of cases) {
+    // The second read of the deployments list is the one the clock is taken from.
+    const got = await run(answering((q, count) => isList(q) && count() === 2, cut(status)));
+    assertRefused(got, said);
+    assert.doesNotMatch(got.text, /gave no answer/);
+  }
+});
+
+/** run() options under which each request `match` picks gets no answer: fetch itself throws. */
+const unanswered = (match, make) => ({
+  before: (dir, w) => {
+    const real = w.fetch;
+    w.fetch = async (url, init = {}) => {
+      const u = new URL(url);
+      if (match({ method: init.method ?? "GET", origin: u.origin, path: decodeURIComponent(u.pathname) })) throw make();
+      return real(url, init);
+    };
+  },
+});
+const failedFetch = (code, message) => () => new TypeError("fetch failed", { cause: Object.assign(new Error(message), { code }) });
+const isActivity = (q) => q.path.endsWith("/eventtypes/management/values");
+const isBlobHead = (q) => q.method === "HEAD" && q.origin === BLOB;
+
+test("a request to Resource Manager or the backups container that gets no answer is said in one line", async () => {
+  const reset = failedFetch("ECONNRESET", "read ECONNRESET");
+  const cases = [
+    [isApp, "arm.test/…/snapandlog", ""],
+    [isActivity, "arm.test/…/values", ""],
+    [isBlobHead, "blob.test/backups/calories-", " To deploy all the same, pass --byte-copy"],
+    [isBlob, "blob.test/backups/calories-", " To deploy all the same, pass --byte-copy"],
+  ];
+  for (const [match, where, advice] of cases) {
+    const got = await run(unanswered(match, reset));
+    assertRefused(got, where);
+    assert.ok(got.text.includes(` gave no answer in 0 s (fetch failed: ECONNRESET).${advice}`), got.text);
+    assert.doesNotMatch(got.text, /Kudu is not answering|This machine could not reach/);
+    if (!advice) assert.doesNotMatch(got.text, /--byte-copy/);
+  }
+});
+
+test("a container listing that gets no answer is said in the words it was before", async () => {
+  const got = await run(unanswered((q) => q.origin === BLOB && q.path === "/backups", failedFetch("ECONNRESET", "read ECONNRESET")));
+  assert.equal(got.code, 1, got.text);
+  assert.match(got.text, /- The backups container could not be read \(fetch failed\)\./);
+});
+
+test("a request to Resource Manager that fails because of this machine says so", async () => {
+  const got = await run(unanswered(isApp, failedFetch("ENOTFOUND", "getaddrinfo ENOTFOUND arm.test")));
+  assertRefused(got, "This machine could not reach arm.test/…/snapandlog: the request failed with fetch failed (ENOTFOUND: getaddrinfo ENOTFOUND arm.test).");
+  assert.doesNotMatch(got.text, /gave no answer/);
+  const blob = await run(unanswered(isBlobHead, failedFetch("ENOTFOUND", "getaddrinfo ENOTFOUND blob.test")));
+  assertRefused(blob, "This machine could not reach blob.test/backups/calories-");
+  assert.ok(blob.text.includes("(ENOTFOUND: getaddrinfo ENOTFOUND blob.test). To deploy all the same, pass --byte-copy"), blob.text);
+});
+
+test("a request to Resource Manager that times out is said in one line", async () => {
+  const got = await run(unanswered(isApp, timedOut));
+  assertRefused(got, "arm.test/…/snapandlog gave no answer in 0 s (The operation was aborted due to timeout).");
+});
+
+test("a download that cannot be written to disk is said in one line", async (t) => {
+  t.mock.method(fs, "createWriteStream", () => new Writable({
+    write: (chunk, encoding, done) => done(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC", syscall: "write" })),
+  }));
+  for (const argv of [[], ["--byte-copy"]]) {
+    const got = await run({}, argv);
+    assertRefused(got, "The copy of the database could not be written in ");
+    assert.ok(got.text.includes(" (ENOSPC). Check that disk, then run again."), got.text);
+  }
 });

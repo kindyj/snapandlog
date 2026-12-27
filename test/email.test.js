@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
-import { hashPassword, sha } from "../server/auth.js";
+import { hashPassword, setHashTimingLog, sha } from "../server/auth.js";
 import { openDb, setAdmins } from "../server/db.js";
 import { MailError } from "../server/mail.js";
 import { listenOn } from "./serve.js";
@@ -1154,6 +1154,10 @@ test("an account may use three reset links a day; two accounts using every link 
 });
 
 test("past 200 asks waiting for one tick, each new ask takes a random one's place, and the tick says so in one line", async (t) => {
+  // server/auth.js writes a line of hash timings on the real clock, up to a minute after a sign-up,
+  // so it could fall among the tick's lines, which are read in order below.
+  setHashTimingLog(() => {});
+  t.after(() => setHashTimingLog());
   const env = await start(t, { limits: { mailVisitorPerHour: 1e6 } });
   await env.signUp("Ann", "ann@example.com");
   await env.confirm("ann@example.com");

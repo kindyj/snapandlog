@@ -2229,6 +2229,14 @@ test("a request to Resource Manager that fails because of this machine says so",
   const got = await run(unanswered(isApp, failedFetch("ENOTFOUND", "getaddrinfo ENOTFOUND arm.test")));
   assertRefused(got, "This machine could not reach arm.test/…/snapandlog: the request failed with fetch failed (ENOTFOUND: getaddrinfo ENOTFOUND arm.test).");
   assert.doesNotMatch(got.text, /gave no answer/);
+  const blob = await run(unanswered(isBlobHead, failedFetch("ENOTFOUND", "getaddrinfo ENOTFOUND blob.test")));
+  assertRefused(blob, "This machine could not reach blob.test/backups/calories-");
+  assert.ok(blob.text.includes("(ENOTFOUND: getaddrinfo ENOTFOUND blob.test). To deploy all the same, pass --byte-copy"), blob.text);
+});
+
+test("a request to Resource Manager that times out is said in one line", async () => {
+  const got = await run(unanswered(isApp, timedOut));
+  assertRefused(got, "arm.test/…/snapandlog gave no answer in 0 s (The operation was aborted due to timeout).");
 });
 
 test("a download that cannot be written to disk is said in one line", async (t) => {

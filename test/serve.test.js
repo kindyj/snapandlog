@@ -13,7 +13,7 @@ import { listenOn } from "./serve.js"; // at the top, so its file-level `after` 
 // How tests start their servers: `listenOn` in test/serve.js, over the port drawing in test/draw-port.js.
 //
 // kindyj/snapandlog#27: a test that throws before it closes its server must end its file with the
-// failure shown, and not leave the file's process running. The first three tests write small test files
+// failure shown, and not leave the file's process running. The first four tests write small test files
 // to a temp folder, start servers in them through `listenOn`, and run each with `node --test` as a
 // child process under a time limit. The others call `listenOn` directly: that it binds 127.0.0.1 only,
 // that it rejects when listening fails, and that it never settles on a port fetch refuses
@@ -21,8 +21,9 @@ import { listenOn } from "./serve.js"; // at the top, so its file-level `after` 
 
 const SERVE = new URL("./serve.js", import.meta.url).href;
 const LIMIT_MS = 30_000;
+const FILE_LIMIT_MS = 20_000;
 
-function runFixture(body) {
+function runFixture(body, ...flags) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "serve-fixture-"));
   const file = path.join(dir, "fixture.test.js");
   fs.writeFileSync(file, `import assert from "node:assert/strict";
@@ -37,7 +38,7 @@ ${body}
   delete env.NODE_TEST_CONTEXT; // or the child would take itself for a test file of this run
   const started = Date.now();
   try {
-    const run = spawnSync(process.execPath, ["--test", file], { env, encoding: "utf8", timeout: LIMIT_MS });
+    const run = spawnSync(process.execPath, ["--test", ...flags, file], { env, encoding: "utf8", timeout: LIMIT_MS });
     return { run, ms: Date.now() - started, out: `${run.stdout}${run.stderr}` };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -101,6 +102,39 @@ test("leaves one open after those", async () => {
 });`);
   assert.equal(run.error, undefined, `the file did not end within ${LIMIT_MS} ms`);
   assert.equal(run.status, 0, out);
+});
+
+test("a node:net server with a live connection is closed when its file ends, passed or failed", () => {
+  const connected = `
+async function connected() {
+  const server = await listenOn(net.createServer((socket) => socket.write("hello")));
+  const client = net.connect(server.address().port, "127.0.0.1");
+  await new Promise((resolve) => client.once("data", resolve));
+  return server;
+}`;
+  // With this flag the child run itself stops a file that does not end, and says "timed out".
+  const flag = `--test-timeout=${FILE_LIMIT_MS}`;
+
+  const passed = runFixture(`${connected}
+test("leaves one open", async () => {
+  await connected();
+});
+test("closes one, which waits for its connection", async () => {
+  (await connected()).close();
+});`, flag);
+  assert.equal(passed.run.error, undefined, `the run did not end within ${LIMIT_MS} ms`);
+  assert.doesNotMatch(passed.out, /timed out/);
+  assert.equal(passed.run.status, 0, passed.out);
+
+  const failed = runFixture(`${connected}
+test("fails with its server open", async () => {
+  await connected();
+  assert.equal(1, 2, "deliberate failure");
+});`, flag);
+  assert.equal(failed.run.error, undefined, `the run did not end within ${LIMIT_MS} ms`);
+  assert.doesNotMatch(failed.out, /timed out/);
+  assert.equal(failed.run.status, 1, failed.out);
+  assert.match(failed.out, /deliberate failure/);
 });
 
 test("listenOn listens on 127.0.0.1 only", async () => {

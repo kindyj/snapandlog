@@ -2249,3 +2249,54 @@ test("a download that cannot be written to disk is said in one line", async (t) 
     assert.ok(got.text.includes(" (ENOSPC). Check that disk, then run again."), got.text);
   }
 });
+
+test("a 5xx from Resource Manager is said of Resource Manager, not as Kudu not answering", async () => {
+  const got = await run({ before: (dir, w) => (w.armFails = true) });
+  assertRefused(got, "arm.test/…/snapandlog answered 502");
+  assert.ok(got.text.endsWith("answered 502"), got.text);
+  assert.doesNotMatch(got.text, /Kudu is not answering/);
+  assert.deepEqual(sends(got.w), []);
+});
+
+test("an error with no ending of its own, after the zip was sent, ends with exit 2", async () => {
+  // The record of the last deploy cannot be written: a folder stands where the file goes.
+  const { code, w, text } = await run({ before: (dir) => fs.mkdirSync(path.join(dir, ".git", "snapandlog-last-deploy.json")) });
+  assert.equal(code, 2, text);
+  assert.equal(w.posts.length, 1);
+  assert.match(text, /\nStopped by an error after the zip was sent: .*EISDIR/);
+  assert.match(text, /\nCheck https:\/\/snapandlog\.com and https:\/\/kudu\.test\/api\/deployments before doing anything else\./);
+  assert.doesNotMatch(text, /Nothing was sent|\nDeployed /);
+});
+
+test("a request that gets no answer is said to have had none for as long as it was given", async (t) => {
+  // The script gives each request its limit through AbortSignal.timeout: keep it by signal.
+  const limits = new WeakMap();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    const signal = timeout(ms);
+    limits.set(signal, ms);
+    return signal;
+  });
+  // A read of Resource Manager and the download of the backup are given different limits.
+  const given = [];
+  for (const [match, where] of [[isApp, /arm\.test\/…\/snapandlog/], [isBlob, /blob\.test\/backups\/calories-\S+\.db/]]) {
+    let limit;
+    const got = await run({
+      before: (dir, w) => {
+        const real = w.fetch;
+        w.fetch = async (url, init = {}) => {
+          const u = new URL(url);
+          if (!match({ method: init.method ?? "GET", origin: u.origin, path: decodeURIComponent(u.pathname) })) return real(url, init);
+          limit = limits.get(init.signal);
+          w.advance(w.now() + limit); // the whole limit goes by, then the request is given up
+          throw timedOut();
+        };
+      },
+    });
+    assert.ok(limit >= 1000, `the request was given no limit of a second or more: ${limit}`);
+    given.push(limit);
+    assertRefused(got, "");
+    assert.match(got.text, new RegExp(`\\n  - ${where.source} gave no answer in ${Math.round(limit / 1000)} s \\(The operation was aborted due to timeout\\)\\.`));
+  }
+  assert.notEqual(given[0], given[1]);
+});

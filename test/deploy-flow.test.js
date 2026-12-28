@@ -2268,6 +2268,28 @@ test("an error with no ending of its own, after the zip was sent, ends with exit
   assert.doesNotMatch(text, /Nothing was sent|\nDeployed /);
 });
 
+test("a zip whose answer is lost after Kudu took it still ends with exit 2", async () => {
+  // Kudu takes the zip, and the connection drops before its answer arrives. A later error with no
+  // ending of its own (as in the test above) must still be reported as one after the zip was sent.
+  const { code, w, text } = await run({
+    before: (dir, w) => {
+      fs.mkdirSync(path.join(dir, ".git", "snapandlog-last-deploy.json"));
+      const real = w.fetch;
+      w.fetch = async (url, init) => {
+        const res = await real(url, init);
+        if (new URL(url).pathname === "/api/publish") throw failedFetch("UND_ERR_SOCKET", "other side closed")();
+        return res;
+      };
+    },
+  });
+  assert.equal(code, 2, text);
+  assert.equal(w.taken, 1, text);
+  assert.equal(w.posts.length, 1);
+  assert.match(text, /Kudu answered nothing \(fetch failed: UND_ERR_SOCKET/);
+  assert.match(text, /\nStopped by an error after the zip was sent: .*EISDIR/);
+  assert.doesNotMatch(text, /Nothing was sent|\nDeployed /);
+});
+
 test("a request that gets no answer is said to have had none for as long as it was given", async (t) => {
   // The script gives each request its limit through AbortSignal.timeout: keep it by signal.
   const limits = new WeakMap();

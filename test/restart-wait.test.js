@@ -31,11 +31,13 @@ const shell = shells[0];
 const skip = !shell && !process.env.CI && "PowerShell is not installed";
 
 const HARNESS = `
-param($script, $helper, $site, $keyFile, $ask, $wait, $az)
+param($script, $helper, $site, $keyFile, $ask, $wait, $az, $skipCheck)
 $ErrorActionPreference = 'Stop'
 if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }
 $group = 'group'; $app = 'app'; $key = '${KEY}'; $KeyId = '${KEY_ID}'; $TeamId = '${TEAM_ID}'
 $keyPath = $keyFile
+# The -SkipDeployCheck of the script, whose param block is not run here.
+$SkipDeployCheck = [switch]($skipCheck -eq 'skip')
 $script:clock = [DateTime]'2000-01-01'
 function Get-Date { $script:clock }
 function Start-Sleep([int]$Seconds) {
@@ -79,14 +81,15 @@ if ($az) { Write-Host "ERRORS KEPT: $($Error | Out-String)" }
  * the new one names itself `newId`. `failed` requests for /api/version fail first. `stale` and
  * `broken` number the requests for /api/config after the restart (from 1) that the old process
  * answers, or that fail. `held` is what Azure holds before the save, by setting name, where it is not
- * HELD. `deploying` has Kudu report a deploy under way. `stall` says which requests get headers and
- * the start of a body and nothing more. `keyFile` gives the script a key file. Returns what was
+ * HELD. `deploying` has Kudu report a deploy under way. `kuduDown` has Kudu close the connection with
+ * no answer. `skipCheck` runs the script as with -SkipDeployCheck. `stall` says which requests get
+ * headers and the start of a body and nothing more. `keyFile` gives the script a key file. Returns what was
  * printed, the pretend seconds before the save and from the save to the end, how many times
  * /api/config was asked after the restart, the requests in order, and whether the key file is left.
  */
 async function run(name, {
   takes = 40, oldMail = false, newMail = true, failed = 0, stale = [], broken = [], newId = NEW,
-  held = {}, deploying = false, stall = () => false, ask = "", wait = "", keyFile = false, using = shell, az = "",
+  held = {}, deploying = false, kuduDown = false, skipCheck = false, stall = () => false, ask = "", wait = "", keyFile = false, using = shell, az = "",
 } = {}) {
   let now = 0;
   let saved = null;
@@ -108,6 +111,7 @@ async function run(name, {
       return res.writeHead(200, { "Content-Type": "text/plain" }).end(`${value}\n`);
     }
     if (url.pathname === "/kudu/api/deployments") {
+      if (kuduDown) return req.socket.destroy();
       return json(deploying ? [{ complete: false, received_time: new Date().toISOString() }] : []);
     }
     if (url.pathname.startsWith("/api/")) {
@@ -144,6 +148,7 @@ async function run(name, {
       "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", harness,
       path.join(root, "scripts", name), path.join(root, "scripts", "wait-for-restart.ps1"),
       `http://127.0.0.1:${server.address().port}/`, keyFile ? file : "", String(ask), String(wait), az ? standIn : "",
+      skipCheck ? "skip" : "",
     ], { timeout: 60_000 });
     const said = (stdout + stderr).replace(/\s+/g, " ");
     assert.ok(!said.includes(KEY), "the key is not printed");
@@ -221,6 +226,29 @@ for (const name of SCRIPTS) {
     assert.deepEqual(events, [...(name === APPLE ? ["list", "list", "list"] : ["list"]), "token", "kudu"]);
   });
 
+  test(`${name} saves nothing when Kudu cannot be asked about a deploy, whether or not Azure holds the value`, { skip }, async () => {
+    for (const held of [{}, SAME(name)]) {
+      const { said, saved, events, keyFileLeft } = await run(name, { kuduDown: true, held, keyFile: true });
+      assert.match(said, /THREW: Could not ask Kudu whether a deploy is under way\. Nothing was changed\. In an emergency, run again with -SkipDeployCheck\./);
+      assert.ok(events.includes("kudu"), said);
+      assert.equal(saved, false, said);
+      assert.equal(keyFileLeft, true, said);
+    }
+  });
+
+  for (const [when, situation] of [
+    ["Kudu cannot be asked", { kuduDown: true }],
+    ["a deploy is under way", { deploying: true }],
+  ]) {
+    test(`${name} with -SkipDeployCheck does not ask about a deploy, warns, and saves when ${when}`, { skip }, async () => {
+      const { said, saved, events } = await run(name, { ...situation, skipCheck: true });
+      assert.deepEqual(events.filter((event) => event === "token" || event === "kudu"), [], said);
+      assert.match(said, /WARNING: Not checking whether a deploy is under way \(-SkipDeployCheck\)/);
+      assert.equal(saved, true, said);
+      assert.match(said, DONE[name]);
+      assert.doesNotMatch(said, /THREW/);
+    });
+  }
 }
 
 for (const name of ["set-resend-key.ps1", "set-fdc-key.ps1", "set-anthropic-key.ps1"]) {
@@ -236,6 +264,19 @@ for (const setting of ["APPLE_SIGNIN_KEY", "APPLE_SIGNIN_KEY_ID", "APPLE_TEAM_ID
     const { said, saved } = await run(APPLE, { held: { ...SAME(APPLE), [setting]: `${SAME(APPLE)[setting]}x` } });
     assert.equal(saved, true, said);
     assert.match(said, DONE[APPLE]);
+  });
+}
+
+// The ids given are in capitals; what Azure holds differs from one of them in one letter's case.
+for (const [setting, stored] of [
+  ["APPLE_SIGNIN_KEY_ID", `k${KEY_ID.slice(1)}`],
+  ["APPLE_TEAM_ID", `t${TEAM_ID.slice(1)}`],
+]) {
+  test(`${APPLE} saves when the stored ${setting} differs only in the case of a letter`, { skip }, async () => {
+    const { said, saved } = await run(APPLE, { held: { ...SAME(APPLE), [setting]: stored } });
+    assert.equal(saved, true, said);
+    assert.match(said, DONE[APPLE]);
+    assert.doesNotMatch(said, ALREADY);
   });
 }
 
@@ -415,6 +456,21 @@ test("one request is waited for 20 seconds, and the restart for 6 minutes", () =
   const source = fs.readFileSync(path.join(root, "scripts", "wait-for-restart.ps1"), "utf8");
   assert.match(source, /^\$AskSeconds = 20\b/m);
   assert.match(source, /^\$WaitSeconds = 360\b/m);
+});
+
+// The runs above set the switch's value themselves, and start at the marker.
+test("above where the harness starts, each key script names -SkipDeployCheck only in comment lines and in its declaration, a switch with no default", () => {
+  const declaration = /^ *\[switch\]\$SkipDeployCheck,?\r?$/;
+  for (const name of SCRIPTS) {
+    const source = fs.readFileSync(path.join(root, "scripts", name), "utf8");
+    assert.match(source, new RegExp(declaration, "m"), name);
+    assert.doesNotMatch(source, /\$SkipDeployCheck\s*=/i, name);
+    const marker = source.indexOf("# --- Is it saved already?");
+    assert.ok(marker >= 0, `${name}: the line the harness starts at is missing`);
+    const naming = source.slice(0, marker).split("\n").filter((line) => /SkipDeployCheck/i.test(line));
+    for (const line of naming) assert.ok(/^\s*#/.test(line) || declaration.test(line), `${name}: ${line.trim()}`);
+    assert.equal(naming.filter((line) => declaration.test(line)).length, 1, name);
+  }
 });
 
 // The runs above load the helper themselves and start part-way down each script.

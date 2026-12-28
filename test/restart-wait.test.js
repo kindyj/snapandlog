@@ -458,12 +458,18 @@ test("one request is waited for 20 seconds, and the restart for 6 minutes", () =
   assert.match(source, /^\$WaitSeconds = 360\b/m);
 });
 
-// The runs above set the switch's value themselves.
-test("each of the key scripts declares -SkipDeployCheck as a switch with no default, with no `$SkipDeployCheck =` in it", () => {
+// The runs above set the switch's value themselves, and start at the marker.
+test("above where the harness starts, each key script names -SkipDeployCheck only in comment lines and in its declaration, a switch with no default", () => {
+  const declaration = /^ *\[switch\]\$SkipDeployCheck,?\r?$/;
   for (const name of SCRIPTS) {
     const source = fs.readFileSync(path.join(root, "scripts", name), "utf8");
-    assert.match(source, /^ *\[switch\]\$SkipDeployCheck,?\r?$/m, name);
+    assert.match(source, new RegExp(declaration, "m"), name);
     assert.doesNotMatch(source, /\$SkipDeployCheck\s*=/i, name);
+    const marker = source.indexOf("# --- Is it saved already?");
+    assert.ok(marker >= 0, `${name}: the line the harness starts at is missing`);
+    const naming = source.slice(0, marker).split("\n").filter((line) => /SkipDeployCheck/i.test(line));
+    for (const line of naming) assert.ok(/^\s*#/.test(line) || declaration.test(line), `${name}: ${line.trim()}`);
+    assert.equal(naming.filter((line) => declaration.test(line)).length, 1, name);
   }
 });
 

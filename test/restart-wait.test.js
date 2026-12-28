@@ -459,10 +459,11 @@ test("one request is waited for 20 seconds, and the restart for 6 minutes", () =
 });
 
 // The runs above set the switch's value themselves.
-test("each of the key scripts takes -SkipDeployCheck as a switch", () => {
+test("each of the key scripts declares -SkipDeployCheck as a switch with no default, with no `$SkipDeployCheck =` in it", () => {
   for (const name of SCRIPTS) {
     const source = fs.readFileSync(path.join(root, "scripts", name), "utf8");
-    assert.match(source, /^ *\[switch\]\$SkipDeployCheck\b/m, name);
+    assert.match(source, /^ *\[switch\]\$SkipDeployCheck,?\r?$/m, name);
+    assert.doesNotMatch(source, /\$SkipDeployCheck\s*=/i, name);
   }
 });
 

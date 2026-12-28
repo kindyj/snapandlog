@@ -25,8 +25,8 @@ export function registerFrontEnd(app, { csp, current, db, frontEndFromDisk, publ
   // one reaching a rolled-back server) they are the same bytes, 200, `no-cache`, never a 404 and
   // never given a life. The ETag is the tag, strong, so a revalidation costs a 304. A Range
   // header is ignored: the answer is the whole file, 200, so no partial answer is marked immutable.
-  // Another spelling of the address (an encoded letter, doubled slashes) is sent to the plain one,
-  // as the licences page's is, so none falls through to express.static with its default headers.
+  // Another spelling of the address (an encoded letter, doubled slashes) is sent to the plain one.
+  // Capitals are not: /APP.JS goes on to express.static and its default headers.
   const mimeOf = (name) => (name.endsWith(".wasm") ? "application/wasm" : name.endsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8");
   app.use((req, res, next) => {
     if (req.method !== "GET" && req.method !== "HEAD") return next();
@@ -63,9 +63,10 @@ export function registerFrontEnd(app, { csp, current, db, frontEndFromDisk, publ
   // an address for; scripts/legal-pages.mjs makes these four from docs/legal/ and docs/support.md.
   // They need their stylesheets and icon, which the deny-all policy would block, so they get those
   // two directives and nothing else (no script, no WebAssembly, no forms). Each has one address;
-  // any other spelling of it (a trailing slash, an encoded letter, capitals, and for the four
+  // another spelling of it (a trailing slash, an encoded letter, capitals, and for the four
   // made pages the file's own name) goes to that one, so there is one address to link to, and the
-  // licences page's relative stylesheet loads. None of them falls through to express.static.
+  // licences page's relative stylesheet loads. Doubled slashes at the start and dot segments are
+  // not redirected: //privacy.html goes on to express.static.
   const staticPageCsp = "default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'";
   const STATIC_PAGES = [
     { path: "/licenses.html", file: "licenses.html", spellings: /^\/licenses\.html\/?$/i },

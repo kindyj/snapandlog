@@ -9,7 +9,7 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 ## Security headers
 
 - Every response carries security headers, set by `securityHeaders` in `server/app.js` (issue #32 finding 5): nosniff, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, a Permissions-Policy that allows the camera (the barcode scanner) and nothing else, and a Content-Security-Policy that allows nothing.
-- Only the page route loosens the CSP, to `pageCsp`:
+- Two handlers in `server/front-end-routes.js` loosen the CSP: the static pages' ("The legal pages" below), to a short policy of their own, and the page route, to `pageCsp`:
   - script and style from the site itself;
   - WebAssembly (`'wasm-unsafe-eval'`, for the vendored barcode reader);
   - `data:` and `blob:` images (photo previews, and decoding a photo when `createImageBitmap` cannot);
@@ -17,6 +17,8 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
   - `https://static.cloudflareinsights.com` in `script-src`, Cloudflare's Web Analytics script. Cloudflare adds a `<script>` for it to the page on its way to a browser, and nothing in the repo loads it. Without that host the browser blocks it on every page load and the analytics go dark.
 - That source is the host alone, because the script's address is `/beacon.min.js/v<version>`, which a source ending in `/beacon.min.js` does not match.
 - The script reports to `/cdn-cgi/rum` on this site, so `connect-src 'self'` covers it. Cloudflare's CSP page also lists `cloudflareinsights.com` for `connect-src`, but the script sends there only when its settings carry no `version`, and the tag Cloudflare adds here carries one (read from the script, and seen posting to the page's own origin in Chromium, 2026-12-01).
+- The page route answers `/` and `/index.html`, in any capitals and with or without one more slash at the end, with the page made at start, `no-store`.
+  - Another spelling that still leads to the file (`/index%2ehtml`, `//index.html`, `/./index.html`) is not redirected. `express.static` sends `public/index.html` as it is on disk, with `max-age=0` and the policy that allows nothing, so its script and stylesheet are blocked and the app does not start.
 - There is no `'unsafe-inline'`, so the page must never have an inline script, a `style` attribute or a `<style>`. `h()` in `public/app.js` sets `style` through `el.style.cssText`, which CSP allows.
 - A blocked style attribute fails silently, and the calorie bar then shows full.
 - Anything new the page loads (a font, another origin, a worker) needs its directive in `pageCsp`, or it fails with only a console message.
@@ -42,7 +44,8 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 - A handler in `server/front-end-routes.js`, not `express.static`, sends those four files from the bytes in memory, so what is marked immutable is always the bytes its tag names, whatever is on disk later (a deploy puts new files in `site/wwwroot` while the old process still runs; a rollback; a hand edit).
 - An address whose `v` is that file's tag is `public, max-age=31536000, immutable`. The bare address or any other `v` (an old page after a deploy, a new one reaching a rolled-back server, a repeated or array `v`) gets the same bytes as `no-cache`, status 200, never a 404.
 - The `ETag` is the tag (strong), so a revalidation is a 304; HEAD works; a `Range` header is ignored and the whole file answered with 200, so no partial answer is marked immutable.
-- Another spelling of the address (`/app%2ejs`, `//app.js`, `/vendor//x.js`, and dot segments, #150: `/./app.js`, `/vendor/%2e%2e/app.js`) is redirected (308) to the plain one, query kept, so none reaches `express.static` and its default headers. It is resolved with `path.posix.normalize`, so the target is always one of the four names and never off-site.
+- Another spelling of the address (`/app%2ejs`, `//app.js`, `/vendor//x.js`, and dot segments, #150: `/./app.js`, `/vendor/%2e%2e/app.js`) is redirected (308) to the plain one, query kept, so it does not reach `express.static` and its default headers. It is resolved with `path.posix.normalize`, and only a result that is one of the four names is redirected, so the target is never off-site.
+  - Capitals are not redirected: `/APP.JS` goes on to `express.static`. On Windows, whose file system ignores capitals, that sends the file from disk with `max-age=0`; a file system that tells them apart has no such file, and the answer is a 404.
 - The security headers come from the earlier middleware and are unchanged. A query string does not change `script-src 'self'`.
 - `test/api.test.js` edits all four files on disk after start (in a copy of `public/`, through `publicRoot`) and checks the bytes sent are still the ones at start.
 - Not versioned, on purpose: the icons, `manifest.webmanifest`, `google-g.svg`, `licenses.html`, the three legal pages, the support page and `legal.css` keep `max-age=0` with an ETag. They change rarely, nothing breaks if a phone keeps one for 4 hours, and the page names them without a version.
@@ -109,7 +112,7 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 | Safari 17 and later (iOS Safari the same) | Supported; the `"cache"` type is plain. |
 
 - Under `npm start`, a file edited after the server started is not served until a restart: the bytes, tags and page are read once.
-  - Under `npm run dev` only (`npm_lifecycle_event` is `dev` and the site is not a real one; `npm start`, which Azure runs, never), `frontEndFromDisk` reads the four files and the page from disk on every request and answers them all `no-cache`, so edit and refresh works.
+  - Under `npm run dev` only (`npm_lifecycle_event` is `dev` and the site is not a real one; `npm start`, which Azure runs, never), `frontEndFromDisk` reads the four files and the page from disk on every request and answers the four `no-cache` (the page is `no-store` either way), so edit and refresh works.
   - The immutable answer is never given then, and `X-Front-End-Version` is worked out from the files on each request too, so an edit shows no false "new version" notice (issue #150).
   - The condition is `frontEndFromDiskOn` in `server/app.js`, tested, including that it is off on a real site.
 
@@ -135,7 +138,8 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
   - The script reads only the Markdown it needs: `#`, `##` and `###` headings, flat `- ` lists, paragraphs, tables, `**bold**`, code spans, `[words](address)` links to a page of the site, an https address or a `mailto:`, and bare https and email addresses, which it links. It escapes the rest, and stops, naming the line, on anything else (a quote, a numbered list, an indented line, raw HTML, an `http:` address), so nothing in a policy is dropped or made into markup by surprise.
   - `test/legal-pages.test.js` fails when a page is not exactly what the script makes from its Markdown: change the Markdown and run the script in the same commit.
   - The same test fails while a `{{TOKEN}}` or a `[JOSH:` note is left in a Markdown file or a page, and the script exits 1 then. No deploy step checks this; the deploy relies on CI being green on main.
-- `STATIC_PAGES` in `server/front-end-routes.js` serves them, with `licenses.html`, under their own policy, `default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'`, before `express.static`. Another spelling (a trailing slash, `.html`, capitals, a percent-encoded letter) is redirected (308) to the one address, so none reaches `express.static` and its deny-all policy.
+- `STATIC_PAGES` in `server/front-end-routes.js` serves them, with `licenses.html`, under their own policy, `default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'`, before `express.static`. Another spelling (a trailing slash, `.html`, capitals, a percent-encoded letter) is redirected (308) to the one address, so it does not reach `express.static` and its deny-all policy.
+  - Doubled slashes at the start and dot segments are not redirected here, as they are for the versioned files. `//privacy.html` and `/./privacy.html` go on to `express.static`, which sends the file under the deny-all policy, so its stylesheet is blocked; `//privacy` and `/./privacy` are a 404, since no file has that name.
 - They load `/style.css` (the bare address, so `no-cache`; see "Versioned files" above), `/legal.css` and `/icon.svg`, and nothing else: no script, so a link is the only thing that moves.
 - They are always dark, as `licenses.html` is: `style.css` is dark unless a script says otherwise, and a page with no script cannot read the choice made in Settings ("Dark by default" below).
 - Below 640 px a table becomes one card per row, each cell headed by its column's name (`data-label`, written by the script), because the retention and sharing tables are too wide for a phone.

@@ -295,6 +295,40 @@ test("the page gets the strictest policy it works under, with nothing inline all
   }
 });
 
+test("which spellings of the page's and a static page's address get the page, and which get the bare file or nothing", async () => {
+  const to = { hostname: "127.0.0.1", port: server.address().port };
+  // The path exactly as given: fetch tidies . segments before sending.
+  const get = (rawPath) =>
+    new Promise((resolve, reject) =>
+      http.get({ ...to, path: rawPath }, async (res) => {
+        const chunks = [];
+        for await (const chunk of res) chunks.push(chunk);
+        resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) });
+      }).on("error", reject));
+  const onDisk = (name) => fs.readFileSync(new URL(`../public/${name}`, import.meta.url));
+  const page = await get("/");
+  assert.ok(!page.body.equals(onDisk("index.html")), "the page is made from the file, not the file itself");
+  for (const spelling of ["/index.html", "/INDEX.HTML", "/index.html/", "//"]) {
+    const res = await get(spelling);
+    assert.equal(res.status, 200, spelling);
+    assert.equal(res.headers["cache-control"], "no-store", spelling);
+    assert.equal(res.headers["content-security-policy"], page.headers["content-security-policy"], spelling);
+    assert.ok(res.body.equals(page.body), spelling);
+  }
+  // Not redirected: the file as it is on disk, under the policy that allows nothing.
+  for (const [spelling, name] of [
+    ["/index%2ehtml", "index.html"], ["//index.html", "index.html"], ["/./index.html", "index.html"],
+    ["//privacy.html", "privacy.html"], ["/./privacy.html", "privacy.html"],
+  ]) {
+    const res = await get(spelling);
+    assert.equal(res.status, 200, spelling);
+    assert.equal(res.headers["cache-control"], "public, max-age=0", spelling);
+    assert.equal(res.headers["content-security-policy"], DENY_ALL, spelling);
+    assert.ok(res.body.equals(onDisk(name)), spelling);
+  }
+  for (const spelling of ["//privacy", "/./privacy"]) assert.equal((await get(spelling)).status, 404, spelling);
+});
+
 test("the acknowledgements page has no inline style or script, and every licence it links to is served", async () => {
   const page = await fetch(base + "/licenses.html");
   assertSecurityHeaders(page, "/licenses.html");

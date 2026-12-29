@@ -418,8 +418,8 @@ function world(dir, opts = {}) {
         const g = w.glitches.shift();
         return g === "empty" ? respond([]) : respond("Bad Gateway", 502, "text/plain");
       }
-      // kuduDown: [from, until] in which the list answers 502.
-      if (w.kuduDown && t >= w.kuduDown[0] && t < w.kuduDown[1]) return respond("Bad Gateway", 502, "text/plain");
+      // kuduDown: [from, until] in which the list answers 502, or opts.kuduDownStatus.
+      if (w.kuduDown && t >= w.kuduDown[0] && t < w.kuduDown[1]) return respond("Bad Gateway", opts.kuduDownStatus ?? 502, "text/plain");
       return respond(w.records);
     }
     const log = /^\/api\/deployments\/([^/]+)\/log(?:\/(.+))?$/.exec(p);
@@ -952,6 +952,66 @@ test("--byte-copy: a 5xx to the database read is Kudu not answering; a 404 is a 
   const missing = await run({ dbStatus: 404 }, ["--byte-copy"]);
   assert.equal(missing.code, 1, missing.text);
   assert.match(missing.text, /Kudu answered 404 when asked for the database\./);
+});
+
+test("a 500 from Kudu to the deployments list before the send is Kudu not answering", async () => {
+  const { code, w, text } = await run({ kuduDownStatus: 500, before: (dir, w) => (w.kuduDown = [T0 - MINUTE, T0 + 60 * MINUTE]) });
+  assert.equal(code, 1, text);
+  assert.deepEqual(sends(w), []);
+  assert.equal(w.posts.length, 0);
+  assert.match(text, /Refused\. Nothing was sent:\n {2}- Kudu is not answering: kudu\.test\/api\/deployments answered 500 after 0 s\. The site answers 200\./);
+});
+
+test("a 500 from Kudu mid-build: the heartbeat says Kudu has not answered properly, and no second zip is sent", async () => {
+  const { code, w, text } = await run({ kuduDownStatus: 500, onTaken: (w, b) => (w.kuduDown = [b.received + 15_000, b.received + 3 * MINUTE]) });
+  assert.equal(code, 0, text);
+  assert.equal(w.posts.length, 1);
+  assert.match(text, /still watching\. Kudu has not answered properly since .* \(it answered 500\); its last good answer was at /);
+});
+
+test("a 403 from Kudu mid-build does not make the heartbeat say Kudu has not answered properly", async () => {
+  const { code, w, text } = await run({ kuduDownStatus: 403, onTaken: (w, b) => (w.kuduDown = [b.received + 15_000, b.received + 3 * MINUTE]) });
+  assert.equal(code, 0, text);
+  assert.equal(w.posts.length, 1);
+  // The watch names the 403, and a heartbeat is printed next, while Kudu still answers it.
+  assert.match(text, /kudu\.test\/api\/deployments answered 403\); still watching\.\n {2}\d+ s: still watching\. The latest, at /);
+  assert.doesNotMatch(text, /Kudu has not answered properly/);
+});
+
+test("a listed answer that Kudu answers 500 to reading ends the wait at its limit: Kudu is not answering", async () => {
+  const { code, w, text } = await run({ answerStatus: () => 500 });
+  assert.equal(code, 1, text);
+  assert.deepEqual(sends(w), []);
+  assert.equal(w.posts.length, 0);
+  assert.match(text, /Refused\. Nothing was sent:\n {2}- Kudu is not answering: kudu\.test\/api\/vfs\/data\/backup-requests\/[^ ]+\.json answered 500 after 0 s\. The site answers 200\./);
+  assert.doesNotMatch(text, /--byte-copy/, text);
+});
+
+test("--byte-copy: a 500 to the database read is Kudu not answering", async () => {
+  const { code, w, text } = await run({ dbStatus: 500 }, ["--byte-copy"]);
+  assert.equal(code, 1, text);
+  assert.equal(w.posts.length, 0);
+  assert.match(text, /- Kudu is not answering: kudu\.test\/api\/vfs\/data\/calories\.db answered 500 after 0 s\. The site answers 200\./);
+  assert.doesNotMatch(text, /when asked for the database/);
+});
+
+test("the seconds in a 'gave no answer' line are rounded to the nearest whole second", async () => {
+  // Resource Manager's answer about the app fails as a time limit does, after exactly ms on the clock.
+  for (const [ms, seconds] of [[1400, 1], [1600, 2]]) {
+    const { code, w, text } = await run({
+      before: (dir, w) => {
+        const fetch = w.fetch;
+        w.fetch = async (url, init) => {
+          if (!url.includes("/sites/snapandlog?")) return fetch(url, init);
+          w.advance(w.now() + ms);
+          throw timedOut();
+        };
+      },
+    });
+    assert.equal(code, 1, text);
+    assert.equal(w.posts.length, 0);
+    assert.ok(text.includes(`/snapandlog gave no answer in ${seconds} s (The operation was aborted due to timeout).`), text);
+  }
 });
 
 test("Kudu not answering while the site is down too does not say to wait an hour", async () => {

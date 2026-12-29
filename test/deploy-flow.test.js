@@ -969,6 +969,13 @@ test("a 500 from Kudu mid-build: the heartbeat says Kudu has not answered proper
   assert.match(text, /still watching\. Kudu has not answered properly since .* \(it answered 500\); its last good answer was at /);
 });
 
+test("a 403 from Kudu mid-build does not make the heartbeat say Kudu has not answered properly", async () => {
+  const { code, w, text } = await run({ kuduDownStatus: 403, onTaken: (w, b) => (w.kuduDown = [b.received + 15_000, b.received + 3 * MINUTE]) });
+  assert.equal(code, 0, text);
+  assert.equal(w.posts.length, 1);
+  assert.doesNotMatch(text, /Kudu has not answered properly/);
+});
+
 test("a listed answer that Kudu answers 500 to reading ends the wait at its limit: Kudu is not answering", async () => {
   const { code, w, text } = await run({ answerStatus: () => 500 });
   assert.equal(code, 1, text);

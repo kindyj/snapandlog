@@ -51,12 +51,13 @@ function Invoke-Az([string[]]$azArgs, [string]$secret) {
         return ('t' * 120)
     }
     if ($azArgs -contains 'set') {
-        # Sends on what az was given to save: the text of the one @file, or else the arguments as they
-        # are, which the test cannot read and so fails on.
+        # Sends on the arguments of the call, those that follow --settings, and, when that is one
+        # @file, the file's text.
         $given = @()
         for ($i = [array]::IndexOf($azArgs, '--settings') + 1; $i -lt $azArgs.Count -and $azArgs[$i] -notlike '-*'; $i++) { $given += $azArgs[$i] }
-        $body = $given -join ' '
-        if ($given.Count -eq 1 -and $given[0] -like '@*') { $body = [System.IO.File]::ReadAllText($given[0].Substring(1)) }
+        $file = $null
+        if ($given.Count -eq 1 -and $given[0] -like '@*') { $file = [System.IO.File]::ReadAllText($given[0].Substring(1)) }
+        $body = @{ arguments = @($azArgs); settings = @($given); file = $file } | ConvertTo-Json -Compress
         Invoke-RestMethod -Method Post -Uri "\${site}stand-in/save" -Body $body | Out-Null
     }
     if ($azArgs -contains 'list') {
@@ -95,7 +96,7 @@ if ($az) { Write-Host "ERRORS KEPT: $($Error | Out-String)" }
  * headers and the start of a body and nothing more. `keyFile` gives the script a key file. Returns what was
  * printed, the pretend seconds before the save and from the save to the end, how many times
  * /api/config was asked after the restart, the requests in order, whether the key file is left, and,
- * for each save, the settings it gave.
+ * for each save, what az was given.
  */
 async function run(name, {
   takes = 40, oldMail = false, newMail = true, failed = 0, stale = [], broken = [], newId = NEW,
@@ -204,7 +205,7 @@ const ALREADY = /Azure already holds this key.*so nothing was saved/;
 const ago = (seconds) => new Date(Date.now() - seconds * 1000).toISOString();
 const FINISHED = (seconds) => ({ complete: true, received_time: ago(seconds + 300), end_time: ago(seconds) });
 const UNFINISHED = (seconds) => ({ complete: false, received_time: ago(seconds), end_time: null });
-// Listed ahead of the one a test is about: one that refuses nothing.
+// Listed before and after the one a test is about: one that refuses nothing.
 const OLDER = () => FINISHED(86_400);
 // What Azure holds when it already holds all that the script would save: its own settings only.
 const SAME = (name) => ({
@@ -281,22 +282,43 @@ for (const name of SCRIPTS) {
   // The script reads the real clock. A deploy only gets older while it does, so the side that saves
   // can sit just past a limit.
   test(`${name} saves once a deploy finished more than 2 minutes ago`, { skip }, async () => {
-    const { said, saved } = await run(name, { deploys: () => [OLDER(), FINISHED(125)] });
+    const { said, saved } = await run(name, { deploys: () => [OLDER(), FINISHED(125), OLDER()] });
     assert.equal(saved, true, said);
     assert.match(said, DONE[name]);
     assert.doesNotMatch(said, /THREW/);
   });
 
   test(`${name} saves when a deploy that has not finished was received more than 30 minutes ago`, { skip }, async () => {
-    const { said, saved } = await run(name, { deploys: () => [OLDER(), UNFINISHED(30 * 60 + 5)] });
+    const { said, saved } = await run(name, { deploys: () => [OLDER(), UNFINISHED(30 * 60 + 5), OLDER()] });
     assert.equal(saved, true, said);
     assert.match(said, DONE[name]);
     assert.doesNotMatch(said, /THREW/);
   });
 
+  // Past the hour, the minutes part of each of these ages is inside its limit, though the age is not.
+  for (const [what, deploy] of [
+    ["finished 60 minutes 30 seconds ago", () => FINISHED(60 * 60 + 30)],
+    ["has not finished and was received 65 minutes ago", () => UNFINISHED(65 * 60)],
+  ]) {
+    test(`${name} saves when a deploy ${what}`, { skip }, async () => {
+      const { said, saved } = await run(name, { deploys: () => [OLDER(), deploy(), OLDER()] });
+      assert.equal(saved, true, said);
+      assert.match(said, DONE[name]);
+      assert.doesNotMatch(said, /THREW/);
+    });
+  }
+
   test(`${name} saves each of its settings once, with its own value`, { skip }, async () => {
     const { said, writes } = await run(name);
-    assert.deepEqual(writes, [SAME(name)], said);
+    assert.equal(writes.length, 1, said);
+    const [{ arguments: args, settings, file }] = writes;
+    assert.equal(args.filter((arg) => arg.startsWith("--settings")).length, 1, said);
+    assert.equal(settings.length, 1, said);
+    assert.match(settings[0], /^@/);
+    for (const value of Object.values(SAME(name))) {
+      assert.ok(!args.some((arg) => arg.includes(value)), "a saved value is an argument of the call");
+    }
+    assert.deepEqual(JSON.parse(file), SAME(name), said);
   });
 
   for (const [when, situation] of [
@@ -319,13 +341,13 @@ for (const name of SCRIPTS) {
 for (const using of shells.length ? shells : [undefined]) {
   for (const name of SCRIPTS) {
     test(`${using}: ${name} saves nothing for 2 minutes after a deploy finished`, { skip }, async () => {
-      const { said, saved } = await run(name, { using, deploys: () => [OLDER(), FINISHED(100)] });
+      const { said, saved } = await run(name, { using, deploys: () => [OLDER(), FINISHED(100), OLDER()] });
       assert.match(said, /THREW: A deploy finished at .* and the app is restarting\. Nothing was changed\./);
       assert.equal(saved, false, said);
     });
 
     test(`${using}: ${name} saves nothing for 30 minutes after a deploy that has not finished was received`, { skip }, async () => {
-      const { said, saved } = await run(name, { using, deploys: () => [OLDER(), UNFINISHED(29.5 * 60)] });
+      const { said, saved } = await run(name, { using, deploys: () => [OLDER(), UNFINISHED(29.5 * 60), OLDER()] });
       assert.match(said, /THREW: A deploy received at .* is still running/);
       assert.equal(saved, false, said);
     });

@@ -50,7 +50,15 @@ function Invoke-Az([string[]]$azArgs, [string]$secret) {
         Invoke-RestMethod -Uri "\${site}stand-in/token" | Out-Null
         return ('t' * 120)
     }
-    if ($azArgs -contains 'set') { Invoke-RestMethod -Uri "\${site}stand-in/save" | Out-Null }
+    if ($azArgs -contains 'set') {
+        # Sends on what az was given to save: the text of the one @file, or else the arguments as they
+        # are, which the test cannot read and so fails on.
+        $given = @()
+        for ($i = [array]::IndexOf($azArgs, '--settings') + 1; $i -lt $azArgs.Count -and $azArgs[$i] -notlike '-*'; $i++) { $given += $azArgs[$i] }
+        $body = $given -join ' '
+        if ($given.Count -eq 1 -and $given[0] -like '@*') { $body = [System.IO.File]::ReadAllText($given[0].Substring(1)) }
+        Invoke-RestMethod -Method Post -Uri "\${site}stand-in/save" -Body $body | Out-Null
+    }
     if ($azArgs -contains 'list') {
         $name = ($azArgs -join ' ') -replace ".*name=='(\\w+)'.*", '$1'
         $value = [string](Invoke-RestMethod -Uri "\${site}stand-in/list?name=$name")
@@ -81,19 +89,22 @@ if ($az) { Write-Host "ERRORS KEPT: $($Error | Out-String)" }
  * the new one names itself `newId`. `failed` requests for /api/version fail first. `stale` and
  * `broken` number the requests for /api/config after the restart (from 1) that the old process
  * answers, or that fail. `held` is what Azure holds before the save, by setting name, where it is not
- * HELD. `deploying` has Kudu report a deploy under way. `kuduDown` has Kudu close the connection with
- * no answer. `skipCheck` runs the script as with -SkipDeployCheck. `stall` says which requests get
+ * HELD. `deploying` has Kudu report a deploy under way. `deploys` gives what Kudu lists, called when
+ * it is asked. `kuduStatus` has Kudu answer with that HTTP status. `kuduDown` has Kudu close the
+ * connection with no answer. `skipCheck` runs the script as with -SkipDeployCheck. `stall` says which requests get
  * headers and the start of a body and nothing more. `keyFile` gives the script a key file. Returns what was
  * printed, the pretend seconds before the save and from the save to the end, how many times
- * /api/config was asked after the restart, the requests in order, and whether the key file is left.
+ * /api/config was asked after the restart, the requests in order, whether the key file is left, and,
+ * for each save, the settings it gave.
  */
 async function run(name, {
   takes = 40, oldMail = false, newMail = true, failed = 0, stale = [], broken = [], newId = NEW,
-  held = {}, deploying = false, kuduDown = false, skipCheck = false, stall = () => false, ask = "", wait = "", keyFile = false, using = shell, az = "",
+  held = {}, deploying = false, deploys, kuduStatus, kuduDown = false, skipCheck = false, stall = () => false, ask = "", wait = "", keyFile = false, using = shell, az = "",
 } = {}) {
   let now = 0;
   let saved = null;
   let configAsks = 0;
+  const writes = [];
   const events = [];
   const agents = [];
   const restarted = () => saved !== null && now - saved >= takes;
@@ -104,7 +115,19 @@ async function run(name, {
     const word = url.pathname.split("/").pop();
     if (word !== "sleep") events.push(word === "deployments" ? "kudu" : word);
     if (url.pathname === "/stand-in/sleep") now += Number(url.searchParams.get("s"));
-    if (url.pathname === "/stand-in/save") saved = now;
+    if (url.pathname === "/stand-in/save") {
+      saved = now;
+      let body = "";
+      req.setEncoding("utf8").on("data", (part) => { body += part; });
+      return req.on("end", () => {
+        try {
+          writes.push(JSON.parse(body));
+        } catch {
+          writes.push(body);
+        }
+        json({});
+      });
+    }
     if (url.pathname === "/stand-in/list") {
       const setting = url.searchParams.get("name");
       const value = (saved !== null ? stored[setting] : held[setting]) ?? HELD;
@@ -112,6 +135,9 @@ async function run(name, {
     }
     if (url.pathname === "/kudu/api/deployments") {
       if (kuduDown) return req.socket.destroy();
+      // The body is an empty list, so that only the status says that this is no answer.
+      if (kuduStatus) return res.writeHead(kuduStatus, { "Content-Type": "application/json" }).end("[]");
+      if (deploys) return json(deploys());
       return json(deploying ? [{ complete: false, received_time: new Date().toISOString() }] : []);
     }
     if (url.pathname.startsWith("/api/")) {
@@ -155,7 +181,7 @@ async function run(name, {
     assert.ok(!said.includes(HELD), "the value Azure held is not printed");
     for (const agent of agents) assert.match(agent ?? "", /^Mozilla\/5\.0 \(Windows NT[^)]*\) PowerShell\/\d+\.\d+/);
     return {
-      said, events, configAsks, saved: saved !== null, keyFileLeft: fs.existsSync(file),
+      said, events, configAsks, writes, saved: saved !== null, keyFileLeft: fs.existsSync(file),
       before: saved, seconds: saved === null ? null : now - saved,
     };
   } finally {
@@ -174,6 +200,12 @@ const OTHERS = SCRIPTS.slice(1);
 const DONE = { "set-resend-key.ps1": ON };
 for (const name of OTHERS) DONE[name] = /Done\. (The settings are saved and t|T)he restarted app is answering/;
 const ALREADY = /Azure already holds this key.*so nothing was saved/;
+// Deployments as Kudu lists them, made when it is asked, so many seconds old.
+const ago = (seconds) => new Date(Date.now() - seconds * 1000).toISOString();
+const FINISHED = (seconds) => ({ complete: true, received_time: ago(seconds + 300), end_time: ago(seconds) });
+const UNFINISHED = (seconds) => ({ complete: false, received_time: ago(seconds), end_time: null });
+// Listed ahead of the one a test is about: one that refuses nothing.
+const OLDER = () => FINISHED(86_400);
 // What Azure holds when it already holds all that the script would save: its own settings only.
 const SAME = (name) => ({
   "set-resend-key.ps1": { RESEND_API_KEY: KEY },
@@ -236,6 +268,37 @@ for (const name of SCRIPTS) {
     }
   });
 
+  test(`${name} saves nothing when Kudu answers with an error status, whether or not Azure holds the value`, { skip }, async () => {
+    for (const [kuduStatus, held] of [[503, {}], [503, SAME(name)], [401, {}]]) {
+      const { said, saved, events, keyFileLeft } = await run(name, { kuduStatus, held, keyFile: true });
+      assert.match(said, /THREW: Could not ask Kudu whether a deploy is under way\. Nothing was changed\./);
+      assert.ok(events.includes("kudu"), said);
+      assert.equal(saved, false, said);
+      assert.equal(keyFileLeft, true, said);
+    }
+  });
+
+  // The script reads the real clock. A deploy only gets older while it does, so the side that saves
+  // can sit just past a limit.
+  test(`${name} saves once a deploy finished more than 2 minutes ago`, { skip }, async () => {
+    const { said, saved } = await run(name, { deploys: () => [OLDER(), FINISHED(125)] });
+    assert.equal(saved, true, said);
+    assert.match(said, DONE[name]);
+    assert.doesNotMatch(said, /THREW/);
+  });
+
+  test(`${name} saves when a deploy that has not finished was received more than 30 minutes ago`, { skip }, async () => {
+    const { said, saved } = await run(name, { deploys: () => [OLDER(), UNFINISHED(30 * 60 + 5)] });
+    assert.equal(saved, true, said);
+    assert.match(said, DONE[name]);
+    assert.doesNotMatch(said, /THREW/);
+  });
+
+  test(`${name} saves each of its settings once, with its own value`, { skip }, async () => {
+    const { said, writes } = await run(name);
+    assert.deepEqual(writes, [SAME(name)], said);
+  });
+
   for (const [when, situation] of [
     ["Kudu cannot be asked", { kuduDown: true }],
     ["a deploy is under way", { deploying: true }],
@@ -243,10 +306,28 @@ for (const name of SCRIPTS) {
     test(`${name} with -SkipDeployCheck does not ask about a deploy, warns, and saves when ${when}`, { skip }, async () => {
       const { said, saved, events } = await run(name, { ...situation, skipCheck: true });
       assert.deepEqual(events.filter((event) => event === "token" || event === "kudu"), [], said);
-      assert.match(said, /WARNING: Not checking whether a deploy is under way \(-SkipDeployCheck\)/);
+      assert.match(said, /WARNING: Not checking whether a deploy is under way \(-SkipDeployCheck\)\. If one is, saving the setting cuts it off, and the site is down until it is deployed again\./);
       assert.equal(saved, true, said);
       assert.match(said, DONE[name]);
       assert.doesNotMatch(said, /THREW/);
+    });
+  }
+}
+
+// Both PowerShells are run, since each reads Kudu's times in its own way. The script reads the real
+// clock, so each deploy here is left 20 seconds or more short of its limit.
+for (const using of shells.length ? shells : [undefined]) {
+  for (const name of SCRIPTS) {
+    test(`${using}: ${name} saves nothing for 2 minutes after a deploy finished`, { skip }, async () => {
+      const { said, saved } = await run(name, { using, deploys: () => [OLDER(), FINISHED(100)] });
+      assert.match(said, /THREW: A deploy finished at .* and the app is restarting\. Nothing was changed\./);
+      assert.equal(saved, false, said);
+    });
+
+    test(`${using}: ${name} saves nothing for 30 minutes after a deploy that has not finished was received`, { skip }, async () => {
+      const { said, saved } = await run(name, { using, deploys: () => [OLDER(), UNFINISHED(29.5 * 60)] });
+      assert.match(said, /THREW: A deploy received at .* is still running/);
+      assert.equal(saved, false, said);
     });
   }
 }

@@ -532,6 +532,23 @@ for (const using of shells.length ? shells : [undefined]) {
   }
 }
 
+// The script's own Invoke-Az runs here, so its failure is the real one. The stand-in az holds some
+// other value, so that there is something to save, and tells the server of a save.
+for (const name of SCRIPTS) {
+  test(`${name} saves nothing when az cannot give a token for Kudu`, { skip }, async () => {
+    const az = [
+      "$all = $args -join ' '",
+      "if ($all -match 'get-access-token') { 'made-up az error'; exit 1 }",
+      "if ($all -match 'appsettings set') { Invoke-RestMethod -Uri \"${site}stand-in/save\" -Method Post -Body '{}' | Out-Null; exit 0 }",
+      "'some-other-value'; exit 0",
+    ].join("\n");
+    const { said, saved, events } = await run(name, { az });
+    assert.match(said, /THREW: az account get-access-token --resource failed:/);
+    assert.ok(!events.includes("kudu"), said);
+    assert.equal(saved, false, said);
+  });
+}
+
 // Read from the text: the runs above shorten these.
 test("one request is waited for 20 seconds, and the restart for 6 minutes", () => {
   const source = fs.readFileSync(path.join(root, "scripts", "wait-for-restart.ps1"), "utf8");

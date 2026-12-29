@@ -111,7 +111,9 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 | Firefox, from 63 | Supported; the `"cache"` type was removed from 94 to 137 and is back in 138 and later. |
 | Safari 17 and later (iOS Safari the same) | Supported; the `"cache"` type is plain. |
 
-- Under `npm start`, a file edited after the server started is not served until a restart: the bytes, tags and page are read once.
+- Under `npm start`, the page and the four versioned files are read, and the files' tags worked out, once, at start. An edit to one of them after that is not served at its usual address until a restart.
+  - Every other file in `public/` (the static pages, the icons, `manifest.webmanifest`, `legal.css`, the licence texts in `vendor/`) is served from disk, so an edit to it is sent on the next request, without a restart.
+  - So is `public/index.html` at a spelling that goes on to `express.static`, such as `/index%2ehtml` ("Security headers" above).
   - Under `npm run dev` only (`npm_lifecycle_event` is `dev` and the site is not a real one; `npm start`, which Azure runs, never), `frontEndFromDisk` reads the four files and the page from disk on every request and answers the four `no-cache` (the page is `no-store` either way), so edit and refresh works.
   - The immutable answer is never given then, and `X-Front-End-Version` is worked out from the files on each request too, so an edit shows no false "new version" notice (issue #150).
   - The condition is `frontEndFromDiskOn` in `server/app.js`, tested, including that it is off on a real site.

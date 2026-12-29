@@ -973,6 +973,8 @@ test("a 403 from Kudu mid-build does not make the heartbeat say Kudu has not ans
   const { code, w, text } = await run({ kuduDownStatus: 403, onTaken: (w, b) => (w.kuduDown = [b.received + 15_000, b.received + 3 * MINUTE]) });
   assert.equal(code, 0, text);
   assert.equal(w.posts.length, 1);
+  // The watch names the 403, and a heartbeat is printed next, while Kudu still answers it.
+  assert.match(text, /kudu\.test\/api\/deployments answered 403\); still watching\.\n {2}\d+ s: still watching\. The latest, at /);
   assert.doesNotMatch(text, /Kudu has not answered properly/);
 });
 

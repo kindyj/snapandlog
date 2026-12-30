@@ -86,7 +86,7 @@ You have these rights wherever you live.
 
 ## Changes to this policy
 
-When I change this policy, I will change its effective date, and the current policy is always on this page. Before the app collects a new kind of health data, or uses it for something new, I will tell you and ask for your agreement first.
+I give notice of a change to this policy, including a material one, by posting the changed policy on this page with its new effective date. Before the app collects a new kind of health data, or uses it for something new, I will tell you and ask for your agreement first.
 
 ## Contact
 

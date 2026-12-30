@@ -58,11 +58,13 @@ const STUCK_STEPS = 10;
 // A step that finds the database busy is reported to the progress callback by some versions of Node
 // (22.23.5) and tried again without a word by others (26.15.1; nodejs/node#66769). There no step
 // can be counted and no limit checked in the callback, so a copy that reports no step in this long
-// is given up as well. A step is 1 MiB, so this is far slower than the copy is ever allowed to be.
+// is given up as well. For a step of 1 MiB this is about 17 KiB/s. A copy of one or two steps is held
+// to less time by this than by copyTimeoutMs, and this is the only limit on a copy made in one step,
+// which never calls progress.
 const COPY_STALL_MS = 60 * 1000;
 // Copies given up that way which node:sqlite has not ended yet: it has no way to stop one, so the copy
-// goes on until the database is free, and ends at the next step it reports. No backup starts
-// another meanwhile.
+// goes on until the database is free, and ends at the next step it reports, or when it is done. No
+// backup starts another meanwhile.
 const overdueCopies = new Set();
 // What to do, said in every failure that another connection or process causes. "An hour" is
 // RETRY_MS.

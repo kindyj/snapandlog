@@ -598,6 +598,51 @@ test("a copy that reports no step for its limit fails, no other starts until it 
   assert.equal(await backups.runOnce(), true, said.at(-1));
 });
 
+test("a copy that never reports a step fails at the limit too, and one done after that is removed, not uploaded, and lets the next start", async (t) => {
+  const dir = fs.mkdtempSync(path.join(tmpDir, "one-step-"));
+  const said = [];
+  let uploads = 0;
+  let release;
+  const released = new Promise((resolve) => (release = resolve));
+  t.after(release); // or a failure here would fail every backup after it
+  const backups = makeBackups({
+    db: dbWithOneMeal(), tmpDir: dir, log: (line) => said.push(line), upload: async () => (uploads += 1), copyStallMs: 200,
+    backup: async (source, file) => {
+      await released;
+      source.prepare("VACUUM INTO ?").run(file);
+    },
+  });
+  assert.equal(await backups.runOnce(), false);
+  assert.equal(
+    said.at(-1),
+    `Backup FAILED: The copy could not be made: it made no progress in 0.2 s: another connection or process may be holding the database. ${CLOSE_IT}`,
+  );
+  assert.equal(copiesStillRunning(), 1);
+  release();
+  await copiesEnded();
+  assert.deepEqual(fs.readdirSync(dir), []);
+  assert.equal(uploads, 0);
+  assert.equal(await backups.runOnce(), true, said.at(-1));
+  assert.equal(uploads, 1);
+});
+
+test("the limit on a step ends with the copy: a check and an upload that take longer than it keep their file, and the backup is stored", async () => {
+  const said = [];
+  const there = [];
+  const slowly = async (file) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    there.push(fs.existsSync(file));
+  };
+  const backups = makeBackups({
+    db: dbWithOneMeal(), tmpDir: fs.mkdtempSync(path.join(tmpDir, "slow-upload-")), log: (line) => said.push(line), copyStallMs: 200,
+    backup: async (source, file) => source.prepare("VACUUM INTO ?").run(file),
+    check: slowly,
+    upload: (name, file) => slowly(file),
+  });
+  assert.equal(await backups.runOnce(), true, said.at(-1));
+  assert.deepEqual(there, [true, true], "the copy is still there at the end of the check, and of the upload");
+});
+
 test("a copy that keeps reporting steps is stored, though all of it takes longer than the limit on one step", async () => {
   const said = [];
   const backups = makeBackups({

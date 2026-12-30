@@ -1,6 +1,6 @@
 # Snap and Log terms of use
 
-Effective date: December 24, 2026
+Effective date: December 30, 2026
 
 ## Who you are agreeing with
 
@@ -88,7 +88,7 @@ These terms are governed by the laws of the State of Michigan, and any dispute g
 
 ## Changes to these terms
 
-When I change these terms, I will change the effective date above, and the current terms are always on this page. For a change that matters to what you may do or what I owe you, I will tell you before the change takes effect, in the app or by email to the address on your account if you gave one. If you keep using the app after a change takes effect, you accept the new terms.
+When I change these terms, I will change the effective date above, and the current terms are always on this page. If you keep using the app after a change takes effect, you accept the new terms.
 
 ## Contact
 

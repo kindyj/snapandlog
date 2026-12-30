@@ -182,7 +182,7 @@ async function backToWeb(s) {
 async function smoke(s) {
   await openSignedOut(s);
   const title = await s.title();
-  check("the page title is Calorie Tracker", title === "Calorie Tracker", title);
+  check("the page title is Snap and Log", title === "Snap and Log", title);
   const h1 = await s.text(await s.css("h1"));
   check("the heading is Calorie Tracker", h1 === "Calorie Tracker", h1);
   const submit = await s.text(await s.css("form button[type=submit]"));

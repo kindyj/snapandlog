@@ -313,7 +313,7 @@ Snap and Log is run from the United States. The app, its database and its backup
 
 ## Changes to this policy
 
-When I change this policy, I will change the effective date above, and the current policy is always on this page. For a change that matters to what data the app collects, how it is used or who it is shared with, I will tell you before the change takes effect, in the app or by email to the address on your account if you gave one. Before the app collects a new kind of health data, or uses it for something new, I will ask you first.
+When I change this policy, I will change the effective date above, and the current policy is always on this page. Before the app collects a new kind of health data, or uses it for something new, I will ask you first.
 
 ## Contact
 

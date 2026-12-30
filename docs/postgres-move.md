@@ -24,6 +24,7 @@ Waiting, and not designed here:
 | The app standard's database layer: the interface, its PostgreSQL implementation, the migrations runner and the test database. It arrives as standard-owned files, through its own "Adopt version X of the app standard" issue. | Slice 1 needs the interface. Slices 18 and 19 need the rest. |
 | The app's database and its two logins, made by the owner. | Slice 22 |
 | The words of the legal pages where they describe backups and deleted data. They are the owner's. | Slice 22 |
+| How accounts deleted since a restore point are deleted again after a point-in-time restore. The answer is the owner's. | Slice 22, which records it |
 | Running the copy against the live data, and pointing the live site at PostgreSQL. Both are the owner's. | Slice 22 |
 
 ## 1. Where the code reaches the database
@@ -54,7 +55,7 @@ grep -rlE "openDb\(|new DatabaseSync\(" test
 | File | `.prepare(` lines | What it does with the database |
 | --- | --- | --- |
 | `server/db.js` | 31 | `openDb` opens the file, sets the PRAGMAs, makes the schema and runs the start-time repairs. Also `setAdmins`, `deleteAccountRows`, `raiseIdCounter`, and the shared SQL text `PHOTO_TOTALS`. |
-| `server/index.js` | 2 | Opens the database with `openDb`, then hands it to `setAdmins`, `makeBackups`, `makeDeletionRecords`, `dbSize` and `createApp`. |
+| `server/index.js` | 2 | Opens the database with `openDb`, then hands it to `setAdmins`, `makeBackups`, `makeDeletionRecords`, `dbSize` and `createApp`. Its own two statements, run when no photo store is set, count the photos kept only in Blob Storage and those waiting to be deleted from there. |
 | `server/app.js` | 52 | `transaction()`, `publicUser` and `aiAllowance`, sign-up's checks and `makeAccount`, `deleteAccount`, link tokens, the email tick, seat warnings, half-finished sign-ups, the free AI program (seats, budget, launch, seat tick), `startAiCall` and `recordUsage`, `markSaved`, `saveUser`, `allWeights`, the error handler. Shared SQL text: `LINE`, `MAY_USE_AI`, `AI_COUNTS_SQL`. |
 | `server/auth.js` | 8 | Sessions and the signed-in user: `startSession`, `endSession`, `endAllSessions`, `userById`, `currentUser`. Shared SQL text: `USER`. |
 | `server/dbsize.js` | 1 | `dbSize`, and `makeSizeGuard`, which decides when the database is big or full. |
@@ -96,8 +97,14 @@ These server modules use no database at all: `analyze.js`, `apple.js`, `barcode.
 
 1. `server/index.js` calls `openDb` and passes the handle to `createApp({ db, … })`.
 2. `createApp` puts it in `ctx`, and each `register<Area>(app, ctx)` takes it from there by name.
-3. `createApp` also passes it to `makeSizeGuard`, `makeSavedLookups`, `makePhotoCleaner`, `makePhotoMover` and `makePhotoClearer`, and as an argument to every function in `server/auth.js`.
-4. What `ctx` offers beside it runs statements too: `transaction`, `publicUser`, `saveUser`, `markSaved`, `allWeights`, `refuseWhenFull`, `storage`, `startAiCall`, `aiCall`, `recordUsage`, `makeAccount`, `finishSignup`, `findMailToken`, `findPending`, `deleteAccount`, the seats and the budget.
+3. `createApp` also passes it to `makeSizeGuard`, `makePhotoCleaner`, `makePhotoMover` and `makePhotoClearer`, and to `deleteAccountRows` in `server/db.js`. `registerMeals` passes it to `makeSavedLookups`, and `registerExport` to `createExporter`.
+4. Five functions in `server/auth.js` take it as an argument: `startSession`, `endSession`, `endAllSessions`, `userById` and `currentUser`. `createApp` and the routes call them. The file's other functions do not take it.
+5. Other names in `ctx` run statements too, themselves or through what they call:
+   - shared: `transaction`, `publicUser`, `markSaved`, `allWeights`, `refuseWhenFull`, `storage`, `photoCleaner`, `backupWarning`;
+   - accounts: `checkSignupRoom`, `checkNameFree`, `makeAccount`, `finishSignup`, `findPending`, `findMailToken`, `signOutBrowser`, `deleteAccount`;
+   - AI calls: `startAiCall`, `runAiCall`, `aiCall`, `extraAiCall`, `finish`, `giveBack`, `recordUsage`;
+   - the free AI program: `program`, `heldSeat`, `giveSeat`, `tickSeats`, `seatTick`, `freeSpend`, `budgetWarning`.
+6. `saveUser` in `ctx` runs nothing. It reads the row count of an update its caller ran. `LINE` and `MAY_USE_AI` are SQL text.
 
 `createApp` does database work while it is being built: it measures the size, runs the launch transaction, runs `seatTick()` and `sweepFeedback()`, and prepares the statements of the photo cleaner, mover and clearer. That work cannot stay in a synchronous constructor.
 
@@ -108,7 +115,7 @@ These server modules use no database at all: `analyze.js`, `apple.js`, `barcode.
 | Group | What it will need |
 | --- | --- |
 | The API tests (`api`, `auth`, `session`, `account-*`, `open-signup`, `signup-tag`, `google*`, `apple`, `app-token`, `email*`, `feedback`, `free-ai`, `aicap`, `lookups`, `log-again`, `slots`, `photo-cap`, `serving-*`, `off-products`, `store-barcode`, `label-report`, `outside-lookups`, `analyze`, `export-app`, `route-order`, `strict-context` and others). Most open `openDb(":memory:")` and seed or inspect rows with `db.prepare` directly. | One helper that gives a fresh, empty database on whichever engine the run uses, and async seeding through the interface. |
-| `test/db.test.js` | Most of it tests SQLite itself (rebuilds, added columns, PRAGMAs, repairs) and goes with SQLite. What it says about data (a table is deleted with its account, the triggers) is written again for PostgreSQL before then. |
+| `test/db.test.js` | Most of it tests SQLite itself (rebuilds, added columns, PRAGMAs, repairs) and goes with SQLite. What it says about data (a table is deleted with its account, the triggers) is written again for PostgreSQL in slice 18. |
 | `test/dbsize.test.js`, `test/deletion-records.test.js`, `test/photo-store.test.js` | The measuring query and the `VACUUM INTO` and `redo-deletions` parts are SQLite only. The rest runs on both. |
 | `test/backup.test.js`, `test/backup-requests.test.js`, the copy checks in `test/deploy-flow.test.js` | SQLite only. They go in the removal slice. |
 | `test/sql-parameters.test.js` | It checks SQLite parameter rules in the source. Slice 1 changes it to the new rule (section 3, "Parameters"). |
@@ -125,6 +132,7 @@ What every feature slice (3 to 17) does, so it is said once:
 - Every statement goes through the async interface and is awaited. The SQL is rewritten once, into the form that means the same on both engines (section 3).
 - Every row is parsed with a zod schema kept beside the query.
 - Each read-then-write place in section 4 for that area goes in one transaction.
+- A value PostgreSQL does not accept is refused before it reaches the database, with a test, even when it is only looked up (section 3, "Values that are only looked up").
 - The area's tests move to the async helper in the same pull request. No test is dropped.
 - `test/route-order.json` does not change: no route is added, moved or removed.
 - The area's doc and any line of CLAUDE.md the slice makes untrue change with it.
@@ -135,7 +143,7 @@ What every feature slice (3 to 17) does, so it is said once:
 | --- | --- | --- | --- | --- |
 | 1 | The async interface over SQLite | new `server/db-sqlite.js` and its test, `server/index.js`, `server/app.js` (`ctx`), a new test helper, `test/sql-parameters.test.js` | The standard's interface, implemented over `node:sqlite`: query, transaction, named error kinds, `$1` parameters. It has the transaction rules of section 6, choice 1. `ctx` gains it beside `db`. No existing caller moves. | The standard's interface |
 | 2 | Start-time work in an async start | `server/app.js`, `server/index.js`, `server/feedback-routes.js` (the sweep at start), `test/serve.js`, tests that build an app and send no request | The work `createApp` does on the database while it is built moves to one async start function. `index.js` and `listenOn` await it before listening. The layers of the router are still built synchronously. | 1 |
-| 3 | Sessions, the signed-in user and the size guard | `server/auth.js`, `server/dbsize.js`, `server/app.js` (`publicUser`, `aiAllowance`, the sign-in check, `refuseWhenFull`, `storage`, the error handler), `server/front-end-routes.js`, and the one-word `await` at each caller in the `*-routes.js` files | `currentUser`, `userById`, `startSession`, `endSession`, `endAllSessions`, `publicUser` and the guard become async. The error handler reads the interface's error kinds beside SQLite's codes. Helpers that synchronous transactions still call keep both forms (choice 3). | 2 |
+| 3 | Sessions, the signed-in user and the size guard | `server/auth.js`, `server/dbsize.js`, `server/app.js` (`publicUser`, `aiAllowance`, the sign-in check, `refuseWhenFull`, `storage`, the error handler), `server/app-helpers.js` (the error numbers the handler reads), `server/front-end-routes.js`, and the one-word `await` at each caller in the `*-routes.js` files | `currentUser`, `userById`, `startSession`, `endSession`, `endAllSessions`, `publicUser` and the guard become async. The error handler reads the interface's error kinds beside SQLite's codes. Helpers that synchronous transactions still call keep both forms (choice 3). | 2 |
 
 Slice 3 is the widest, because every answer that carries a user goes through `publicUser`. If its diff is too big to review whole, split it: sessions and `currentUser` first, then `publicUser` and `aiAllowance`, then the size guard.
 
@@ -146,7 +154,7 @@ Slice 3 is the widest, because every answer that carries a user goes through `pu
 | 4 | Feedback and the sign-ups report | `server/feedback-routes.js` | The four routes and the sweep. Small on purpose: it proves the pattern. | 3 |
 | 5 | Plan, weights and special dates | `server/plan-weight-routes.js`, `server/app.js` (`allWeights`, `saveUser`, `markSaved`) | All its routes. `markSaved` gains its async form. | 4 |
 | 6 | Recent food lookups | `server/lookups.js`, the lookup routes in `server/meal-routes.js` | The saved lookups. `markLogged` keeps both forms until slice 9. | 4 |
-| 7 | Counting and recording AI calls | `server/app.js` (`startAiCall`, `checkAndCount`, `extraAiCall`, `recordUsage`, `runAiCall`), `server/ai-routes.js` (`saveComparison`, `GET /api/usage`) | A call is counted, then run, then recorded, each awaited. | 4 |
+| 7 | Counting and recording AI calls | `server/app.js` (`startAiCall`, `checkAndCount`, `extraAiCall`, `finish`, `giveBack`, `release`, `recordUsage`, `runAiCall`), `server/ai-routes.js` (`saveComparison`, `GET /api/usage`) | A call is counted, then run, then recorded, each awaited. `startAiCall` asks `stopping` again inside its transaction, after the lock is held. | 4 |
 | 8 | Reading meals | `server/meal-routes.js` (`loadMeals`, `withItems`, `GET /api/days/:day`, `GET /api/meals/recent`, the photo route) | The reads. A meal's items are read for the whole batch in one query. | 5, 6 |
 | 9 | Saving, editing and deleting meals | `server/meal-routes.js` (the writes, `setPhoto`, `makePhotoRoom`, `checkNewMeal`, `checkEdit`) | The writes. The synchronous forms of `markSaved` and `markLogged` go. | 8 |
 | 10 | The two downloads | `server/export.js`, `server/export-routes.js` | The paged reads, the photo list and the daily count. | 8 |
@@ -156,7 +164,7 @@ Slice 3 is the widest, because every answer that carries a user goes through `pu
 | 14 | Accounts | `server/account-routes.js`, `server/app.js` (`checkSignupRoom`, `checkNameFree`, `makeAccount`, `deleteAccount`), `server/db.js` (`deleteAccountRows`) and `scripts/redo-deletions.mjs`, which calls it | Sign-up, sign-in, consent, name and deletion. Every match on a name goes through one shared piece of SQL. | 13 |
 | 15 | Google and Apple sign-in | `server/provider-routes.js`, `server/app.js` (`finishSignup`, `findPending`, `sweepPendingSignups`) | The callback, the app's routes, linking and unlinking. | 14 |
 | 16 | Photo cleaner, mover and clearer | `server/photos.js`, `server/photo-move.js`, `server/photo-clear.js` | The three background workers. | 9 |
-| 17 | The last callers, and the end of the synchronous handle | `server/backup.js` (`makeDeletionRecords`), `server/db.js` (`setAdmins`), `server/index.js`, `server/app.js` (`transaction()`, `ctx`) | The remaining callers move. `transaction()` and the second forms of shared helpers are deleted. `db` leaves `ctx`. A test fails if a file other than the SQLite ones names `node:sqlite` or calls `.prepare(`. | 5 to 16 |
+| 17 | The last callers, and the end of the synchronous handle | `server/backup.js` (`makeDeletionRecords`), `server/db.js` (`setAdmins`), `server/index.js` (its two photo counts too), `server/app-helpers.js`, `server/app.js` (`transaction()`, `ctx`) | The remaining callers move. `WRITE_FAILED_CODES` moves from `server/app-helpers.js` into `server/db-sqlite.js`. `transaction()` and the second forms of shared helpers are deleted. `db` leaves `ctx`. A test fails if a file other than the SQLite ones names `node:sqlite` or calls `.prepare(`. | 5 to 16 |
 
 Slices 5, 6 and 7 do not depend on one another's code. They are still done one at a time, because all of them edit `server/app.js` or its tests.
 
@@ -164,17 +172,17 @@ Slices 5, 6 and 7 do not depend on one another's code. They are still done one a
 
 | # | Title | Files | What changes | Depends on |
 | --- | --- | --- | --- | --- |
-| 18 | The PostgreSQL schema, and a test that it matches | migration 1, the schema-match test, `package.json`, `.github/workflows/test.yml` | The whole current schema as entry 1, with its triggers and indexes. The test reads both catalogs and compares tables, columns, nullability, keys, checks, unique indexes and delete rules. The differences it allows are a named list in the test. CI gains a PostgreSQL 17 service. | 1, and the standard's PostgreSQL implementation, migrations runner and test database |
-| 19 | The app runs on PostgreSQL when the setting is there | `server/index.js`, `server/dbsize.js`, `server/shutdown.js`, the test helper, `.env.example`, CI | The setting picks the engine; absent means SQLite. The whole suite runs on PostgreSQL in CI, and on SQLite as well until the removal. On PostgreSQL the file backup, its warning and backup requests are off, the size comes from PostgreSQL, and the pool is closed last at shutdown. | 17, 18 |
-| 20 | Deploying an app that is on PostgreSQL | `scripts/deploy.mjs`, `scripts/deploy-rules.mjs`, their tests, `docs/deploy.md` | The script learns from the running app which engine it is on. On PostgreSQL it asks for no backup and downloads no database file. On SQLite nothing changes. | 19 |
+| 18 | The PostgreSQL schema, and a test that it matches | migration 1, the schema-match test, the data tests of `test/db.test.js` written again for PostgreSQL, `package.json`, `.github/workflows/test.yml` | The whole current schema as entry 1, with its triggers and indexes. The test reads both catalogs and compares tables, columns, nullability, keys, checks, unique indexes and delete rules. The differences it allows are a named list in the test. CI gains a PostgreSQL 17 service. | 1, and the standard's PostgreSQL implementation, migrations runner and test database |
+| 19 | The app runs on PostgreSQL when the setting is there | `server/index.js`, `server/app.js` (the health route), `server/dbsize.js`, `server/shutdown.js`, the test helper, `test/route-order.json`, `.env.example`, CI | The setting picks the engine; absent means SQLite. The whole suite runs on PostgreSQL in CI, and on SQLite as well until the removal. On PostgreSQL the file backup, its warning and backup requests are off, the size comes from PostgreSQL, and the pool is closed last at shutdown. The slice also adds a small health route, `GET /api/health`: it runs one statement and answers whether the database answered, and which engine it is. Today `/api/version` says which commit runs and reads no database. The new route changes `test/route-order.json`. The slice settles and tests what clears "full" on PostgreSQL (choice 11), and checks whether the test job's time limit in `.github/workflows/test.yml` (`timeout-minutes`) must be raised for two engines. | 17, 18 |
+| 20 | Deploying an app that is on PostgreSQL | `scripts/deploy.mjs`, `scripts/deploy-rules.mjs`, their tests, `docs/deploy.md` | The script learns from the running app's health route which engine it is on. On PostgreSQL it asks for no backup and downloads no database file. On SQLite nothing changes. | 19 |
 | 21 | The copy script | new `scripts/copy-to-postgres.mjs` and its test, `docs/postgres-move.md` | Copies a SQLite file into PostgreSQL and proves it. See "What the copy must do" below. Built and proved on made-up data only. | 18 |
-| 22 | The owner's runbook: the live copy and the switch | a doc, and an issue labelled `needs: josh` | The exact commands, what to check before and after, and how to go back. The owner runs them. No app code. | 19, 20, 21, and the owner's database and logins |
+| 22 | The owner's runbook: the live copy and the switch | a doc, and an issue labelled `needs: josh` | The exact commands, what to check before and after, and how to go back. It also records how accounts deleted since a restore point are deleted again after a point-in-time restore; that answer is the owner's. The owner runs the commands. No app code. | 19, 20, 21, and the owner's database and logins |
 
 ### Step D: the end of SQLite
 
 | # | Title | Files | What changes | Depends on |
 | --- | --- | --- | --- | --- |
-| 23 | Remove SQLite | `server/db.js`, `server/db-sqlite.js`, the copy half of `server/backup.js`, `server/backup-check.js`, `server/backup-requests.js`, `scripts/redo-deletions.mjs`, `scripts/copy-to-postgres.mjs`, the SQLite parts of `scripts/deploy.mjs` and `scripts/accuracy-pilot.mjs`, `azure/` (the backup role and lifecycle rule), their tests, `docs/backups.md`, `docs/limits-and-storage.md`, `docs/deploy.md`, `docs/hosting.md`, `README.md`, `.env.example`, CLAUDE.md, this file | SQLite, its file backup and their docs go, in a pull request of their own. If it is too big to review whole, code and tests go first and docs second. | 22, then 7 days live on PostgreSQL with health ok and no return to SQLite |
+| 23 | Remove SQLite | `server/db.js`, `server/db-sqlite.js`, the copy half of `server/backup.js`, `server/backup-check.js`, `server/backup-requests.js`, `scripts/redo-deletions.mjs`, `scripts/copy-to-postgres.mjs`, the SQLite parts of `scripts/deploy.mjs` and `scripts/accuracy-pilot.mjs`, `azure/` (the backup role and lifecycle rule), their tests, `docs/backups.md`, `docs/limits-and-storage.md`, `docs/deploy.md`, `docs/hosting.md`, `README.md`, `.env.example`, CLAUDE.md, this file | SQLite, its file backup and their docs go, in a pull request of their own. If it is too big to review whole, code and tests go first and docs second. | 22, then 7 days live on PostgreSQL with no return to SQLite, and with the health route of slice 19 answering ok |
 
 Before slice 23, search again for `sqlite`, `calories.db`, `SQLITE_JOURNAL` and `backup` across the whole repository.
 
@@ -242,7 +250,7 @@ In PostgreSQL `now()` is the time the transaction started, not the time of the s
 | `MAX(a, b)` with two arguments | `programReport` (`server/ai-routes.js`), `seatWarnings`, `heldSeat`, `tickSeats` (`server/app.js`); `makeSignupDays`, `raiseIdCounter` (`server/db.js`, SQLite only) | Both: `CASE WHEN a >= b THEN a ELSE b END`. PostgreSQL's `GREATEST` is not in SQLite, and it treats NULL differently. The arguments here are never NULL. |
 | `x IS 1` | `MAY_USE_AI` in `server/app.js` | Both: `x IS NOT DISTINCT FROM 1`. |
 | `x IS NOT ?` | The consent insert in `server/account-routes.js` | Both: `x IS DISTINCT FROM $n`. |
-| A comparison as a column (`has_password`, `has_photo`, `may_use_ai`) | `USER` (`server/auth.js`), `server/export.js`, `server/ai-routes.js` | Both. SQLite answers 0 or 1 and PostgreSQL true or false; the row's zod schema turns either into a boolean. |
+| A comparison as a column (`has_password`, `has_photo`, `may_use_ai`) | `USER` (`server/auth.js`), `server/export.js`, `server/ai-routes.js` | Both. SQLite answers 0 or 1 and PostgreSQL true or false; the row's zod schema turns either into a boolean. `has_photo` can also be NULL on both engines, for a meal with no photo of either kind. Its schema allows that and reads it as no photo. |
 | A parameter in the select list of `INSERT … SELECT` | `writePhotoParts` and the copy of a photo in `POST /api/meals`, `POINT_AT`, the launch's seats, the consent | Both: `CAST($1 AS BIGINT)` or `CAST($1 AS TEXT)`. PostgreSQL cannot always work out the type. |
 | `INTEGER` | Ids, counts, times in seconds and in milliseconds (`outside_misses.checked_at`) | `BIGINT`. SQLite integers have 64 bits, and two cursors start at `Number.MAX_SAFE_INTEGER`. |
 | `TEXT PRIMARY KEY` with no `NOT NULL`, which SQLite lets hold NULL | `sessions`, `outside_misses`, `pending_signups`, `mail_tokens`, `mail_days`, `signup_days` | A PostgreSQL primary key is never NULL. A named difference in the schema-match test. |
@@ -253,6 +261,11 @@ In PostgreSQL `now()` is the time the transaction started, not the time of the s
 | `setReadBigInts` | `readsBig` in `server/export.js` | Goes in slice 10. The safe-range rule above replaces it. |
 
 **Loose typing.** SQLite stores what it is given: an `INTEGER` column keeps 1.5 as it is, and a `TEXT` column turns the number 5 into `'5'`. PostgreSQL refuses or converts. So each write passes a value already of the column's type, which the request's zod schema checks, and the copy checks every stored value. PostgreSQL text also cannot hold the character with code zero; each slice makes sure the free text its area saves cannot hold one.
+
+**Values that are only looked up.** SQLite finds nothing for a value no row could hold. PostgreSQL answers the same value with an error. So each slice checks such a value first and gives the answer it gives today for "not found". The cases known now:
+
+- An id from an address must fit in 64 bits, and the check is `Number.isSafeInteger`. `ownMealId` in `server/meal-routes.js` checks `Number.isInteger` today (slices 8 and 9), and so does `lookupId` there (slice 6).
+- A name that is looked up at sign-in must not hold the character with code zero (slice 14).
 
 **JSON.** No SQL uses `json_extract` or any other JSON function. `food_lookups.answer` and `comparison_results.estimate` are text that JavaScript parses. They stay text.
 
@@ -310,6 +323,8 @@ The interface gives each error a kind, so no route reads an engine's code.
 
 Today a handler's statements run in one synchronous stretch, and nothing else runs in between. Once each statement is awaited, that is no longer given. It has to be written down as a transaction. In every row below, **this read and this write go inside one transaction**, which takes the app's lock first. Every check named is made inside it, not only before it.
 
+A lone statement that reads a condition and writes on it runs inside a locked transaction too. On PostgreSQL its read sees only what was committed when the statement began. A lone write that depends on nothing it reads needs no transaction of its own.
+
 ### Accounts and sessions
 
 | File and function | Read | Written |
@@ -317,9 +332,9 @@ Today a handler's statements run in one synchronous stretch, and nothing else ru
 | `server/app.js` `checkSignupRoom`, `checkNameFree`, `makeAccount`; `POST /api/register` | The day's sign-ups, the size, whether the name is free | The account, its day's count, its consent, its address |
 | `server/app.js` `finishSignup` | The half-finished sign-up, whether the Google or Apple identity is known, whether the name is free | The account, its identity; the half-finished sign-up is deleted |
 | `server/auth.js` `startSession` | Which sessions are the newest | The old session, the expired ones and the surplus are deleted; the new one is added |
-| `POST /api/login` | The account is still there and its password is the one checked | The session. The new hash is written only where the old one still stands, as now. |
+| `POST /api/login` | The account is still there and its password is the one checked | The session. The new hash is written only where the old one still stands, as now: one statement, in a locked transaction of its own. |
 | `PUT /api/me/name` | The day's count of tries, whether the name is taken | The count, the name |
-| `POST /api/me/consent` | The newest consent's version | The new consent. One statement today; it stays one. |
+| `POST /api/me/consent` | The newest consent's version | The new consent. It stays one statement, run inside a locked transaction. |
 | `DELETE /api/me`, `deleteAccount`, `deleteAccountRows` | The role, the Apple link | The account and everything that goes with it |
 
 Two answers must not undo what was written before them. The count of tries at a name is kept when the name turns out to be taken, and `POST /api/email/verify` deletes the link when the address is already confirmed elsewhere. In both, "taken" is an answer the transaction returns, not an error thrown inside it.
@@ -334,7 +349,7 @@ Two answers must not undo what was written before them. The count of tries at a 
 | `POST /api/email/verify` | The token, the account, whether another account has confirmed the address | The confirmation, the tokens |
 | `PUT /api/me/email`, `DELETE /api/me/email` | The account and its present address | The address, the tokens |
 | `server/app.js` `mailTick` | The day's counts, each ask's account, its newest token | The tokens, the counts. The emails are sent after the commit, as now. |
-| `server/app.js` `seatWarnings` | Which seats are due a warning | `warned_at`, later, once the email is sent. The network call stays outside, and the later update still asks that the seat is held, as now. |
+| `server/app.js` `seatWarnings` | Which seats are due a warning | `warned_at`, later, once the email is sent. The network call stays outside, and the later update still asks that the seat is held, as now: one statement, in a locked transaction of its own. |
 
 ### Google and Apple
 
@@ -357,8 +372,9 @@ The call to Google or Apple comes first, outside. The account is read inside the
 | `DELETE /api/meals/:id` | The meal is this person's | The meal is deleted. The person's id is in the `DELETE` too. |
 | `server/lookups.js` `reuse`, `use` | The saved lookup | It goes to the top |
 | `server/lookups.js` `save` | The size, the lookups past the limit | The lookup; the oldest are deleted |
-| `server/lookups.js` `text`, then `replace` | The lookup's text, before the AI is asked | The new answer, only if the lookup is still there. The AI call stays outside. |
+| `server/lookups.js` `text`, then `replace` | The lookup's text, before the AI is asked; then the next place at the top | The new answer at that place, only if the lookup is still there: one statement, in a locked transaction. The AI call stays outside. |
 | `server/export.js` `takeDownload` | The day's count | The count, and older days are deleted |
+| `server/export.js` `giveBackDownload` | The day's count | One taken off it; the row is deleted once it is at none |
 
 ### Plan, weights and dates
 
@@ -384,8 +400,10 @@ The call to Google or Apple comes first, outside. The account is read inside the
 
 | File and function | Read | Written |
 | --- | --- | --- |
-| `startAiCall`, `checkAndCount`, `extraAiCall` | The day's calls, the program, the seat, the month's uses, the budget held and spent | The call's row |
-| `recordUsage` | Nothing | The tokens on the call's row are one statement. Its rows in `ai_spend` are one transaction after it, and stay apart from it: when they fail, the call is counted in memory instead, as now. |
+| `startAiCall`, `checkAndCount` | Whether the server is stopping (`stopping`, in memory), asked again once the lock is held, since a stop can begin during the wait; the day's calls, the program, the seat, the month's uses, the budget held and spent | The call's row |
+| `extraAiCall` | Nothing | The row of a comparison's other call |
+| `finish`, `giveBack`, `release` | Whether the call's row has tokens or was given back already | The call's end, its place given back, or its hold let go: one statement each, in a locked transaction |
+| `recordUsage` | Nothing | The tokens on the call's row are one statement. Its rows in `ai_spend` are one transaction after it, and stay apart from it: when they fail, that is logged, and a free call is also counted in memory, as now. |
 | `tickSeats`, `seatTick`, the launch | The program, the seats held, the line | Seats lapsed and given |
 | `PUT /api/admin/program`, `POST /api/admin/seats/:id`, `POST /api/admin/held/release` | The program, the account, what is held | The numbers, the seat, the release. One transaction each already. |
 | `DELETE /api/admin/seats/:id` | The seat | The seat is taken, then the seat tick runs in the same transaction |
@@ -397,9 +415,9 @@ The call to Google or Apple comes first, outside. The account is read inside the
 | --- | --- | --- |
 | `POST /api/feedback` | The counts, the size | The message |
 | `server/photo-clear.js` | The photo is unchanged since its blob was compared | The database's copy is cleared, or the row dropped |
-| `server/photo-move.js` `POINT_AT` | The meal still has the photo that was copied | The blob's row. One statement; it stays one. |
-| `server/photos.js` `drain`, `sweep` | No meal points to the name | After the blob is removed: the queue's row is deleted. The network call stays outside. It holds because a name no meal points to is never pointed to again. |
-| `makeDeletionRecords` in `server/backup.js` | The oldest record | After it is stored: that exact row is deleted. The network call stays outside. |
+| `server/photo-move.js` `POINT_AT` | The meal still has the photo that was copied | The blob's row. It stays one statement, run inside a locked transaction. |
+| `server/photos.js` `drain`, `sweep` | No meal points to the name | Where a meal does point to it, the queue's row is deleted in the same transaction as the read. Where none does, the row is deleted after the blob is removed, and that network call stays outside. It holds because a name no meal points to is never pointed to again. |
+| `makeDeletionRecords` in `server/backup.js` | The oldest record | After it is stored: that exact row is deleted, in a locked transaction. The network call stays outside. |
 | `setAdmins` in `server/db.js` | Nothing | Both updates together |
 
 ### Code that relies on synchronous calls in other ways
@@ -411,7 +429,7 @@ The call to Google or Apple comes first, outside. The account is read inside the
 - **AI calls under way.** `inFlight` is filled straight after `startAiCall` commits, and `heldOver` and the budget read it. The entry is made inside the transaction, once the row's id is known, and taken out if the transaction fails.
 - **`runAiCall` ends a call in `finally`.** The end comes after the awaited writes, so that a stop waits for the record too (`server/shutdown.js`, `stopAiCalls`). The pool closes after that.
 - **`publicUser` reads the database** through `aiAllowance`. So does `backupWarning`, through the deletion records. Every answer that carries them is built with `await`.
-- **Answers made of several reads** (`GET /api/days/:day`, `GET /api/admin/program`, `GET /api/usage`) see one moment today. Where the parts must agree, they are read in one statement or one transaction.
+- **Answers made of several reads** (`GET /api/days/:day`, `GET /api/admin/program`, `GET /api/usage`) see one moment today. Where the parts must agree, they are read in one statement, or in one transaction, which holds the lock like every other (choice 8).
 - **Timers.** The email tick, the seat tick, the feedback sweep and the sweep of half-finished sign-ups are each one synchronous call today. Each gets a guard: if a run is still going, the next is skipped. The email tick's own counts in memory are changed in one step after its commit, as now. `stopMail` and `stopSeats` also wait for a run under way.
 - **The backup** copies in steps on the app's own connection, with requests served in between. A transaction left open would hold it up. The rule in choice 1 keeps each one inside a single turn while SQLite is in use.
 - **The copy-check worker** opens only the finished copy, on its own thread. Nothing changes until it is removed.
@@ -452,10 +470,10 @@ An area may go to TypeScript once its slice has merged and no open slice edits i
 5. **Days and times stay text in their present formats.** Cursors, exports and the apps read these strings. Changing the type would be a second change inside the move, and the comparison after the copy is exact when the text is the same.
 6. **Flags stay 0 and 1.** One SQL text then works on both engines, and the copy compares like with like. A later migration can change them.
 7. **Every text column is `COLLATE "C"`, and names are unique by `lower(name)`.** That keeps today's order and today's idea of "the same name" exactly, whatever locale the server was made with.
-8. **One advisory lock for the whole app, in every transaction that writes.** It keeps one writer at a time, which is what the code relies on today. Finer locks can come later, where a measurement asks for them. The lock is for the length of the transaction, so it goes with a lost connection. Transactions run at PostgreSQL's default level, where each statement after the lock sees what the last writer committed.
+8. **One advisory lock for the whole app, taken first in every transaction, read-only ones too.** This is settled on the issue. It keeps one writer at a time, which is what the code relies on today. At PostgreSQL's default level two `SELECT`s in one transaction can see different data (its version 17 manual, section 13.2.1), so several reads see one moment only while the transaction holds the lock. Finer locks can come later, where a measurement asks for them. The lock is for the length of the transaction, so it goes with a lost connection. Transactions run at PostgreSQL's default level, where each statement after the lock sees what the last writer committed.
 9. **The start-time repairs in `server/db.js` are not carried over.** The copy takes only a database that has already been through them.
 10. **The choice of engine is one setting, read once at start.** If it is set and PostgreSQL cannot be reached, the app does not start. It never falls back to SQLite, which would split the data between two databases.
-11. **The full-database guard stays, measured by `pg_database_size`.** The guard protects against more than the file share. Its sizes stay as they are until the owner decides otherwise.
+11. **The full-database guard stays, measured by `pg_database_size`.** The guard protects against more than the file share. Its sizes stay as they are until the owner decides otherwise. `pg_database_size` does not fall promptly after rows are deleted, so deleting alone may not clear "full" as it does today. Slice 19 settles what does, and tests it.
 12. **The deletion records stay until the removal slice.** They are plain SQL and cost nothing. What they are for after the move depends on how a restore is done, which slice 22 writes down.
 13. **The suite runs on both engines in CI from slice 19 to slice 23.** The live site is on SQLite until the switch and may return to it for 7 days after.
 14. **Reads that loop over a query become one query when their slice moves them.** Each statement is a network call on PostgreSQL. `withItems` in `server/meal-routes.js` is the main one.

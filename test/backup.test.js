@@ -649,6 +649,7 @@ test("a copy that keeps reporting steps is stored, though all of it takes longer
     db: dbWithOneMeal(), tmpDir: fs.mkdtempSync(path.join(tmpDir, "steady-")), log: (line) => said.push(line), upload: async () => {}, copyStallMs: 1000,
     backup: async (source, file, { progress }) => {
       source.prepare("VACUUM INTO ?").run(file);
+      progress({ totalPages: 7, remainingPages: 7 }); // the limit counts from here, however long that write took
       for (let copied = 1; copied <= 6; copied += 1) {
         await new Promise((resolve) => setTimeout(resolve, 250));
         progress({ totalPages: 7, remainingPages: 7 - copied });

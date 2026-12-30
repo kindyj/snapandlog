@@ -1,6 +1,6 @@
 # Snap and Log privacy policy
 
-Effective date: December 24, 2026
+Effective date: December 30, 2026
 
 ## Who runs Snap and Log
 

@@ -1,6 +1,6 @@
 {
-  "name": "Calorie Tracker",
-  "short_name": "Calories",
+  "name": "Snap and Log",
+  "short_name": "Snap and Log",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#121512",

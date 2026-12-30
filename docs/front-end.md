@@ -6,6 +6,12 @@ The security headers and Content-Security-Policy every response carries, HSTS, h
 
 - `test/encoding.test.js` checks that every text file under `public/` (`.js`, `.css`, `.html`, `.webmanifest`) is strict UTF-8. A lone Windows-1252 byte, written by a tool that used the system code page, shows in the browser as a replacement character.
 
+## The home page before the script (kindyj/snapandlog#157)
+
+- `public/index.html` holds the name, what the app does, what a Google sign-in is used for and a link to `/privacy` inside `<div id="app">`. Google's check of the sign-in branding reads the home page for the name and these (https://support.google.com/cloud/answer/13807376, read 2026-12-30).
+- `render()` in `public/app.js` replaces everything in `#app`, so the text shows until the app first draws, and stays if the script does not run.
+- `test/home-page-name.test.js` holds the name, the sentences and the link, and the manifest's two names.
+
 ## Security headers
 
 - Every response carries security headers, set by `securityHeaders` in `server/app.js` (issue #32 finding 5): nosniff, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, a Permissions-Policy that allows the camera (the barcode scanner) and nothing else, and a Content-Security-Policy that allows nothing.

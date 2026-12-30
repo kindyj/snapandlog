@@ -51,10 +51,19 @@ export const copyTimeoutMs = (bytes) => COPY_BASE_MS + Math.ceil((bytes / COPY_S
 // app's own writes are carried into the copy instead), and Node tries a busy step again at
 // once, for ever. Either way the copy would go on until the time limit, re-reading or
 // retrying, on a host shared with two other apps. So it fails at once when the pages copied go down (it
-// started again), or when they stay put this many steps in a row (it keeps starting again at
+// started again), or when they stay put this many reported steps in a row (it keeps starting again at
 // its first step, or another connection holds the database). The app alone does neither: its
 // transactions are synchronous, so a step that meets one is held up for that one step.
 const STUCK_STEPS = 10;
+// A step that finds the database busy is reported to the progress callback by some versions of Node
+// (22.23.5) and tried again without a word by others (26.15.1; nodejs/node#66769). There no step
+// can be counted and no limit checked in the callback, so a copy that reports no step in this long
+// is given up as well. A step is 1 MiB, so this is far slower than the copy is ever allowed to be.
+const COPY_STALL_MS = 60 * 1000;
+// Copies given up that way which node:sqlite has not ended yet: it has no way to stop one, so the copy
+// goes on until the database is free, and ends at the next step it reports. No backup starts
+// another meanwhile.
+const overdueCopies = new Set();
 // What to do, said in every failure that another connection or process causes. "An hour" is
 // RETRY_MS.
 const CLOSE_THE_OTHER = "Close it (a sqlite3 shell open on the live database file, for example); the next backup is tried in an hour.";
@@ -83,13 +92,13 @@ const overdueChecks = new Set();
  * The copy is then checked with PRAGMA integrity_check in a worker thread (checkCopy).
  * Resolves with what the copy took, for the log: how it was made, its time, and for a copy in
  * steps the steps taken, the longest sync and the longest step; and the check's time.
- * `backup`, `check`, `timeoutMs` and `retryMs` are for tests; `backup: null` takes the
- * VACUUM INTO path.
+ * `backup`, `check`, `timeoutMs`, `retryMs` and `stallMs` are for tests; `backup: null` takes
+ * the VACUUM INTO path. `log` is told of a given-up copy that could not be removed.
  */
-export async function snapshot(db, file, { backup = sqlite.backup, check = checkCopy, timeoutMs = copyTimeoutMs, retryMs = COPY_RETRY_MS } = {}) {
+export async function snapshot(db, file, { backup = sqlite.backup, check = checkCopy, timeoutMs = copyTimeoutMs, retryMs = COPY_RETRY_MS, stallMs = COPY_STALL_MS, log = console.log } = {}) {
   fs.rmSync(file, { force: true });
   const started = performance.now();
-  const copied = typeof backup === "function" ? await copyInSteps(db, file, backup, { timeoutMs, retryMs }) : copyAtOnce(db, file);
+  const copied = typeof backup === "function" ? await copyInSteps(db, file, backup, { timeoutMs, retryMs, stallMs, log }) : copyAtOnce(db, file);
   const checking = performance.now();
   await check(file);
   return { ...copied, copyMs: checking - started, checkMs: performance.now() - checking };
@@ -112,7 +121,7 @@ function isOpenDatabaseSync(db) {
   }
 }
 
-async function copyInSteps(db, file, backup, { timeoutMs, retryMs }) {
+async function copyInSteps(db, file, backup, { timeoutMs, retryMs, stallMs, log }) {
   if (backup === sqlite.backup && !isOpenDatabaseSync(db)) throw new TypeError("The database to copy is not an open DatabaseSync.");
   const allowedMs = timeoutMs(copySize(db, { inSteps: true }));
   const started = performance.now();
@@ -123,10 +132,31 @@ async function copyInSteps(db, file, backup, { timeoutMs, retryMs }) {
     let stepStarted = performance.now();
     let copiedBefore = 0;
     let stuck = 0;
+    let copying = null;
+    let givenUp = false;
+    let stallTimer = null;
+    let giveUp;
+    const stalled = new Promise((resolve, reject) => (giveUp = reject));
+    const watchStep = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        givenUp = true;
+        overdueCopies.add(copying);
+        // However it ends, it has already been reported as failed; what it wrote goes once it has.
+        const ended = () => {
+          overdueCopies.delete(copying);
+          removeCopy(file, log);
+        };
+        copying.then(ended, ended);
+        giveUp(new Error(`it made no progress in ${seconds(stallMs)}: another connection or process may be holding the database. ${CLOSE_THE_OTHER}`));
+      }, stallMs);
+    };
     try {
-      await backup(db, file, {
+      watchStep();
+      copying = backup(db, file, {
         rate: STEP_PAGES,
         progress: ({ remainingPages, totalPages }) => {
+          if (givenUp) throw new Error("This copy was given up.");
           const stepEnded = performance.now();
           figures.longestStepMs = Math.max(figures.longestStepMs, stepEnded - stepStarted);
           figures.steps += 1;
@@ -154,8 +184,10 @@ async function copyInSteps(db, file, backup, { timeoutMs, retryMs }) {
           fs.fdatasyncSync(fd);
           stepStarted = performance.now();
           figures.longestSyncMs = Math.max(figures.longestSyncMs, stepStarted - stepEnded);
+          watchStep();
         },
       });
+      await Promise.race([copying, stalled]);
       figures.longestStepMs = Math.max(figures.longestStepMs, performance.now() - stepStarted);
       return figures;
     } catch (err) {
@@ -165,6 +197,7 @@ async function copyInSteps(db, file, backup, { timeoutMs, retryMs }) {
       if (!busy) throw new Error(`The copy could not be made: ${err?.message || err}`);
       if (attempt >= COPY_TRIES) throw new Error(`The copy could not be made: the database was busy with a write on ${COPY_TRIES} tries.`);
     } finally {
+      clearTimeout(stallTimer);
       if (fd !== null) fs.closeSync(fd);
     }
     await new Promise((resolve) => setTimeout(resolve, retryMs));
@@ -186,6 +219,21 @@ function copyAtOnce(db, file) {
   }
   return { how: "VACUUM INTO" };
 }
+
+/** Removes a working copy and what SQLite may leave beside it. Logs what it cannot; never throws. */
+function removeCopy(file, log) {
+  // A working copy that cannot be removed is litter, not a reason to stop the server.
+  for (const leftover of [file, `${file}-journal`, `${file}-wal`, `${file}-shm`]) {
+    try {
+      fs.rmSync(leftover, { force: true });
+    } catch (err) {
+      log(`Backup: could not remove ${leftover}: ${err?.message || err}`);
+    }
+  }
+}
+
+/** How many copies given up as stalled have not ended yet (see overdueCopies). */
+export const copiesStillRunning = () => overdueCopies.size;
 
 /** How many checks are still running past their time limit (see overdueChecks). */
 export const checksStillRunning = () => overdueChecks.size;
@@ -471,13 +519,15 @@ function putFile(request, url, { file, size, allowedMs, stallMs, continueWaitMs,
  * behind, unless the folder is under `sharedDir` (/home on App Service, which every instance
  * shares, so another instance's copy there is not this server's to judge). A database whose
  * copy would be more than one upload can carry (`maxBytes`) is refused before any copy is
- * made, and no backup starts while an earlier check is still running past its time limit.
+ * made, and no backup starts while an earlier check is still running past its time limit, or an
+ * earlier copy given up as stalled has not ended.
  * Each copy logs a `Backup copied` line with its figures. `sharedDir`, `backup`, `check`,
- * `copyTimeout` and `retryMs` are for tests (see `snapshot`).
+ * `copyTimeout`, `retryMs` and `copyStallMs` are for tests (see `snapshot`).
  */
 export function makeBackups({
   db, upload, now = Date.now, tmpDir = path.join(os.tmpdir(), "snapandlog-backups"), log = console.log, sharedDir = "/home",
   maxBytes = PUT_BLOB_MAX_BYTES, backup = sqlite.backup, check = checkCopy, copyTimeout = copyTimeoutMs, retryMs = COPY_RETRY_MS,
+  copyStallMs = COPY_STALL_MS,
 }) {
   const startedAt = now();
   let lastOkAt = null;
@@ -523,6 +573,9 @@ export function makeBackups({
       if (checksStillRunning() > 0) {
         throw new Error("The check of an earlier copy is still running past its time limit, so no copy was made.");
       }
+      if (copiesStillRunning() > 0) {
+        throw new Error(`An earlier copy, given up because it made no progress, has not ended, so no copy was made: another connection or process may be holding the database. ${CLOSE_THE_OTHER}`);
+      }
       // A copy too big to upload is not worth making, and making it writes the whole database
       // to the host's disk again every hour.
       const coming = copySize(db, { inSteps });
@@ -532,7 +585,7 @@ export function makeBackups({
       // Again before every copy: a folder removed while the server runs would otherwise fail
       // every backup until a restart ("unable to open database").
       fs.mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
-      const copied = await snapshot(db, file, { backup, check, timeoutMs: copyTimeout, retryMs });
+      const copied = await snapshot(db, file, { backup, check, timeoutMs: copyTimeout, retryMs, stallMs: copyStallMs, log });
       log(`Backup copied ${describeCopy(copied)}`);
       const { size } = await fs.promises.stat(file);
       const name = backupName(at);
@@ -549,14 +602,7 @@ export function makeBackups({
       log(`Backup FAILED: ${lastError}`);
       return { stored: false, error: lastError };
     } finally {
-      // A working copy that cannot be removed is litter, not a reason to stop the server.
-      for (const leftover of [file, `${file}-journal`, `${file}-wal`, `${file}-shm`]) {
-        try {
-          fs.rmSync(leftover, { force: true });
-        } catch (err) {
-          log(`Backup: could not remove ${leftover}: ${err?.message || err}`);
-        }
-      }
+      removeCopy(file, log);
     }
   }
 

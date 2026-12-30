@@ -1115,11 +1115,14 @@ test("a save whose transaction fails after its upload leaves no blob: deleted at
       fillDay();
     };
     t.blob.fault = (req) => (req.method === "DELETE" ? 500 : null);
-    const said = await quiet(async () => {
+    const warning = /PHOTO NOT DELETED after a save that failed \(the sweep will delete it\)/;
+    const said = await quiet(async (lines) => {
       assert.equal((await ann.save(jpeg(6))).status, 429);
-      await until("the failed deletion", () => t.blob.count("DELETE") === 2);
+      // The deletion is not waited for, and the store has the DELETE before the server has its answer: wait for the line.
+      await until("the warning of the failed deletion", () => lines.some((line) => warning.test(line)));
     });
-    assert.match(said.join("\n"), /PHOTO NOT DELETED after a save that failed \(the sweep will delete it\)/);
+    assert.match(said.join("\n"), warning);
+    assert.equal(t.blob.count("DELETE"), 2, "tried at once, both times");
     t.blob.fault = null;
     assert.equal(t.blob.blobs.size, 1);
     t.setClock(START + HOUR / 2);
@@ -1128,6 +1131,42 @@ test("a save whose transaction fails after its upload leaves no blob: deleted at
     await quiet(async () => assert.equal((await t.app.locals.photoCleaner.sweep()).deleted, 1));
     assert.equal(t.blob.blobs.size, 0);
   } finally {
+    t.close();
+  }
+});
+
+test("a refused save, new or an edit, is answered while the store has yet to answer the deletion of its upload", async () => {
+  const t = await site({ limits: { mealsPerDay: 2 } });
+  let release;
+  let saving;
+  try {
+    const ann = await t.person("Ann");
+    const { id } = (await ann.save(null)).body;
+    const fillDay = () => t.db.prepare("INSERT INTO meals (user_id, day, title, source) VALUES (?, '2026-12-07', 'x', 'manual')").run(ann.id);
+    const deleteMeal = () => t.db.prepare("DELETE FROM meals WHERE id = ?").run(id);
+    const edit = () => ann.call("PUT", `/api/meals/${id}`, meal({ thumb: dataUrl(jpeg(6)) }));
+    // What happens while the photo is uploaded makes the save's transaction refuse it.
+    for (const [what, save, meanwhile, status] of [["a new meal", () => ann.save(jpeg(5)), fillDay, 429], ["an edit", edit, deleteMeal, 404]]) {
+      t.blob.afterPut = async () => {
+        t.blob.afterPut = null;
+        meanwhile();
+      };
+      const held = new Promise((resolve) => (release = resolve));
+      t.blob.fault = (req) => (req.method === "DELETE" ? held : null);
+      const deletes = t.blob.count("DELETE");
+      let refused = null;
+      saving = save().then((r) => (refused = r));
+      // Ten seconds is only how long a failure takes: the deletion is held until after the answer.
+      await until(`the answer to ${what} while the deletion is held`, () => refused, 10_000);
+      assert.equal(refused.status, status, what);
+      await until(`the deletion asked for after ${what}`, () => t.blob.count("DELETE") === deletes + 1, 10_000);
+      assert.equal(t.blob.blobs.size, 1, `${what}: uploaded, and not deleted yet`);
+      release();
+      await until(`the upload of ${what} deleted`, () => t.blob.blobs.size === 0);
+    }
+  } finally {
+    release?.();
+    await saving?.catch(() => {});
     t.close();
   }
 });

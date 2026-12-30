@@ -615,6 +615,14 @@ test("a label read as printed comes through unchanged, passes the label form's c
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
 });
 
+test("a photo read as no label has no numbers per 100 g, whatever numbers came with the answer", async () => {
+  const p = await person("No label");
+  const read = { ...LABEL, is_label: false, notes: "The photo shows the front of the jar." };
+  queue(SONNET, answer(SONNET, text(read)));
+  const res = await p("POST", "/api/foods/label", { barcode: BARCODE, label: PHOTO });
+  assert.deepEqual([res.status, res.body], [200, { label: read, per_100: null }]);
+});
+
 test("a misread label is not cut into one that looks right: the label form still refuses it", async () => {
   const p = await person("Misread");
   queue(

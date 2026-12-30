@@ -8,6 +8,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { after, before, test } from "node:test";
 import { AnalyzeError, fakeAnalyzer, fakeAnalyzerFor, fakeFoodLookup, fakeLabelReader, fakeServingGuesser } from "../server/analyze.js";
+import { MAX_IMAGE_BASE64 } from "../server/app-helpers.js";
 import { HEALTH_CONSENT, createApp, frontEndFromDiskOn } from "../server/app.js";
 import { openDb, photoTag, setAdmins } from "../server/db.js";
 import { Sink } from "../server/export.js";
@@ -292,6 +293,40 @@ test("the page gets the strictest policy it works under, with nothing inline all
     );
     assert.doesNotMatch(csp, /'unsafe-inline'|'unsafe-eval'|'unsafe-hashes'|\*/, path);
   }
+});
+
+test("which spellings of the page's and a static page's address get the page, and which get the bare file or nothing", async () => {
+  const to = { hostname: "127.0.0.1", port: server.address().port };
+  // The path exactly as given: fetch tidies . segments before sending.
+  const get = (rawPath) =>
+    new Promise((resolve, reject) =>
+      http.get({ ...to, path: rawPath }, async (res) => {
+        const chunks = [];
+        for await (const chunk of res) chunks.push(chunk);
+        resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) });
+      }).on("error", reject));
+  const onDisk = (name) => fs.readFileSync(new URL(`../public/${name}`, import.meta.url));
+  const page = await get("/");
+  assert.ok(!page.body.equals(onDisk("index.html")), "the page is made from the file, not the file itself");
+  for (const spelling of ["/index.html", "/INDEX.HTML", "/index.html/", "//"]) {
+    const res = await get(spelling);
+    assert.equal(res.status, 200, spelling);
+    assert.equal(res.headers["cache-control"], "no-store", spelling);
+    assert.equal(res.headers["content-security-policy"], page.headers["content-security-policy"], spelling);
+    assert.ok(res.body.equals(page.body), spelling);
+  }
+  // Not redirected: the file as it is on disk, under the policy that allows nothing.
+  for (const [spelling, name] of [
+    ["/index%2ehtml", "index.html"], ["//index.html", "index.html"], ["/./index.html", "index.html"],
+    ["//privacy.html", "privacy.html"], ["/./privacy.html", "privacy.html"],
+  ]) {
+    const res = await get(spelling);
+    assert.equal(res.status, 200, spelling);
+    assert.equal(res.headers["cache-control"], "public, max-age=0", spelling);
+    assert.equal(res.headers["content-security-policy"], DENY_ALL, spelling);
+    assert.ok(res.body.equals(onDisk(name)), spelling);
+  }
+  for (const spelling of ["//privacy", "/./privacy"]) assert.equal((await get(spelling)).status, 404, spelling);
 });
 
 test("the acknowledgements page has no inline style or script, and every licence it links to is served", async () => {
@@ -1135,6 +1170,20 @@ test("a label read with no barcode is held to the cap, and what comes of it is a
   const huge = await lou("POST", "/api/foods/label", { label: `data:image/jpeg;base64,${"A".repeat(9 * 1024 * 1024)}` });
   assert.equal(huge.status, 413);
   assert.equal((await client()("POST", "/api/foods/label", { label: PHOTO })).status, 401);
+});
+
+test("a label read takes a photo of up to MAX_IMAGE_BASE64, and refuses a larger one of the label or of the front before it spends a call", async () => {
+  const val = client();
+  await val("POST", "/api/register", { name: "Val", password: "longenough", familyCode: "pancakes", ...BOXES });
+  // Each body here is under the 8 MB the route's body reader takes, so the refusals are the route's own.
+  const photoOf = (length) => `data:image/jpeg;base64,${"/9j/".padEnd(length, "A")}`;
+  const over = photoOf(MAX_IMAGE_BASE64 + 4);
+  for (const body of [{ label: over }, { label: PHOTO, front: over }]) {
+    const res = await val("POST", "/api/foods/label", body);
+    assert.deepEqual([res.status, res.body], [413, { error: "That photo is too large." }], Object.keys(body).join(" and "));
+  }
+  assert.equal((await val("GET", "/api/usage")).body.estimates, 0, "neither used one of the day's calls");
+  assert.equal((await val("POST", "/api/foods/label", { label: photoOf(MAX_IMAGE_BASE64) })).status, 200);
 });
 
 test("a photo for the AI must be the type it says it is, and junk is refused before it spends a call", async () => {

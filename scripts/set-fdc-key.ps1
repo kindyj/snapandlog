@@ -21,13 +21,17 @@
 #   1. Asks USDA whether the key works. A key USDA refuses is never uploaded.
 #      Then refuses if a deploy is running or finished in the last 2 minutes.
 #   2. Saves it as the app setting. This restarts the app (about a minute).
+#      When Azure already holds this very key, nothing is saved: the script
+#      says so and ends here, after the deploy check.
 #   3. Reads the setting back and compares it with what was typed, without
 #      printing either.
-#   4. Waits until the site answers again.
+#   4. Waits, up to 6 minutes, for a process other than the one that answered before
+#      the save. If no process was named
+#      before the save and the wait succeeds, says that it cannot tell.
 #
-# Do NOT deploy until this script says the site is answering. A deploy sent
-# while the app is restarting is cut off mid-build and takes the site down
-# (see "Never change an app setting and deploy back to back" in docs/deploy.md).
+# Do NOT deploy for 5 minutes after this script ends. A deploy sent while the
+# app is restarting is cut off mid-build and takes the site down (see "Never
+# change an app setting and deploy back to back" in docs/deploy.md).
 
 param(
     # Skips the check that no deploy is under way. Only for an emergency key
@@ -43,6 +47,7 @@ $app = 'snapandlog'
 # The app's own azurewebsites.net address answers 403 to everyone but
 # Cloudflare, so the check goes through the public address.
 $site = 'https://snapandlog.com/'
+. (Join-Path $PSScriptRoot 'wait-for-restart.ps1')
 
 # az is run as its own python.exe, which is all az.cmd does. Going through
 # az.cmd fails on this machine: PowerShell starts a .cmd as
@@ -57,7 +62,8 @@ $env:AZ_INSTALLER = 'MSI'
 
 # Runs az and returns its output with the key blanked out, so that nothing az
 # says, an error included, can put the key on screen.
-function Invoke-Az([string[]]$azArgs, [string]$secret) {
+# With $onFailure, a failure is that message alone, with none of az's output.
+function Invoke-Az([string[]]$azArgs, [string]$secret, [string]$onFailure) {
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'   # az writes warnings to stderr
     try {
@@ -65,6 +71,10 @@ function Invoke-Az([string[]]$azArgs, [string]$secret) {
         $code = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $old
+    }
+    if ($code -ne 0 -and $onFailure) {
+        $out = $null
+        throw $onFailure
     }
     if ($secret) { $out = $out.Replace($secret, '[the key]') }
     if ($code -ne 0) { throw "az $($azArgs[0..2] -join ' ') failed:`n$out" }
@@ -96,6 +106,23 @@ try {
     throw "Could not check the key with USDA (HTTP $status). Nothing was changed."
 }
 Write-Host '  It works.'
+
+# --- Is it saved already? ----------------------------------------------------
+# Azure documents a restart when a setting is added, removed or edited, and says
+# nothing of a save that changes nothing, so step 4 could wait for a restart
+# that never comes. Such a save is not made.
+# The value is compared as step 3 compares it. A failed read ends with a message
+# that carries none of az's output.
+$live = (Invoke-Az @('webapp', 'config', 'appsettings', 'list', '-g', $group, '-n', $app,
+                     '--query', "[?name=='FDC_API_KEY'].value | [0]", '-o', 'tsv') $key `
+                   'Could not read the setting FDC_API_KEY from Azure. Nothing was changed.').Trim()
+$alreadySaved = [string]::Equals($live, '[the key]', [StringComparison]::Ordinal)
+$live = $null
+
+# Asked before the deploy check, so that nothing slow comes between that check
+# and the save: the id of the process that answers now, for step 4.
+$oldProcess = $null
+if (-not $alreadySaved) { $oldProcess = Get-OldProcess $site }
 
 # --- Is a deploy under way? ------------------------------------------------
 # Saving a setting restarts Kudu, the build service, and a build running then
@@ -138,6 +165,11 @@ if ($SkipDeployCheck) {
 }
 
 # --- 2. Save it as the app setting -----------------------------------------
+if ($alreadySaved) {
+    Write-Warning "Azure already holds this key, so nothing was saved and this run did not restart the app. This script did not check that the running app uses it: if an earlier run ended in an error, look at the app's log. If the key was saved in the last 5 minutes, do not deploy until they have passed."
+    return
+}
+
 # az reads the setting from a file ("@path"), so the key is never an argument
 # of any process.
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("snapandlog-key-" + [guid]::NewGuid().ToString('N') + '.json')
@@ -166,21 +198,16 @@ if (-not [string]::Equals($live, '[the key]', [StringComparison]::Ordinal)) {
 }
 Write-Host '  Azure now holds the key.'
 
-# --- 4. Wait for the site --------------------------------------------------
-Write-Host 'Waiting for the site to come back...'
-Start-Sleep -Seconds 20   # give the restart time to begin
-$deadline = (Get-Date).AddMinutes(6)
-$up = $false
-while ((Get-Date) -lt $deadline) {
-    try {
-        $r = Invoke-WebRequest -Uri $site -UseBasicParsing -TimeoutSec 20
-        if ($r.StatusCode -eq 200) { $up = $true; break }
-    } catch { }
-    Start-Sleep -Seconds 10
-}
-if (-not $up) {
-    throw "The key was saved, but $site has not answered 200 in 6 minutes. Look at the app's log before doing anything else."
+# --- 4. Wait for the restarted app -----------------------------------------
+Write-Host 'Waiting for the restarted app to answer...'
+$restarted = Wait-Restart $site $oldProcess
+if (-not $restarted) {
+    throw "The key was saved and read back, but 6 minutes passed without three answers in a row from a restarted app at $site. Look at the app's log before doing anything else."
 }
 
 Write-Host ''
-Write-Host 'Done. The site is answering, and barcodes Open Food Facts does not know are now looked up at USDA.'
+if (-not $oldProcess) {
+    Write-Warning "The key is saved, but this script could not tell whether the process that answers is the restarted app: none was named before the save. Wait 5 minutes before any deploy."
+} else {
+    Write-Host 'Done. The restarted app is answering, and barcodes Open Food Facts does not know are now looked up at USDA.'
+}

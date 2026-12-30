@@ -468,3 +468,28 @@ test("a call stamped just after midnight is still counted when it started before
   });
   s.close();
 });
+
+test("the month's usage follows the app's clock: the month it names and the calls it counts (kindyj/snapandlog#28)", async () => {
+  const s = await site({ cap: 20 });
+  const p = await s.person();
+  const usage = async () => {
+    const { month, estimates, recent } = (await p("GET", "/api/usage")).body;
+    return { month, estimates, days: recent.map((r) => r.utc_day) };
+  };
+  // Months gone by, so the real clock is in neither.
+  s.clock.ms = Date.UTC(2026, 2, 31, 23, 59, 0);
+  queued.push(good(), good());
+  for (let i = 0; i < 2; i++) assert.equal((await estimate(p)).status, 200);
+  const march = { month: "2026-03", estimates: 2, days: ["2026-03-31", "2026-03-31"] };
+  assert.deepEqual(await usage(), march);
+
+  s.clock.ms += 2 * MINUTE;
+  assert.deepEqual(await usage(), { month: "2026-04", estimates: 0, days: [] }, "a new month starts with none");
+  queued.push(good());
+  assert.equal((await estimate(p)).status, 200);
+  assert.deepEqual(await usage(), { month: "2026-04", estimates: 1, days: ["2026-04-01"] });
+
+  s.clock.ms -= 2 * MINUTE;
+  assert.deepEqual(await usage(), march, "April's call is not in March");
+  s.close();
+});

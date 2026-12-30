@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
-import { hashPassword, sha } from "../server/auth.js";
+import { hashPassword, setHashTimingLog, sha } from "../server/auth.js";
 import { openDb, setAdmins } from "../server/db.js";
 import { MailError } from "../server/mail.js";
 import { listenOn } from "./serve.js";
@@ -409,6 +409,18 @@ test("a third change of address at once from one visitor is refused before its p
   assert.deepEqual(three.map((r) => r.status).sort(), [200, 200, 429]);
   assert.deepEqual((await ann("GET", "/api/me")).body.user.email, { address: "ann@example.com", confirmed: false });
   assert.equal((await ann("PUT", "/api/me/email", { email: "ann@example.org", password: PASSWORD })).status, 200, "the places came back");
+});
+
+test("a change of address to something that is not an address is refused, and the address and its link stay as they were", async (t) => {
+  const env = await start(t);
+  const ann = await env.signUp("Ann", "ann@example.com");
+  for (const email of ["not an address", "ann@", "", 7, undefined]) {
+    const res = await ann("PUT", "/api/me/email", { email, password: PASSWORD });
+    assert.deepEqual([res.status, res.body], [400, { error: "That is not an email address." }], String(email));
+  }
+  assert.deepEqual((await ann("GET", "/api/me")).body.user.email, { address: "ann@example.com", confirmed: false });
+  await env.confirm("ann@example.com");
+  assert.equal(env.mail.sent.length, 1, "only sign-up's own email was sent");
 });
 
 test("a third removal of the address at once from one visitor is refused before its password is checked", async (t) => {
@@ -1142,6 +1154,10 @@ test("an account may use three reset links a day; two accounts using every link 
 });
 
 test("past 200 asks waiting for one tick, each new ask takes a random one's place, and the tick says so in one line", async (t) => {
+  // server/auth.js writes a line of hash timings on the real clock, up to a minute after a sign-up,
+  // so it could fall among the tick's lines, which are read in order below.
+  setHashTimingLog(() => {});
+  t.after(() => setHashTimingLog());
   const env = await start(t, { limits: { mailVisitorPerHour: 1e6 } });
   await env.signUp("Ann", "ann@example.com");
   await env.confirm("ann@example.com");

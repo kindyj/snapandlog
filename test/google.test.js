@@ -154,7 +154,7 @@ test("a new Google account still owes a name and the invite code before it is an
   assert.equal(sent.redirectUri, "https://app.example/auth/google/callback");
   assert.ok(sent.nonce.length >= 40 && sent.verifier.length >= 40 && sent.nonce !== sent.verifier);
 
-  assert.deepEqual((await phone("GET", "/api/signup")).body, { provider: "google", email: "pat@example.com", name: "Pat" });
+  assert.deepEqual((await phone("GET", "/api/signup")).body, { provider: "google", email: "", name: "Pat" });
 
   // (A wrong invite code is tried in an app of its own, below: it counts against the visitor.)
   assert.equal((await phone("POST", "/api/signup", { name: "  ", familyCode: "pancakes", ...BOXES })).status, 400);
@@ -164,7 +164,7 @@ test("a new Google account still owes a name and the invite code before it is an
   assert.equal(ok.status, 201);
   assert.equal(ok.body.user.name, "Pat");
   assert.equal(ok.body.user.has_password, false);
-  assert.deepEqual(ok.body.user.google, { email: "pat@example.com" });
+  assert.deepEqual(ok.body.user.google, { email: "" });
   assert.deepEqual(phone.cookies(), ["sid", "was-in"], "the sign-up cookie is gone and a session has begun");
   assert.equal((await phone("GET", "/api/me")).body.user.name, "Pat");
   assert.equal((await phone("GET", "/api/signup")).status, 410, "the sign-up cannot be used twice");
@@ -241,7 +241,7 @@ test("a person with a password links a Google account from Settings and can then
   assert.equal(made.body.user.google, null);
 
   assert.equal(await phone.google("lou", { link: true }), "/?auth=linked");
-  assert.deepEqual((await phone("GET", "/api/me")).body.user.google, { email: "lou@example.com" });
+  assert.deepEqual((await phone("GET", "/api/me")).body.user.google, { email: "" });
   assert.equal(await phone.google("lou", { link: true }), "/?auth=linked", "linking it again changes nothing");
   assert.equal(await phone.google("other", { link: true }), "/?auth=already", "one Google account each");
 
@@ -334,7 +334,7 @@ test("another site cannot start linking a Google account, whatever the cookie do
   const fromHere = await pam("POST", "/auth/google/link", undefined, { "Sec-Fetch-Site": "same-origin", Origin: "https://app.example" });
   const state = new URL(fromHere.location).searchParams.get("state");
   assert.equal((await pam("GET", `/auth/google/callback?code=pam&state=${state}`)).location, "/?auth=linked");
-  assert.deepEqual((await pam("GET", "/api/me")).body.user.google, { email: "pam@example.com" });
+  assert.deepEqual((await pam("GET", "/api/me")).body.user.google, { email: "" });
 });
 
 test("a Google account linked while its sign-up form was open cannot also become a new account", async () => {
@@ -392,7 +392,7 @@ test("Google can be unlinked only while a password remains as a way in", async (
   await pat.google("pat");
   const refused = await pat("DELETE", "/api/me/google");
   assert.equal(refused.status, 409);
-  assert.deepEqual((await pat("GET", "/api/me")).body.user.google, { email: "pat@example.com" });
+  assert.deepEqual((await pat("GET", "/api/me")).body.user.google, { email: "" });
 });
 
 test("a sign-in the person cancelled, or Google would not vouch for, signs nobody in", () =>
@@ -792,7 +792,7 @@ test("the address people are sent to asks Google for an ID token, bound to this 
   assert.equal(url.origin + url.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
   const q = Object.fromEntries(url.searchParams);
   assert.deepEqual(q, {
-    client_id: CLIENT_ID, response_type: "code", scope: "openid email profile",
+    client_id: CLIENT_ID, response_type: "code", scope: "openid profile",
     redirect_uri: "https://app.example/auth/google/callback", state: "s", nonce: "n",
     code_challenge: pkceChallenge("v"), code_challenge_method: "S256", prompt: "select_account",
   });
@@ -801,9 +801,9 @@ test("the address people are sent to asks Google for an ID token, bound to this 
   assert.equal(pkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
 });
 
-test("a good ID token becomes the person's Google id, email and first name", async () => {
+test("a good ID token becomes the person's Google id and first name; the address in it is not read", async () => {
   const g = googleWith(idToken());
-  assert.deepEqual(await g.identify(), { subject: "1234567890", email: "pat@example.com", name: "Pat" });
+  assert.deepEqual(await g.identify(), { subject: "1234567890", name: "Pat" });
   const exchange = g.calls.find((c) => c.url === "https://oauth2.googleapis.com/token");
   assert.deepEqual(exchange.body, {
     code: "the-code", client_id: CLIENT_ID, client_secret: "the-secret",
@@ -811,7 +811,7 @@ test("a good ID token becomes the person's Google id, email and first name", asy
   });
   // Google's shorter issuer is accepted too, and a token without profile claims still names someone.
   const bare = googleWith(idToken({ iss: "accounts.google.com", email: undefined, name: undefined, given_name: undefined }));
-  assert.deepEqual(await bare.identify(), { subject: "1234567890", email: "", name: "" });
+  assert.deepEqual(await bare.identify(), { subject: "1234567890", name: "" });
 });
 
 test("an ID token that is forged, for another app, old, or from another sign-in is refused", async () => {

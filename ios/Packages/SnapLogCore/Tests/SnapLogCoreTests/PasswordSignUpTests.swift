@@ -299,3 +299,8 @@ private func filled() -> PasswordSignUpForm {
     #expect(ForgotPassword.noPassword(apple: true, google: false) ==
         "Only an account with a confirmed email address can be reset this way. An account made with Google or Apple has no password: sign in with Google on the website, or with Apple here.")
 }
+
+/// The page's words under the name on its sign-up forms, on every sign-up form here.
+@Test func theNameNeedNotBeRealOnEverySignUpForm() {
+    #expect(SignUpName.note == "It does not have to be your real name.")
+}

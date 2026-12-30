@@ -53,6 +53,10 @@ struct AppleSignUpView: View {
                         .focused($focus, equals: .name)
                         .onSubmit { focus = askCode ? .code : nil }
                 }
+                Text(verbatim: SignUpName.note)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(verbatim: Self.nameOptional)
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)

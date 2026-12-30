@@ -26,7 +26,7 @@ public struct User: Decodable, Equatable, Sendable {
     public let shirtWeightLb: Double?
     /// False for an account that can only be reached through Google or Apple.
     public let hasPassword: Bool
-    /// The linked Google account, or nil. Its email is "" when Google gave none.
+    /// The linked Google account, or nil. Its email is always "": the server keeps no Google address.
     public let google: Google?
     /// The linked Apple account (issue #51), or nil, as it is from a server from before Sign in with Apple.
     public let apple: Apple?

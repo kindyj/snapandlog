@@ -184,7 +184,7 @@ async function smoke(s) {
   const title = await s.title();
   check("the page title is Snap and Log", title === "Snap and Log", title);
   const h1 = await s.text(await s.css("h1"));
-  check("the heading is Calorie Tracker", h1 === "Calorie Tracker", h1);
+  check("the heading is Snap and Log", h1 === "Snap and Log", h1);
   const submit = await s.text(await s.css("form button[type=submit]"));
   check("the form's button says Sign in", submit === "Sign in", submit);
   check("the name and password fields are there", (await s.exec("return document.getElementById('username').type + ' ' + document.getElementById('password').type")) === "text password");

@@ -3,6 +3,7 @@
 // the home page for the name, what the app does and the privacy policy.
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
@@ -34,4 +35,11 @@ test("the web manifest gives the name, in full and as the short name", async () 
   const manifest = await res.json();
   assert.equal(manifest.name, "Snap and Log");
   assert.equal(manifest.short_name, "Snap and Log");
+});
+
+test("the sign-in screen the app draws is headed by the same name", async () => {
+  const source = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  const screen = source.match(/function viewAuth\(\) \{[\s\S]*?\n\}\n/)?.[0] ?? "";
+  assert.match(screen, /h\("h1", \{\}, "Snap and Log"\)/);
+  assert.doesNotMatch(source, /Calorie Tracker/);
 });

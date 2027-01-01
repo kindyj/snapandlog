@@ -148,6 +148,12 @@ struct SignInView: View {
                 .onSubmit { focus = .password }
         }
         HeldLine(held, at: .name)
+        if creating {
+            Text(verbatim: SignUpName.note)
+                .font(.footnote)
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         LabelledField(label: passwordLabel) {
             SecureField("Password", text: $form.password, prompt: Text(""))
                 .accessibilityLabel(passwordLabel)

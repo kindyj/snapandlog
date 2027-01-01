@@ -834,7 +834,7 @@ test("an account has at most one Apple account and an Apple account opens one ac
     assert.throws(() => link("apple", "a-both", make("Other")), /UNIQUE/, "one Apple account for a second account");
     signedIn(both, "both-token");
     const me = (await ask("GET", "/api/me", { bearer: "both-token" })).body.user;
-    assert.deepEqual([me.google, me.apple, me.has_password], [{ email: "g-both@example.com" }, { email: "a-both@example.com" }, false]);
+    assert.deepEqual([me.google, me.apple, me.has_password], [{ email: "" }, { email: "a-both@example.com" }, false]);
     // Apple is still a way in, so Google can go.
     const unlinked = await ask("DELETE", "/api/me/google", { bearer: "both-token" });
     assert.equal(unlinked.status, 200);

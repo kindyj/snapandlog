@@ -403,7 +403,8 @@ test("a request from the app never has a cookie read, set or cleared", () =>
     db.prepare("INSERT INTO pending_signups (token_hash, provider, subject, email, name, expires_at) VALUES (?, 'google', 's', 'pat@example.com', 'Pat', ?)")
       .run(sha("pending-token"), Math.floor(Date.now() / 1000) + 900);
     const pending = "__Host-signup=pending-token";
-    assert.equal((await ask("GET", "/api/signup", { cookie: pending })).body.email, "pat@example.com");
+    // Its suggested name proves the row was found; the address in it is never sent (Google's is not kept).
+    assert.deepEqual((await ask("GET", "/api/signup", { cookie: pending })).body, { provider: "google", email: "", name: "Pat" });
     assert.equal((await ask("GET", "/api/signup", { version: VERSION, cookie: pending })).status, 410);
 
     // Both: the token alone says who it is.

@@ -82,7 +82,8 @@ public enum GoogleOAuth {
             let query: [(String, String)] = [
                 ("client_id", GoogleOAuth.clientID),
                 ("response_type", "code"),
-                ("scope", "openid email profile"),
+                // No "email", as on the website: the app keeps no Google address, so it asks for none.
+                ("scope", "openid profile"),
                 ("redirect_uri", GoogleOAuth.redirectURI),
                 ("state", state),
                 ("nonce", nonceClaim),
@@ -295,7 +296,8 @@ public enum SigningIn {
         return apple.email.isEmpty ? "Apple account linked." : "Apple account linked: \(apple.email)"
     }
 
-    /// "Google account linked: <address>", or nil when none is: the card then offers to link one.
+    /// "Google account linked." (the server sends no address for it; one would be shown), or nil when none
+    /// is: the card then offers to link one.
     public static func googleLine(_ user: User) -> String? {
         guard let google = user.google else { return nil }
         return google.email.isEmpty ? "Google account linked." : "Google account linked: \(google.email)"

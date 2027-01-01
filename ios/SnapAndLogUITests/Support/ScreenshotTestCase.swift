@@ -252,9 +252,13 @@ class ScreenshotTestCase: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     }
 
-    /// Scrolls the page up or down until `element` can be tapped, clear of the tab bar when there is one, and
-    /// of the strip of the page's colour under the clock (`Page`): a tap on a part of the page under either
-    /// lands on the bar or the strip, though `isHittable` says yes.
+    /// Scrolls the page up or down until `element` can be tapped, clear of the tab bar when there is one, of
+    /// the keyboard while it is up, and of the strip of the page's colour under the clock (`Page`): a tap on a
+    /// part of the page under one of them lands on it, though `isHittable` can say yes. Under the keyboard it
+    /// says yes where there is no key, as between the emoji and dictation buttons at its foot.
+    ///
+    /// While the keyboard is up the page is dragged by the distance the element has to go. A swipe scrolls
+    /// further than the page shows above the keyboard, so swipes can carry the element past it each way.
     @MainActor
     func reach(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         // Looked at before waiting: waitForExistence first looks about a second after it is called, even at
@@ -265,17 +269,51 @@ class ScreenshotTestCase: XCTestCase {
         let floor = tabBar.exists ? tabBar.frame.minY : screen.maxY
         let ceiling: CGFloat = 62 // the height of the clock's strip on the iPhone 17 the tests run on
         func clear() -> Bool {
-            element.isHittable && element.frame.midY < floor && element.frame.midY > ceiling
+            guard element.isHittable else { return false }
+            let middle = element.frame.midY
+            guard middle < floor, middle > ceiling else { return false }
+            guard let top = keyboardTop(app) else { return true }
+            return middle < top
         }
         for _ in 0..<10 {
             if clear() { break }
-            if element.frame.midY < screen.midY {
+            let middle = element.frame.midY
+            if let top = keyboardTop(app), middle <= ceiling || middle >= top {
+                dragPage(up: middle - (ceiling + top) / 2, above: top, on: screen, app)
+            } else if middle < screen.midY {
                 app.swipeDown()
             } else {
                 app.swipeUp()
             }
         }
         XCTAssertTrue(clear(), "\(element) could not be scrolled to", file: file, line: line)
+    }
+
+    /// The keyboard's top edge, or nil when it is not up. From a snapshot, as the keyboard may be on its
+    /// way out: `frame` fails the test once it has gone.
+    @MainActor
+    private func keyboardTop(_ app: XCUIApplication) -> CGFloat? {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.exists else { return nil }
+        return (try? keyboard.snapshot())?.frame.minY
+    }
+
+    /// Moves the page `distance` points up, or down when it is negative, as far as one drag above the
+    /// keyboard goes. The finger stays 100 points clear of the keyboard's edge: iOS's suggestions and the
+    /// app's own "Done" bar stand above that edge and are not in the keyboard's frame, and a drag that starts
+    /// on one scrolls nothing. In the page's left margin, where no field or button takes the touch, and held
+    /// at the end, so the page stops with the finger.
+    @MainActor
+    private func dragPage(up distance: CGFloat, above keyboardTop: CGFloat, on screen: CGRect, _ app: XCUIApplication) {
+        let high = screen.height * 0.2
+        let low = keyboardTop - 100
+        let by = min(low - high, max(high - low, distance))
+        let start = by > 0 ? low : high
+        let corner = app.coordinate(withNormalizedOffset: .zero)
+        corner.withOffset(CGVector(dx: screen.width * 0.02, dy: start)).press(
+            forDuration: 0.1, thenDragTo: corner.withOffset(CGVector(dx: screen.width * 0.02, dy: start - by)),
+            withVelocity: .slow, thenHoldForDuration: 0.3
+        )
     }
 
     /// To the home screen and back, as to the browser.

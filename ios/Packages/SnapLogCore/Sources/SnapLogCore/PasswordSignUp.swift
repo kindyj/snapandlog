@@ -3,6 +3,12 @@
 /// with their words. The two boxes are `ConsentForm`, as on "Before you go on". Tested on Linux in
 /// PasswordSignUpTests.swift, on the server's own answers (SignUpAnswers).
 
+/// Under the name on each sign-up form (a password's, Google's and Apple's), in the page's words under
+/// the name on its two sign-up forms (`viewAuth` and the Google sign-up in public/app.js).
+public enum SignUpName {
+    public static let note = "It does not have to be your real name."
+}
+
 /// The sign-up form's fields. The boxes and the consent's wording are a `ConsentForm` beside it, so a
 /// changed wording is shown and its box unticked as "Before you go on" does (`ConsentForm.show`).
 public struct PasswordSignUpForm: Equatable, Sendable {

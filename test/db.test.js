@@ -14,7 +14,7 @@ import { Worker } from "node:worker_threads";
 import { fakeAnalyzer, fakeFoodLookup, fakeLabelReader } from "../server/analyze.js";
 import { HEALTH_CONSENT, createApp } from "../server/app.js";
 import { deletionRecordName, makeDeletionRecords, readDeletionRecordName } from "../server/backup.js";
-import { deleteAccountRows, keepBirthYears, openDb, photoTag, setAdmins, tagPhotos, vacuum } from "../server/db.js";
+import { deleteAccountRows, keepBirthYears, openDb, oweRewrite, photoTag, rewriteFile, setAdmins, tagPhotos, vacuum } from "../server/db.js";
 import { listenOn } from "./serve.js";
 
 // The two boxes both sign-up paths require (issues #114 and #260).
@@ -137,6 +137,13 @@ const dump = (db) =>
       .map(({ name }) => [name, JSON.stringify(db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all(), (k, v) => (v instanceof Uint8Array ? [...v] : notCompared(name).includes(k) ? undefined : v))]),
     ["products", productRows(db)],
   ]);
+// The first start blanks every Google address (forgetGoogleEmails, server/db.js), the one change it
+// makes to the old rows on purpose; every other value stays exactly as it was.
+const googleEmailsBlanked = (d) => ({
+  ...d,
+  identities: JSON.stringify(JSON.parse(d.identities).map((r) => (r.provider === "google" ? { ...r, email: "" } : r))),
+  pending_signups: JSON.stringify(JSON.parse(d.pending_signups).map((r) => (r.provider === "google" ? { ...r, email: "" } : r))),
+});
 /**
  * The rows of products, with Open Food Facts' shared rows, which the first start moves to their
  * own table (issue #120), counted wherever they are, without the row id products gave them.
@@ -180,14 +187,18 @@ for (const journalMode of ["WAL", "DELETE", "TRUNCATE"]) {
 
       let db;
       const said = quietly(() => (db = openDb(file, journalMode)));
-      assert.equal(said.length, 4, said.join("\n"));
+      assert.equal(said.length, 5, said.join("\n"));
       assert.equal(said[0], "Rebuilt the users table with AUTOINCREMENT, so no id is ever handed out twice (issue #82).");
       assert.match(said[1], /^Tagged 1 meal photos for their addresses in \d+ ms\.$/, "the one meal that has a photo");
       assert.equal(said[2], "Moved 1 Open Food Facts products from products to their own table, off_products (issue #120).");
-      assert.match(said[3], /^Wrote the database file over \(VACUUM\) in \d+ ms/);
+      assert.equal(said[3], "Google addresses no longer kept: blanked on 1 linked accounts and 1 half-finished sign-ups.");
+      assert.match(said[4], /^Wrote the database file over \(VACUUM\) in \d+ ms/);
       try {
-        // Every row of every table is still there, exactly, after the rebuild and the VACUUM.
-        assert.deepEqual(dump(db), before);
+        // Every row of every table is still there, exactly, after the rebuild and the VACUUM, but for
+        // the Google addresses, which are blanked.
+        assert.match(before.identities, /bo@example\.com/);
+        assert.match(before.pending_signups, /new@example\.com/);
+        assert.deepEqual(dump(db), googleEmailsBlanked(before));
         addedColumnsAreNull(db);
         assert.equal(db.prepare("PRAGMA journal_mode").get().journal_mode, journalMode.toLowerCase(), "the journal mode is kept");
         // ai_spend was made beside them, from the two ai_calls rows that have tokens.
@@ -271,7 +282,7 @@ test("a database that has had ANALYZE run is rebuilt too: SQLite's own statistic
   quietly(() => (db = openDb(file, "DELETE")));
   try {
     assert.match(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'users'").get().sql, /AUTOINCREMENT/);
-    assert.deepEqual(dump(db), before);
+    assert.deepEqual(dump(db), googleEmailsBlanked(before));
     addedColumnsAreNull(db);
   } finally {
     db.close();
@@ -303,6 +314,76 @@ test("a VACUUM that fails is logged, and the server starts anyway", () => {
   const said = [];
   vacuum({ exec: () => { throw new Error("database is locked"); } }, (line) => said.push(line));
   assert.deepEqual(said, ["VACUUM failed, so the file's unused space may still hold deleted data: database is locked"]);
+});
+
+// ---------- no Google address in the file ----------
+
+/**
+ * Fills `file`, already opened once by openDb, with 1,500 Google accounts whose addresses were given in
+ * turn and one in 18 then made much longer, which splits the full pages they are on. The same rows in the
+ * same order each time, so the pages split at the same places each time.
+ */
+function splitByAddresses(file) {
+  openDb(file, "DELETE").close();
+  const db = new DatabaseSync(file);
+  db.exec("PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; BEGIN");
+  const user = db.prepare("INSERT INTO users (id, name, pass_hash) VALUES (?, ?, '')");
+  const link = db.prepare("INSERT INTO identities (provider, subject, user_id, email) VALUES ('google', ?, ?, ?)");
+  const change = db.prepare("UPDATE identities SET email = ? WHERE user_id = ?");
+  const address = (i, length) => `p${i}.${"x".repeat(length)}@gmail.com`;
+  for (let i = 1; i <= 1500; i++) {
+    user.run(i, `u${i}`);
+    link.run(`1${String((i * 7919) % 1000003).padStart(20, "0")}${"7".repeat((i * 13) % 14)}`, i, address(i, (i * 7) % 14));
+  }
+  for (let i = 1; i <= 1500; i += 18) change.run(address(i, 220), i);
+  db.exec("COMMIT");
+  return db;
+}
+const addressesIn = (file) => new Set(fs.readFileSync(file, "latin1").match(/p\d+\.x*@gmail\.com/g)).size;
+const BLANKED = "Google addresses no longer kept: blanked on 1500 linked accounts and 0 half-finished sign-ups.";
+
+test("a start that blanks Google addresses leaves none anywhere in the database file, and writes the file over once", () => {
+  const file = newFile();
+  splitByAddresses(file).close();
+  // On a copy, the rows blanked and the file not written over: the accounts above are a case where that matters.
+  const copy = `${file}.copy`;
+  fs.copyFileSync(file, copy);
+  const only = new DatabaseSync(copy);
+  only.exec("PRAGMA secure_delete = ON; UPDATE identities SET email = ''");
+  only.close();
+  assert.ok(addressesIn(copy) > 0, "the pages were not split as this test needs");
+
+  const said = quietly(() => openDb(file, "DELETE").close());
+  assert.equal(addressesIn(file), 0);
+  assert.equal(said[0], BLANKED);
+  assert.match(said[1], /^Wrote the database file over \(VACUUM\)/);
+  assert.equal(said.length, 2, said.join("\n"));
+  assert.deepEqual(quietly(() => openDb(file, "DELETE").close()), [], "the next start writes nothing over");
+});
+
+test("a start stopped after blanking the Google addresses and before writing the file over is finished by the next one", () => {
+  const file = newFile();
+  const old = splitByAddresses(file);
+  // As that start leaves it: the rows blanked, and the file marked as owed a VACUUM in the same transaction.
+  old.exec("BEGIN; UPDATE identities SET email = ''; PRAGMA user_version = 1; COMMIT");
+  old.close();
+  assert.ok(addressesIn(file) > 0);
+  const said = quietly(() => openDb(file, "DELETE").close());
+  assert.equal(said.length, 1, said.join("\n"));
+  assert.match(said[0], /^Wrote the database file over \(VACUUM\)/);
+  assert.equal(addressesIn(file), 0);
+  assert.deepEqual(quietly(() => openDb(file, "DELETE").close()), []);
+});
+
+test("when the VACUUM fails, the file is still marked as owed one, and a VACUUM that works clears the mark", () => {
+  const db = openDb(":memory:");
+  const owed = () => db.prepare("PRAGMA user_version").get().user_version;
+  oweRewrite(db);
+  rewriteFile({ exec: (sql) => { if (sql === "VACUUM") throw new Error("disk full"); return db.exec(sql); } }, () => {});
+  assert.equal(owed(), 1);
+  rewriteFile(db, () => {});
+  assert.equal(owed(), 0);
+  db.close();
 });
 
 // ---------- the birth year in place of the birth date (2026-12-22) ----------
@@ -340,6 +421,28 @@ for (const journalMode of ["WAL", "DELETE"]) {
     db.close();
   });
 }
+
+test("one start of a database from before both takes out the Google addresses, then the birth dates, and the next start changes nothing", () => {
+  const file = newFile();
+  const old = withBirthDates(file, DATES);
+  old.exec(`INSERT INTO identities (provider, subject, user_id, email) VALUES ('google', 'g-ann', 1, 'ann@gmail.example'), ('apple', 'a-bo', 2, 'bo@apple.example')`);
+  old.close();
+  let db;
+  const said = quietly(() => (db = openDb(file, "DELETE")));
+  // The file is written over last, once both are out of the rows.
+  assert.deepEqual(said.slice(0, 2), ["Google addresses no longer kept: blanked on 1 linked accounts and 0 half-finished sign-ups.", "Kept only the year of 3 birth dates."]);
+  assert.match(said[2], /^Wrote the database file over \(VACUUM\)/);
+  assert.equal(said.length, 3, said.join("\n"));
+  const state = () => [birthYears(db), db.prepare("SELECT provider, subject, user_id, email FROM identities ORDER BY user_id").all().map((r) => ({ ...r }))];
+  const after = [YEARS, [{ provider: "google", subject: "g-ann", user_id: 1, email: "" }, { provider: "apple", subject: "a-bo", user_id: 2, email: "bo@apple.example" }]];
+  assert.deepEqual(state(), after);
+  assert.ok(!columnsOf(db).includes("birth_date"));
+  db.close();
+  assert.ok(!fs.readFileSync(file, "latin1").includes("ann@gmail.example"));
+  assert.deepEqual(quietly(() => (db = openDb(file, "DELETE"))), []);
+  assert.deepEqual(state(), after);
+  db.close();
+});
 
 test("no birth date is left anywhere in the database file, whatever a page kept of one", () => {
   // Enough accounts, of enough lengths, that SQLite splits pages; the date's own bytes are looked for.

@@ -38,7 +38,7 @@ test("the web manifest gives the name, in full and as the short name", async () 
 });
 
 test("the sign-in screen the app draws is headed by the same name", async () => {
-  const source = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  const source = (await readFile(new URL("../public/app.js", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
   const screen = source.match(/function viewAuth\(\) \{[\s\S]*?\n\}\n/)?.[0] ?? "";
   assert.match(screen, /h\("h1", \{\}, "Snap and Log"\)/);
   assert.doesNotMatch(source, /Calorie Tracker/);

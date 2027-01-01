@@ -118,7 +118,7 @@ These server modules use no database at all: `analyze.js`, `apple.js`, `barcode.
 | `test/sql-parameters.test.js` | It checks SQLite parameter rules in the source. Slice 1 changes it to the new rule (section 3, "Parameters"). |
 | `test/serve.js` | Holds `listenOn(app)`, which every test server goes through. It is where the async start is awaited. |
 
-CI is `.github/workflows/test.yml`: one job, `npm ci` and `npm test`.
+CI is `.github/workflows/test.yml`: `npm ci` and `npm test` on each Node version it lists, and a job named `test` that passes only when all of them did.
 
 ## 2. The slices, in order
 

@@ -9,16 +9,33 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  test:
+  suite:
+    name: suite (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # 22 is what the live host runs; it goes once the host is on 26 (#147).
+        node-version: [22, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
       - run: npm test
+  # The ruleset on main requires a check named `test`. It passes only when every suite above passed:
+  # always() makes it report a failure, since a skipped required check counts as passed.
+  test:
+    needs: suite
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.suite.result }}

@@ -41,10 +41,11 @@ function untar(buf) {
 
 test("git archive writes the commit into server/version.txt, and the checkout keeps the placeholder", () => {
   assert.equal(fs.readFileSync(path.join(repo, "server", "version.txt"), "utf8").trim(), "$Format:%H$");
-  // A repo of its own, with this repo's two files, so the test does not depend on what is committed here.
+  // A repo of its own, with this repo's three files, so the test does not depend on what is committed here.
   git(tmp, "init", "-q");
   fs.mkdirSync(path.join(tmp, "server"));
   fs.copyFileSync(path.join(repo, ".gitattributes"), path.join(tmp, ".gitattributes"));
+  fs.copyFileSync(path.join(repo, "server", ".gitattributes"), path.join(tmp, "server", ".gitattributes"));
   fs.copyFileSync(path.join(repo, "server", "version.txt"), path.join(tmp, "server", "version.txt"));
   git(tmp, "add", ".");
   git(tmp, "commit", "-q", "-m", "one");

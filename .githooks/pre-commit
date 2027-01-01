@@ -1,0 +1,8 @@
+#!/bin/sh
+# Refuses a commit whose staged changes contain a secret.
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed, so this commit cannot be checked for secrets." >&2
+  echo "Install it (Windows: winget install Gitleaks.Gitleaks; macOS: brew install gitleaks) and commit again." >&2
+  exit 1
+fi
+exec gitleaks git --pre-commit --staged --redact --no-banner

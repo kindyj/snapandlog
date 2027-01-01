@@ -6,7 +6,7 @@ Before a deploy, the deploy script and what its guards rest on, what its real ru
 
 - `test/deploy.test.js` checks `scripts/deploy-rules.mjs` with made-up answers from git, Azure, Kudu and the site: when a deploy is refused, when a build counts as dead, when the site counts as up, which files on the host are deleted, and which database copies are kept.
 - `test/deploy-flow.test.js` runs the whole of `scripts/deploy.mjs` against a fake Azure (one in-process `fetch` for Kudu, Resource Manager and the site, a virtual clock, made-up tokens) and real git in a scratch repo, through the `io` that `deploy()` takes. The script's own entry point passes the real world. Nothing in either test talks to Azure.
-- `server/version.js` reads `server/version.txt`, which `git archive` stamps with the commit's hash (the `export-subst` line in `.gitattributes`; in a checkout it holds git's placeholder).
+- `server/version.js` reads `server/version.txt`, which `git archive` stamps with the commit's hash (the `export-subst` line in `server/.gitattributes`; in a checkout it holds git's placeholder).
 - `GET /api/version` answers the hash's first 7 digits, or null, to anyone (`test/version.test.js`). It names the commit that is live and holds nothing secret; where that commit is in a public repository, anyone can read what it holds, as with any open-source service. The log says it at start (`Running commit`). Beside it, `process`, random at each start, and `origin` while `ORIGIN_CHECK=report` ("The origin check" in `docs/hosting.md`); the deploy script reads `commit` alone and ignores other fields.
 
 ## Before a deploy

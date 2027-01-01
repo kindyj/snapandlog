@@ -848,6 +848,25 @@ test("a failed record Kudu leaves open is failed: the run goes on, and is never 
   assert.ok(w.now() - T0 < 15 * MINUTE, `the run took ${Math.round((w.now() - T0) / 60_000)} minutes`);
 });
 
+test("a commit is known to name itself when server/.gitattributes stamps it, not the root's", async () => {
+  // As this repository is laid out since the app standard owns the root's file. The old app
+  // restarts after the build and still names the old commit: taken for one that cannot name
+  // itself, the new commit would count as deployed on that restart alone.
+  const { code, text } = await run({
+    running: "0ld0000",
+    restartAfter: Infinity,
+    onTaken: (w, b) => { w.oldRestartAt = b.received + 90_000; },
+    before: (dir) => {
+      write(dir, ".gitattributes", "* text=auto eol=lf\n");
+      write(dir, "server/.gitattributes", "version.txt export-subst\n");
+      git(dir, "add", ".");
+      git(dir, "commit", "-q", "-m", "the attribute moves");
+    },
+  }, ["--allow-other-commit"]);
+  assert.equal(code, 2, text);
+  assert.doesNotMatch(text, /Deployed [0-9a-f]{7}|: the new commit runs/);
+});
+
 test("a setting change that restarts the OLD app mid-build never ends 'Deployed'", async () => {
   // The reviewer's N10: the build is cut off with its record open, and the old app restarts after
   // the send, still running the old commit. A look that ignored the commit would call it deployed.

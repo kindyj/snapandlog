@@ -816,7 +816,7 @@ function viewAuth() {
   return h(
     "div",
     {},
-    h("h1", {}, "Calorie Tracker"),
+    h("h1", {}, "Snap and Log"),
     state.goodbye && h("div", { class: "card notice", role: "status" }, state.goodbye),
     h(
       "form",

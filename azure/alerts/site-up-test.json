@@ -6,7 +6,7 @@
   },
   "properties": {
     "Configuration": null,
-    "Description": "Asks https://snapandlog.com/api/version from outside Azure every 15 minutes and expects 200.",
+    "Description": "Asks https://snapandlog.com/api/version every 15 minutes and expects 200.",
     "Enabled": true,
     "Frequency": 900,
     "Kind": "standard",

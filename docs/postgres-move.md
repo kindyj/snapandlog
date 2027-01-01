@@ -22,10 +22,7 @@ Waiting, and not designed here:
 | What | Needed by |
 | --- | --- |
 | The app standard's database layer: the interface, its PostgreSQL implementation, the migrations runner and the test database. It arrives as standard-owned files, through its own "Adopt version X of the app standard" issue. | Slice 1 needs the interface. Slices 18 and 19 need the rest. |
-| The app's database and its two logins, made by the owner. | Slice 22 |
-| The words of the legal pages where they describe backups and deleted data. They are the owner's. | Slice 22 |
-| How accounts deleted since a restore point are deleted again after a point-in-time restore. The answer is the owner's. | Slice 22, which records it |
-| Running the copy against the live data, and pointing the live site at PostgreSQL. Both are the owner's. | Slice 22 |
+| Sign-in to the app's database from the app's own container. The database `snapandlog` and its two logins were made on 2026-12-30; only Top Up Jar's sign-in has been proved. | Slice 22 |
 
 ## 1. Where the code reaches the database
 
@@ -125,6 +122,12 @@ CI is `.github/workflows/test.yml`: one job, `npm ci` and `npm test`.
 
 ## 2. The slices, in order
 
+**The owner's answers of 2027-01-01,** in full on the issue:
+
+- The building session runs the live copy and the switch unattended, at a quiet hour, only if a full rehearsal passed and every row matches. Otherwise the site stays on SQLite.
+- After the switch a fault is repaired on PostgreSQL. Going back to SQLite is a last resort that needs the owner's word at the time and loses what was saved since. No copy back is built.
+- The list of deleted accounts stays in its separate storage, and the step that deletes them again after a restore is rebuilt for PostgreSQL before the switch. The privacy policy's backup passages change with the switch to what is then true.
+
 **Review bar for every slice.** Every slice from 1 to 23 touches the database or how it is reached. None is routine. Each gets an independent review of the whole diff by a reviewer who did not write it, the whole suite green in CI, and the suite run on Node 22.13 and 22.23 while SQLite is in use. A slice that changes a line of CLAUDE.md or a decision record gets two independent reviews. Each pull request names the read-then-write places it moved (section 4), and says for each that both halves are in one transaction.
 
 What every feature slice (3 to 17) does, so it is said once:
@@ -176,13 +179,13 @@ Slices 5, 6 and 7 do not depend on one another's code. They are still done one a
 | 19 | The app runs on PostgreSQL when the setting is there | `server/index.js`, `server/app.js` (the health route), `server/dbsize.js`, `server/shutdown.js`, the test helper, `test/route-order.json`, `.env.example`, CI | The setting picks the engine; absent means SQLite. The whole suite runs on PostgreSQL in CI, and on SQLite as well until the removal. On PostgreSQL the file backup, its warning and backup requests are off, the size comes from PostgreSQL, and the pool is closed last at shutdown. The slice also adds a small health route, `GET /api/health`: it runs one statement and answers whether the database answered, and which engine it is. Today `/api/version` says which commit runs and reads no database. The new route changes `test/route-order.json`. The slice settles and tests what clears "full" on PostgreSQL (choice 11), and checks whether the test job's time limit in `.github/workflows/test.yml` (`timeout-minutes`) must be raised for two engines. | 17, 18 |
 | 20 | Deploying an app that is on PostgreSQL | `scripts/deploy.mjs`, `scripts/deploy-rules.mjs`, their tests, `docs/deploy.md` | The script learns from the running app's health route which engine it is on. On PostgreSQL it asks for no backup and downloads no database file. On SQLite nothing changes. | 19 |
 | 21 | The copy script | new `scripts/copy-to-postgres.mjs` and its test, `docs/postgres-move.md` | Copies a SQLite file into PostgreSQL and proves it. See "What the copy must do" below. Built and proved on made-up data only. | 18 |
-| 22 | The owner's runbook: the live copy and the switch | a doc, and an issue labelled `needs: josh` | The exact commands, what to check before and after, and how to go back. It also records how accounts deleted since a restore point are deleted again after a point-in-time restore; that answer is the owner's. The owner runs the commands. No app code. | 19, 20, 21, and the owner's database and logins |
+| 22 | The live copy and the switch | a runbook in `docs/`, `scripts/redo-deletions.mjs` and its test, `docs/legal/` and the pages made from it | The exact commands, the rehearsal, what to check before and after, and how to go back. `redo-deletions.mjs` learns to delete accounts again in a restored PostgreSQL database. The legal texts change in the same release as the switch. The building session runs the commands, under the owner's answers above. | 19, 20, 21, and sign-in proved from the app's container |
 
 ### Step D: the end of SQLite
 
 | # | Title | Files | What changes | Depends on |
 | --- | --- | --- | --- | --- |
-| 23 | Remove SQLite | `server/db.js`, `server/db-sqlite.js`, the copy half of `server/backup.js`, `server/backup-check.js`, `server/backup-requests.js`, `scripts/redo-deletions.mjs`, `scripts/copy-to-postgres.mjs`, the SQLite parts of `scripts/deploy.mjs` and `scripts/accuracy-pilot.mjs`, `azure/` (the backup role and lifecycle rule), their tests, `docs/backups.md`, `docs/limits-and-storage.md`, `docs/deploy.md`, `docs/hosting.md`, `README.md`, `.env.example`, CLAUDE.md, this file | SQLite, its file backup and their docs go, in a pull request of their own. If it is too big to review whole, code and tests go first and docs second. | 22, then 7 days live on PostgreSQL with no return to SQLite, and with the health route of slice 19 answering ok |
+| 23 | Remove SQLite | `server/db.js`, `server/db-sqlite.js`, the copy half of `server/backup.js`, `server/backup-check.js`, `server/backup-requests.js`, the SQLite half of `scripts/redo-deletions.mjs`, `scripts/copy-to-postgres.mjs`, the SQLite parts of `scripts/deploy.mjs` and `scripts/accuracy-pilot.mjs`, `azure/` (the backup role and lifecycle rule), their tests, `docs/backups.md`, `docs/limits-and-storage.md`, `docs/deploy.md`, `docs/hosting.md`, `README.md`, `.env.example`, CLAUDE.md, this file | SQLite, its file backup and their docs go, in a pull request of their own. If it is too big to review whole, code and tests go first and docs second. | 22, then 7 days live on PostgreSQL with no return to SQLite, and with the health route of slice 19 answering ok |
 
 Before slice 23, search again for `sqlite`, `calories.db`, `SQLITE_JOURNAL` and `backup` across the whole repository.
 
@@ -323,7 +326,7 @@ The interface gives each error a kind, so no route reads an engine's code.
 
 Today a handler's statements run in one synchronous stretch, and nothing else runs in between. Once each statement is awaited, that is no longer given. It has to be written down as a transaction. In every row below, **this read and this write go inside one transaction**, which takes the app's lock first. Every check named is made inside it, not only before it.
 
-A lone statement that reads a condition and writes on it runs inside a locked transaction too. On PostgreSQL its read sees only what was committed when the statement began. A lone write that depends on nothing it reads needs no transaction of its own.
+A lone statement that reads a condition and writes on it runs inside a locked transaction too. On PostgreSQL its read sees only what was committed when the statement began. A lone write runs in one as well, even when it depends on nothing it reads: the lock holds back only those who also take it, so a write outside it could commit between two reads of a locked transaction (choice 8).
 
 ### Accounts and sessions
 
@@ -416,7 +419,7 @@ The call to Google or Apple comes first, outside. The account is read inside the
 | `POST /api/feedback` | The counts, the size | The message |
 | `server/photo-clear.js` | The photo is unchanged since its blob was compared | The database's copy is cleared, or the row dropped |
 | `server/photo-move.js` `POINT_AT` | The meal still has the photo that was copied | The blob's row. It stays one statement, run inside a locked transaction. |
-| `server/photos.js` `drain`, `sweep` | No meal points to the name | Where a meal does point to it, the queue's row is deleted in the same transaction as the read. Where none does, the row is deleted after the blob is removed, and that network call stays outside. It holds because a name no meal points to is never pointed to again. |
+| `server/photos.js` `drain`, `sweep` | No meal points to the name | Where a meal does point to it, `drain` deletes the queue's row in the same transaction as the read, and `sweep` skips the name and deletes nothing. Where none does, the row is deleted after the blob is removed, and that network call stays outside. It holds because a name no meal points to is never pointed to again. |
 | `makeDeletionRecords` in `server/backup.js` | The oldest record | After it is stored: that exact row is deleted, in a locked transaction. The network call stays outside. |
 | `setAdmins` in `server/db.js` | Nothing | Both updates together |
 
@@ -429,7 +432,7 @@ The call to Google or Apple comes first, outside. The account is read inside the
 - **AI calls under way.** `inFlight` is filled straight after `startAiCall` commits, and `heldOver` and the budget read it. The entry is made inside the transaction, once the row's id is known, and taken out if the transaction fails.
 - **`runAiCall` ends a call in `finally`.** The end comes after the awaited writes, so that a stop waits for the record too (`server/shutdown.js`, `stopAiCalls`). The pool closes after that.
 - **`publicUser` reads the database** through `aiAllowance`. So does `backupWarning`, through the deletion records. Every answer that carries them is built with `await`.
-- **Answers made of several reads** (`GET /api/days/:day`, `GET /api/admin/program`, `GET /api/usage`) see one moment today. Where the parts must agree, they are read in one statement, or in one transaction, which holds the lock like every other (choice 8).
+- **Answers made of several reads** (`GET /api/days/:day`, `GET /api/admin/program`) see one moment today. Where the parts must agree, they are read in one statement, or in one transaction, which holds the lock like every other (choice 8).
 - **Timers.** The email tick, the seat tick, the feedback sweep and the sweep of half-finished sign-ups are each one synchronous call today. Each gets a guard: if a run is still going, the next is skipped. The email tick's own counts in memory are changed in one step after its commit, as now. `stopMail` and `stopSeats` also wait for a run under way.
 - **The backup** copies in steps on the app's own connection, with requests served in between. A transaction left open would hold it up. The rule in choice 1 keeps each one inside a single turn while SQLite is in use.
 - **The copy-check worker** opens only the finished copy, on its own thread. Nothing changes until it is removed.
@@ -470,11 +473,11 @@ An area may go to TypeScript once its slice has merged and no open slice edits i
 5. **Days and times stay text in their present formats.** Cursors, exports and the apps read these strings. Changing the type would be a second change inside the move, and the comparison after the copy is exact when the text is the same.
 6. **Flags stay 0 and 1.** One SQL text then works on both engines, and the copy compares like with like. A later migration can change them.
 7. **Every text column is `COLLATE "C"`, and names are unique by `lower(name)`.** That keeps today's order and today's idea of "the same name" exactly, whatever locale the server was made with.
-8. **One advisory lock for the whole app, taken first in every transaction, read-only ones too.** This is settled on the issue. It keeps one writer at a time, which is what the code relies on today. At PostgreSQL's default level two `SELECT`s in one transaction can see different data (its version 17 manual, section 13.2.1), so several reads see one moment only while the transaction holds the lock. Finer locks can come later, where a measurement asks for them. The lock is for the length of the transaction, so it goes with a lost connection. Transactions run at PostgreSQL's default level, where each statement after the lock sees what the last writer committed.
+8. **One advisory lock for the whole app, taken first in every transaction, read-only ones too, and every write runs in a transaction, a lone one too.** This is settled on the issue. It keeps one writer at a time, which is what the code relies on today. At PostgreSQL's default level two `SELECT`s in one transaction can see different data (its version 17 manual, section 13.2.1), so several reads see one moment only while the transaction holds the lock. Finer locks can come later, where a measurement asks for them. The lock is for the length of the transaction, so it goes with a lost connection. Transactions run at PostgreSQL's default level, where each statement after the lock sees what the last writer committed.
 9. **The start-time repairs in `server/db.js` are not carried over.** The copy takes only a database that has already been through them.
 10. **The choice of engine is one setting, read once at start.** If it is set and PostgreSQL cannot be reached, the app does not start. It never falls back to SQLite, which would split the data between two databases.
 11. **The full-database guard stays, measured by `pg_database_size`.** The guard protects against more than the file share. Its sizes stay as they are until the owner decides otherwise. `pg_database_size` does not fall promptly after rows are deleted, so deleting alone may not clear "full" as it does today. Slice 19 settles what does, and tests it.
-12. **The deletion records stay until the removal slice.** They are plain SQL and cost nothing. What they are for after the move depends on how a restore is done, which slice 22 writes down.
+12. **The deletion records stay, after SQLite is gone too.** The owner decided on 2027-01-01 that an account deleted since a restore point is deleted again before a restored database is used. So the trigger, the queue and the writer that stores each record beside the backups move to PostgreSQL, and slice 23 keeps them.
 13. **The suite runs on both engines in CI from slice 19 to slice 23.** The live site is on SQLite until the switch and may return to it for 7 days after.
 14. **Reads that loop over a query become one query when their slice moves them.** Each statement is a network call on PostgreSQL. `withItems` in `server/meal-routes.js` is the main one.
 15. **`scripts/accuracy-pilot.mjs` keeps reading a SQLite copy until slice 23.** It is run by hand and never by the server. That slice changes it to the interface, or deletes it if the pilot is over.

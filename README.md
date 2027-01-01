@@ -12,7 +12,7 @@ Snap and Log is a calorie tracker. You photograph a meal on your phone, Claude (
 
 ## Run it locally, with no keys
 
-You need Node.js 22.13 or later.
+You need Node.js 22 (22.13 or later) or Node.js 26.
 
 ```sh
 npm install

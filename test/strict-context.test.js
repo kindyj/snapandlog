@@ -47,8 +47,11 @@ test("symbols, in, keys, a spread, inspection, printing, await and JSON read ctx
   assert.deepEqual({ ...ctx }, { db: "the db", late: 2 });
   const { db, ...rest } = ctx;
   assert.deepEqual([db, rest], ["the db", { late: 2 }]);
-  assert.equal(util.inspect(ctx), "{ db: 'the db', late: [Getter] }");
-  assert.equal(util.format("%s|%j", ctx, ctx), `{ db: 'the db', late: [Getter] }|{"db":"the db","late":2}`);
+  // Printed as Node prints any proxy of the object: as the object (22), or as Proxy(the object) (26).
+  const printed = util.inspect(new Proxy({ db: "the db", get late() { return 2; } }, {}));
+  assert.ok(printed.includes("{ db: 'the db', late: [Getter] }"), printed);
+  assert.equal(util.inspect(ctx), printed);
+  assert.equal(util.format("%s|%j", ctx, ctx), `${printed}|{"db":"the db","late":2}`);
   assert.match(util.format("%o", ctx), /^Proxy \[/, "%o shows the proxy and its target");
   assert.equal(String(ctx), "[object Object]");
   assert.equal(`${ctx}`, "[object Object]");

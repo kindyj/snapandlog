@@ -5,9 +5,9 @@ per run (issues #144 and #135). Run by hand from this machine; nothing here runs
 CI, and the app gains no dependency.
 
 It lives under `scripts/`, not `test/`, because `node --test` with no arguments runs every
-`.js`/`.mjs` file under any `test/` folder (`**/test/**/*.{cjs,mjs,js}`, Node 22's default
-patterns). Keep file names here clear of `*.test.*`, `*-test.*`, `*_test.*`, `test-*` and `test.*`
-for the same reason.
+`.js`/`.mjs` file under any `test/` folder (`**/test/**/*.{cjs,mjs,js}`, one of the default
+patterns of Node 22 and of Node 26). Keep file names here clear of `*.test.*`, `*-test.*`,
+`*_test.*`, `test-*` and `test.*` for the same reason.
 
 ## What it costs
 

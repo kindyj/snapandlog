@@ -10,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import {
-  PUT_BLOB_MAX_BYTES, backupName, checkCopy, checksStillRunning, copySize, makeBackups, makeBlobUploader, scheduleBackups, snapshot, uploadTimeoutMs,
+  PUT_BLOB_MAX_BYTES, backupName, checkCopy, checksStillRunning, copiesStillRunning, copySize, makeBackups, makeBlobUploader, scheduleBackups, snapshot, uploadTimeoutMs,
 } from "../server/backup.js";
 import { openDb } from "../server/db.js";
 import { listenOn } from "./serve.js";
@@ -425,12 +425,20 @@ test("a copy whose first step meets a write transaction is tried again, and land
   db.exec("CREATE TABLE test_writes (n INTEGER)");
   let rows = null;
   let tries = 0;
+  const refused = [];
+  let metOpen = false;
   const said = [];
   const backups = makeBackups({
     db, tmpDir: path.join(dir, "copies"), log: (line) => said.push(line), retryMs: 300,
-    backup: (...args) => {
+    backup: async (...args) => {
       tries += 1;
-      return sqlite.backup(...args);
+      if (tries === 1) metOpen = db.isTransaction;
+      try {
+        return await sqlite.backup(...args);
+      } catch (err) {
+        refused.push([err.code, err.errcode]);
+        throw err;
+      }
     },
     upload: async (name, file) => {
       const copy = new DatabaseSync(file, { readOnly: true });
@@ -443,7 +451,12 @@ test("a copy whose first step meets a write transaction is tried again, and land
   db.prepare("INSERT INTO test_writes (n) VALUES (1)").run();
   setTimeout(() => db.exec("COMMIT"), 150);
   assert.equal(await backups.runOnce(), true, said.at(-1));
-  assert.equal(tries, 2, "the first try met the transaction, the second did not");
+  assert.equal(metOpen, true, "the first try met the transaction");
+  // Node either refuses that try, and the app makes a second (22.23.5), or tries the busy step again
+  // itself, and there is no second try to make (26.15.1).
+  assert.ok(refused.length <= 1, "the second try did not meet it");
+  if (refused.length > 0) assert.deepEqual(refused, [["ERR_SQLITE_ERROR", 0]]);
+  assert.equal(tries, refused.length + 1);
   assert.equal(rows, 1);
   // A database this small is copied in one step, and the log says so in the singular.
   assert.match(said.find((line) => line.startsWith("Backup copied ")), /^Backup copied in 1 step in /);
@@ -487,18 +500,28 @@ test("a copy that another connection writes to midway fails at once, loudly, not
   );
 });
 
-test("a copy kept from going on (the database held by another connection) fails after ten steps without progress", needsBackup, async () => {
+/** Waits until no copy given up as stalled is left running, for ten seconds at the most. */
+async function copiesEnded() {
+  for (let tries = 0; copiesStillRunning() > 0 && tries < 1000; tries += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(copiesStillRunning(), 0);
+}
+
+test("a copy kept from going on (the database held by another connection) fails after ten steps without progress, or at the limit when no step is reported", needsBackup, async () => {
   const dir = fs.mkdtempSync(path.join(tmpDir, "held-"));
   const db = bigDb(dir, 4);
-  // Without a busy timeout a held step comes back busy at once, and Node runs it again at once.
+  // Without a busy timeout a held step comes back busy at once, and Node runs it again at once. It
+  // reports each such step (22.23.5), and the tenth ends the copy; or it reports none (26.15.1), and
+  // the limit on a copy that reports no step does.
   db.exec("PRAGMA busy_timeout = 0");
   const other = new DatabaseSync(path.join(dir, "live.db"));
   let held = false;
+  let heldSteps = 0;
   const said = [];
   const backups = makeBackups({
     db, tmpDir: path.join(dir, "copies"), log: (line) => said.push(line), upload: async () => {},
     // Without the rule, the time limit would end it instead, with another message.
     copyTimeout: () => 5000,
+    copyStallMs: 3000,
     backup: (source, file, options) =>
       sqlite.backup(source, file, {
         ...options,
@@ -506,20 +529,134 @@ test("a copy kept from going on (the database held by another connection) fails 
           if (!held) {
             other.exec("BEGIN EXCLUSIVE");
             held = true;
+          } else {
+            heldSteps += 1;
           }
           options.progress(p);
         },
       }),
   });
   const stored = await backups.runOnce();
+  const failure = said.find((line) => line.startsWith("Backup FAILED: "));
+  const reported = heldSteps;
   other.exec("ROLLBACK");
   other.close();
+  await copiesEnded();
   db.close();
   assert.equal(stored, false);
+  assert.ok(reported === 0 || reported === 10, `${reported} held steps were reported`);
+  assert.equal(
+    failure,
+    "Backup FAILED: The copy could not be made: it made no progress in " +
+      (reported === 10
+        ? "10 steps in a row: another connection or process is writing or holding the database. "
+        : "3 s: another connection or process may be holding the database. ") +
+      CLOSE_IT,
+  );
+  assert.deepEqual(fs.readdirSync(path.join(dir, "copies")), [], "the copy is removed once it has ended");
+});
+
+test("a copy that reports no step for its limit fails, no other starts until it has ended, and what it wrote is removed", async (t) => {
+  // A stand-in for a Node that tries a busy step again without calling progress, on any Node.
+  const dir = fs.mkdtempSync(path.join(tmpDir, "silent-"));
+  const said = [];
+  let release;
+  const released = new Promise((resolve) => (release = resolve));
+  t.after(release); // or a failure here would fail every backup after it
+  let copies = 0;
+  let ended = null;
+  const backups = makeBackups({
+    db: dbWithOneMeal(), tmpDir: dir, log: (line) => said.push(line), upload: async () => {}, copyStallMs: 200,
+    backup: async (source, file, { progress }) => {
+      copies += 1;
+      source.prepare("VACUUM INTO ?").run(file);
+      if (copies > 1) return;
+      progress({ totalPages: 3, remainingPages: 2 });
+      await released;
+      fs.writeFileSync(file, "written after the copy was given up");
+      try {
+        progress({ totalPages: 3, remainingPages: 1 });
+      } catch (err) {
+        ended = err;
+        throw err;
+      }
+    },
+  });
+  assert.equal(await backups.runOnce(), false);
   assert.equal(
     said.at(-1),
-    `Backup FAILED: The copy could not be made: it made no progress in 10 steps in a row: another connection or process is writing or holding the database. ${CLOSE_IT}`,
+    `Backup FAILED: The copy could not be made: it made no progress in 0.2 s: another connection or process may be holding the database. ${CLOSE_IT}`,
   );
+  assert.equal(copiesStillRunning(), 1);
+  assert.equal(await backups.runOnce(), false);
+  assert.match(said.at(-1), /^Backup FAILED: An earlier copy, given up because it made no progress, has not ended, so no copy was made: /);
+  assert.equal(copies, 1, "no other copy was started");
+  release();
+  await copiesEnded();
+  assert.equal(ended?.message, "This copy was given up.", "it ends at the next step it reports");
+  assert.deepEqual(fs.readdirSync(dir), []);
+  assert.equal(await backups.runOnce(), true, said.at(-1));
+});
+
+test("a copy that never reports a step fails at the limit too, and one done after that is removed, not uploaded, and lets the next start", async (t) => {
+  const dir = fs.mkdtempSync(path.join(tmpDir, "one-step-"));
+  const said = [];
+  let uploads = 0;
+  let release;
+  const released = new Promise((resolve) => (release = resolve));
+  t.after(release); // or a failure here would fail every backup after it
+  const backups = makeBackups({
+    db: dbWithOneMeal(), tmpDir: dir, log: (line) => said.push(line), upload: async () => (uploads += 1), copyStallMs: 200,
+    backup: async (source, file) => {
+      await released;
+      source.prepare("VACUUM INTO ?").run(file);
+    },
+  });
+  assert.equal(await backups.runOnce(), false);
+  assert.equal(
+    said.at(-1),
+    `Backup FAILED: The copy could not be made: it made no progress in 0.2 s: another connection or process may be holding the database. ${CLOSE_IT}`,
+  );
+  assert.equal(copiesStillRunning(), 1);
+  release();
+  await copiesEnded();
+  assert.deepEqual(fs.readdirSync(dir), []);
+  assert.equal(uploads, 0);
+  assert.equal(await backups.runOnce(), true, said.at(-1));
+  assert.equal(uploads, 1);
+});
+
+test("the limit on a step ends with the copy: a check and an upload that take longer than it keep their file, and the backup is stored", async () => {
+  const said = [];
+  const there = [];
+  const slowly = async (file) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    there.push(fs.existsSync(file));
+  };
+  const backups = makeBackups({
+    db: dbWithOneMeal(), tmpDir: fs.mkdtempSync(path.join(tmpDir, "slow-upload-")), log: (line) => said.push(line), copyStallMs: 200,
+    backup: async (source, file) => source.prepare("VACUUM INTO ?").run(file),
+    check: slowly,
+    upload: (name, file) => slowly(file),
+  });
+  assert.equal(await backups.runOnce(), true, said.at(-1));
+  assert.deepEqual(there, [true, true], "the copy is still there at the end of the check, and of the upload");
+});
+
+test("a copy that keeps reporting steps is stored, though all of it takes longer than the limit on one step", async () => {
+  const said = [];
+  const backups = makeBackups({
+    db: dbWithOneMeal(), tmpDir: fs.mkdtempSync(path.join(tmpDir, "steady-")), log: (line) => said.push(line), upload: async () => {}, copyStallMs: 1000,
+    backup: async (source, file, { progress }) => {
+      source.prepare("VACUUM INTO ?").run(file);
+      progress({ totalPages: 7, remainingPages: 7 }); // the limit counts from here, however long that write took
+      for (let copied = 1; copied <= 6; copied += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        progress({ totalPages: 7, remainingPages: 7 - copied });
+      }
+    },
+  });
+  assert.equal(await backups.runOnce(), true, said.at(-1));
 });
 
 test("steps without progress spread through a long copy do not fail it; only ten in a row do", async () => {
@@ -583,6 +720,22 @@ test("a copy slower than its time limit fails at the limit, loudly", needsBackup
   assert.equal(await backups.runOnce(), false);
   db.close();
   assert.match(said.at(-1), /^Backup FAILED: The copy could not be made: it was not done in the 0 s allowed \(2 steps\)$/);
+});
+
+test("a copy refused as busy is made again, and stored", async () => {
+  // Refused by a stand-in, so that the app's own second try is tested on a Node that never refuses.
+  let tries = 0;
+  const said = [];
+  const backups = makeBackups({
+    db: dbWithOneMeal(), tmpDir: fs.mkdtempSync(path.join(tmpDir, "busy-once-")), log: (line) => said.push(line), upload: async () => {}, retryMs: 10,
+    backup: async (source, file) => {
+      tries += 1;
+      if (tries === 1) throw Object.assign(new Error("not an error"), { code: "ERR_SQLITE_ERROR", errcode: 0 });
+      source.prepare("VACUUM INTO ?").run(file);
+    },
+  });
+  assert.equal(await backups.runOnce(), true, said.at(-1));
+  assert.equal(tries, 2);
 });
 
 test("a copy that stays busy fails loudly after three tries; any other failure at once", async () => {
@@ -1264,7 +1417,8 @@ test("a copy that opens but fails its integrity check is refused", async () => {
   // A real database whose index is declared over a different column than it was built on:
   // it opens and reads, and only the check finds that the index and the table disagree.
   const source = path.join(tmpDir, "holed-source.db");
-  const made = new DatabaseSync(source);
+  // Not defensive, or a Node that makes a connection so by default refuses the write to the schema.
+  const made = new DatabaseSync(source, { defensive: false });
   made.exec("CREATE TABLE t (a INTEGER PRIMARY KEY, b TEXT, c TEXT); CREATE INDEX t_b ON t (b)");
   const add = made.prepare("INSERT INTO t (b, c) VALUES (?, ?)");
   for (let i = 0; i < 50; i++) add.run(`b${i}`, `c${50 - i}`);

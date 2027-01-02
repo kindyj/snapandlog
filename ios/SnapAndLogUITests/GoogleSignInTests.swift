@@ -232,6 +232,12 @@ final class GoogleSignInTests: ScreenshotTestCase {
         XCTAssertTrue(said, "an empty name was not said")
         XCTAssertTrue(waitFor { words.isHittable }, "the sentence is out of sight")
         XCTAssertTrue(server.requests("POST", "/api/google/signup").isEmpty, "an empty name was sent")
+
+        // The name typed: the code, asked for while sign-up takes one, is next.
+        typeAndWait("Pat", into: name)
+        create(app)
+        XCTAssertTrue(app.staticTexts["Type the invite code."].waitForExistence(timeout: 10), "an empty code was not said")
+        XCTAssertTrue(server.requests("POST", "/api/google/signup").isEmpty, "an empty code was sent")
     }
 
     /// A server with Sign in with Google off for the app (`google_app` false, though the website has it):

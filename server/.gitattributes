@@ -1,0 +1,4 @@
+# git archive writes the commit's hash into version.txt, so the deployed app can say which commit it
+# runs (GET /api/version), and scripts/deploy.mjs can check it after a deploy. It is here and not in
+# the root's .gitattributes because the app standard owns that file.
+version.txt export-subst

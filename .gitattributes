@@ -1,3 +1,1 @@
-# git archive writes the commit's hash into server/version.txt, so the deployed app can say which
-# commit it runs (GET /api/version), and scripts/deploy.mjs can check it after a deploy.
-server/version.txt export-subst
+* text=auto eol=lf

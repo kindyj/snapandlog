@@ -34,7 +34,7 @@ In Windows PowerShell, set each one first (`$env:FAKE_AI = "1"`, and so on), the
 npm test
 ```
 
-This runs the server's tests with Node's test runner. They need no API key: Claude and the other outside services are stood in for. A few backup tests need Node 22.16 or later, and are skipped, with the reason, on an older Node.
+This runs the server's tests with Node's test runner. They need no API key: Claude and the other outside services are stood in for. A few backup tests need Node 22.16 or later, and are skipped, with the reason, on an older Node. `npm run lint` and `npm run typecheck` check the TypeScript.
 
 The iPhone app's tests run on macOS in GitHub Actions (`.github/workflows/ios.yml`), and those of its pure logic also on Linux (`.github/workflows/ios-core.yml`).
 

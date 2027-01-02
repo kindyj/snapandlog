@@ -18,6 +18,17 @@ jobs:
       matrix:
         # 22 is what the live host runs; it goes once the host is on 26 (#147).
         node-version: [22, 26]
+    # In CI the standard's database tests refuse to run without a real PostgreSQL. It lives as long
+    # as this job and holds only test rows, so it takes any sign-in.
+    services:
+      postgres:
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,14 +39,41 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-  # The ruleset on main requires a check named `test`. It passes only when every suite above passed:
+  # What the app standard adds: its files are unchanged, lint and types, and the tests that need
+  # several database clients at once. Once, on the Node every app is moving to.
+  standard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:race
+  # The ruleset on main requires a check named `test`. It passes only when every job above passed:
   # always() makes it report a failure, since a skipped required check counts as passed.
   test:
-    needs: suite
+    needs: [suite, standard]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: test "$RESULT" = success
+      - run: test "$SUITE" = success && test "$STANDARD" = success
         env:
-          RESULT: ${{ needs.suite.result }}
+          SUITE: ${{ needs.suite.result }}
+          STANDARD: ${{ needs.standard.result }}

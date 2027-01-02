@@ -21,7 +21,7 @@ Waiting, and not designed here:
 
 | What | Needed by |
 | --- | --- |
-| The app standard's database layer: the interface, its PostgreSQL implementation, the migrations runner and the test database. It arrives as standard-owned files, through its own "Adopt version X of the app standard" issue. | Slice 1 needs the interface. Slices 18 and 19 need the rest. |
+| The app standard's database layer: the interface, its PostgreSQL implementation, the migrations runner and the test database. It is here since kindyj/snapandlog#156, in `server/src/ports/postgres/` and `server/src/testing/` ("The app standard" in `docs/dependencies.md`). | Slice 1 needs the interface. Slices 18 and 19 need the rest. |
 | Sign-in to the app's database from the app's own container. The database `snapandlog` and its two logins were made on 2026-12-30; only Top Up Jar's sign-in has been proved. | Slice 22 |
 
 ## 1. Where the code reaches the database
@@ -118,7 +118,7 @@ These server modules use no database at all: `analyze.js`, `apple.js`, `barcode.
 | `test/sql-parameters.test.js` | It checks SQLite parameter rules in the source. Slice 1 changes it to the new rule (section 3, "Parameters"). |
 | `test/serve.js` | Holds `listenOn(app)`, which every test server goes through. It is where the async start is awaited. |
 
-CI is `.github/workflows/test.yml`: `npm ci` and `npm test` on each Node version it lists, and a job named `test` that passes only when all of them did.
+CI is `.github/workflows/test.yml`: `npm ci` and `npm test` on each Node version it lists, with a PostgreSQL 17 beside them, a job for lint, types and the race tests, and a job named `test` that passes only when all of them did.
 
 ## 2. The slices, in order
 
@@ -175,7 +175,7 @@ Slices 5, 6 and 7 do not depend on one another's code. They are still done one a
 
 | # | Title | Files | What changes | Depends on |
 | --- | --- | --- | --- | --- |
-| 18 | The PostgreSQL schema, and a test that it matches | migration 1, the schema-match test, the data tests of `test/db.test.js` written again for PostgreSQL, `package.json`, `.github/workflows/test.yml` | The whole current schema as entry 1, with its triggers and indexes. The test reads both catalogs and compares tables, columns, nullability, keys, checks, unique indexes and delete rules. The differences it allows are a named list in the test. CI gains a PostgreSQL 17 service. | 1, and the standard's PostgreSQL implementation, migrations runner and test database |
+| 18 | The PostgreSQL schema, and a test that it matches | migration 1, the schema-match test, the data tests of `test/db.test.js` written again for PostgreSQL, `package.json`, `.github/workflows/test.yml` | The whole current schema as entry 1, with its triggers and indexes. The test reads both catalogs and compares tables, columns, nullability, keys, checks, unique indexes and delete rules. The differences it allows are a named list in the test. CI has its PostgreSQL 17 service already. | 1, and the standard's PostgreSQL implementation, migrations runner and test database |
 | 19 | The app runs on PostgreSQL when the setting is there | `server/index.js`, `server/app.js` (the health route), `server/dbsize.js`, `server/shutdown.js`, the test helper, `test/route-order.json`, `.env.example`, CI | The setting picks the engine; absent means SQLite. The whole suite runs on PostgreSQL in CI, and on SQLite as well until the removal. On PostgreSQL the file backup, its warning and backup requests are off, while the deletion records and their own warning stay on (`server/index.js` joins the two warnings today), the size comes from PostgreSQL, and the pool is closed last at shutdown. The slice also adds a small health route, `GET /api/health`: it runs one statement and answers whether the database answered, and which engine it is. Today `/api/version` says which commit runs and reads no database. The new route changes `test/route-order.json`. The slice settles and tests what clears "full" on PostgreSQL (choice 11), and checks whether the test job's time limit in `.github/workflows/test.yml` (`timeout-minutes`) must be raised for two engines. | 17, 18 |
 | 20 | Deploying an app that is on PostgreSQL | `scripts/deploy.mjs`, `scripts/deploy-rules.mjs`, their tests, `docs/deploy.md` | The script learns from the running app's health route which engine it is on. On PostgreSQL it asks for no backup and downloads no database file. On SQLite nothing changes. | 19 |
 | 21 | The copy script | new `scripts/copy-to-postgres.mjs` and its test, `docs/postgres-move.md` | Copies a SQLite file into PostgreSQL and proves it. See "What the copy must do" below. Built and proved on made-up data only. | 18 |

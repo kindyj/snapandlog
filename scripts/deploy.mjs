@@ -1303,7 +1303,9 @@ export async function deploy(argv, io) {
     // git archive stamps): if so, the run ends well only when the site names it.
     let stamped = false;
     try {
-      stamped = /export-subst/.test(git(["show", `${head}:.gitattributes`])) && git(["ls-tree", "--name-only", head, "server/version.txt"]).trim() !== "";
+      // Git is asked, not one file read: the attribute may be set in any folder's .gitattributes.
+      const attribute = git(["check-attr", `--source=${head}`, "export-subst", "--", "server/version.txt"]).trim();
+      stamped = attribute.endsWith(": export-subst: set") && git(["ls-tree", "--name-only", head, "server/version.txt"]).trim() !== "";
     } catch {}
     const expected = stamped ? head.slice(0, 7) : null;
 

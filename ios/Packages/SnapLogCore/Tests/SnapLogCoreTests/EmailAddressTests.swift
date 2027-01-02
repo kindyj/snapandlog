@@ -5,18 +5,15 @@ import Testing
 // Settings' email address card (C8): what holds the form back, the bodies, the page's words for
 // each state of an account, and what is done with each refusal, in the server's own words.
 
-/// An account as GET /api/me gives it, with the fields the card reads.
+/// Sam's account (`ServerAnswers.me`), with what the card reads in place of its own.
 private func account(
     email: String = "null", hasPassword: Bool = true, role: String = "user", aiNeedsEmail: Bool = false
 ) throws -> User {
-    let text = """
-    {"user":{"id":1,"name":"Sam","role":"\(role)","calorie_goal":2000,"sex":null,"birth_year":null,"height_in":null,\
-    "activity":null,"pace_pct":null,"goal_weight_lb":null,"protein_goal_g":null,"goal_day":null,"plan_start_day":null,\
-    "waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":\(hasPassword),\
-    "google":null,"apple":null,"can_unlink_google":false,"email":\(email),\
-    "health_consent":{"at":"2026-12-22 15:36:56","version":"2026-12-06"},"needs_consent":false,\
-    "ai_needs_email":\(aiNeedsEmail),"ai":null}}
-    """
+    let text = ServerAnswers.me
+        .replacingOccurrences(of: #""email":null"#, with: #""email":\#(email)"#)
+        .replacingOccurrences(of: #""has_password":true"#, with: #""has_password":\#(hasPassword)"#)
+        .replacingOccurrences(of: #""role":"user""#, with: #""role":"\#(role)""#)
+        .replacingOccurrences(of: #""ai_needs_email":false"#, with: #""ai_needs_email":\#(aiNeedsEmail)"#)
     return try JSONDecoder().decode(UserAnswer.self, from: Data(text.utf8)).user
 }
 
@@ -24,7 +21,9 @@ private let unconfirmed = #"{"address":"sam@example.com","confirmed":false}"#
 private let confirmed = #"{"address":"sam@example.com","confirmed":true}"#
 
 private func config(mail: Bool, google: Bool) throws -> Config {
-    let text = #"{"google":\#(google),"mail":\#(mail),"signup":"invite","consent":{"version":"2026-12-06","text":"I agree"}}"#
+    let text = ServerAnswers.config
+        .replacingOccurrences(of: #""google":false"#, with: #""google":\#(google)"#)
+        .replacingOccurrences(of: #""mail":true"#, with: #""mail":\#(mail)"#)
     return try JSONDecoder().decode(Config.self, from: Data(text.utf8))
 }
 

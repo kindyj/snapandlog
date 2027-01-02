@@ -23,7 +23,15 @@ private func config(_ text: String) throws -> Config {
     #expect(try config(ServerAnswers.configClosed).signup == .closed)
 }
 
-// ---- not from the server's answers: what an older app must still read
+// ---- not from the server's answers: an older server, and what an older app must still read
+
+@Test func anOlderServersConfigHasNeitherAppleNorTheAppsGoogle() throws {
+    #expect(ServerAnswers.configFromAnOlderServer != ServerAnswers.config)
+    let older = try config(ServerAnswers.configFromAnOlderServer)
+    #expect(!older.googleApp)
+    #expect(!older.apple)
+    #expect(older.signup == .invite)
+}
 
 @Test func aSignUpModeAddedLaterIsKeptNotRefused() throws {
     let later = try config(ServerAnswers.config.replacingOccurrences(of: #""signup":"invite""#, with: #""signup":"waitlist""#))

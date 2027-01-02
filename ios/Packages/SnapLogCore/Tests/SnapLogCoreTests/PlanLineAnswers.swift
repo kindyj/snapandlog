@@ -1,9 +1,10 @@
-/// Today's answers for the line about a calculated goal (`PlanLine`) and the message to a seat holder, printed
-/// on 2026-12-22 by `createApp` from server/app.js at commit 52700b2, run in memory on 127.0.0.1 with the AI
-/// stubbed, as ServerAnswers.swift says. Pat has a plan from 2026-12-01 at 0.5% a week (0 for `planHold`, and
-/// worked out from a goal day for `planByDate`), and weigh-ins changed between the answers. Ari's seat was
-/// written into the database. None is changed. ios/SnapAndLogUITests/Fixtures/today-plan-answers and
-/// today-answers hold the same for the UI tests.
+/// Today's answers for the line about a calculated goal (`PlanLine`) and the message to a seat holder,
+/// printed on 2026-12-22 by `createApp` from server/app.js at commit 52700b2, run in memory on 127.0.0.1
+/// with the AI stubbed, as ServerAnswers.swift says. Pat has a plan from 2026-12-01 at 0.5% a week (0 for
+/// `planHold`, and worked out from a goal day for `planByDate`), and weigh-ins changed between the answers.
+/// Ari's seat was written into the database. None is changed, but for the fields changed since in the files
+/// of Answers/. ios/SnapAndLogUITests/Fixtures/today-plan-answers and today-answers hold the same for the
+/// UI tests.
 extension ServerAnswers {
     /// GET /api/days/2026-12-22 with the plan on and no weigh-in: no plan for the day, and the fixed goal.
     static let planNeedsWeight = #"{"day":"2026-12-22","calorie_goal":2000,"protein_goal_g":150,"protein_goal_own":false,"plan":null,"meals":[],"storage_full":false}"#
@@ -24,7 +25,7 @@ extension ServerAnswers {
     /// GET /api/days/2026-12-22 with a goal day, whose pace is 0.7094145618846692.
     static let planByDate = #"{"day":"2026-12-22","calorie_goal":1600,"protein_goal_g":150,"protein_goal_own":false,"plan":{"calorie_goal":1600,"floored":false,"tdee":2281,"deficit":627,"adjustment":-50,"weight_lb":176.8,"goal_weight_lb":176.6,"reached_goal":false},"meals":[],"storage_full":false}"#
     /// GET /api/me for Ari, given a seat: the message, not closed yet.
-    static let noticeShown = #"{"user":{"id":2,"name":"Ari","role":"user","calorie_goal":2000,"sex":null,"birth_year":null,"height_in":null,"activity":null,"pace_pct":null,"goal_weight_lb":null,"protein_goal_g":null,"goal_day":null,"plan_start_day":null,"waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":true,"google":null,"apple":null,"can_unlink_google":false,"email":null,"health_consent":{"at":"2026-12-22 18:00:00","version":"2026-12-06"},"needs_consent":false,"ai_needs_email":false,"ai":{"per":"day","allowed":10,"used":0,"left":10,"renews_at":"2026-12-23T00:00:00.000Z","shared_out":false,"paused":false,"heading":"AI uses today","left_text":"10 of 10 AI uses left today.","out_text":"You have used all 10 of today's AI uses. More come on {date}.","note":{"text":"You hold an early-adopter seat, with 10 AI uses a day, free. Save a meal or a weight by {date} to keep it.","at":"2027-01-19T12:00:00.000Z"},"notice":{"text":"Thank you for helping us test Snap and Log. You hold an early-adopter seat. It gives you 10 AI uses a day, free. You keep it for as long as you save a meal or a weight at least once every 30 days. After 30 days with neither, the seat ends and you have 3 free AI uses a month. You keep everything you have logged. Settings shows the date."}}}}"#
+    static let noticeShown = fromFile("noticeShown")
     /// POST /api/me/ai-notice then; GET /api/me answers the same.
-    static let noticeClosed = #"{"user":{"id":2,"name":"Ari","role":"user","calorie_goal":2000,"sex":null,"birth_year":null,"height_in":null,"activity":null,"pace_pct":null,"goal_weight_lb":null,"protein_goal_g":null,"goal_day":null,"plan_start_day":null,"waist_in":null,"waist_weight_lb":null,"shirt_size":null,"shirt_weight_lb":null,"has_password":true,"google":null,"apple":null,"can_unlink_google":false,"email":null,"health_consent":{"at":"2026-12-22 18:00:00","version":"2026-12-06"},"needs_consent":false,"ai_needs_email":false,"ai":{"per":"day","allowed":10,"used":0,"left":10,"renews_at":"2026-12-23T00:00:00.000Z","shared_out":false,"paused":false,"heading":"AI uses today","left_text":"10 of 10 AI uses left today.","out_text":"You have used all 10 of today's AI uses. More come on {date}.","note":{"text":"You hold an early-adopter seat, with 10 AI uses a day, free. Save a meal or a weight by {date} to keep it.","at":"2027-01-19T12:00:00.000Z"},"notice":null}}}"#
+    static let noticeClosed = fromFile("noticeClosed")
 }

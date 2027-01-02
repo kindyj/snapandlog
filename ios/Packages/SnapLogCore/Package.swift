@@ -13,6 +13,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "SnapLogCore"),
-        .testTarget(name: "SnapLogCoreTests", dependencies: ["SnapLogCore"]),
+        // Answers/ is the server's account and config answers, copied as a folder (ServerAnswers.fromFile).
+        .testTarget(name: "SnapLogCoreTests", dependencies: ["SnapLogCore"], resources: [.copy("Answers")]),
     ]
 )
